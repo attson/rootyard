@@ -25,9 +25,40 @@ var SupportedCodexKeys = []string{
 	"web_search",
 }
 
+type AdapterName string
+
+const (
+	AdapterGit   AdapterName = "git"
+	AdapterCodex AdapterName = "codex"
+)
+
+type PoolItem struct {
+	ID          string      `json:"id"`
+	Adapter     AdapterName `json:"adapter"`
+	Field       string      `json:"field"`
+	Value       string      `json:"value"`
+	Name        string      `json:"name,omitempty"`
+	Description string      `json:"description,omitempty"`
+	CreatedAt   string      `json:"createdAt"`
+	UpdatedAt   string      `json:"updatedAt"`
+}
+
+type IgnoredPoolItem struct {
+	Adapter   AdapterName `json:"adapter"`
+	Field     string      `json:"field"`
+	Value     string      `json:"value"`
+	IgnoredAt string      `json:"ignoredAt"`
+}
+
+type Pool struct {
+	Items   []PoolItem        `json:"items"`
+	Ignored []IgnoredPoolItem `json:"ignored"`
+}
+
 type FieldIntent struct {
-	Mode  Mode   `json:"mode"`
-	Value string `json:"value,omitempty"`
+	Mode       Mode   `json:"mode"`
+	Value      string `json:"value,omitempty"`
+	PoolItemID string `json:"poolItemId,omitempty"`
 }
 
 type FieldMap map[string]FieldIntent
@@ -64,6 +95,7 @@ type Rule struct {
 
 type Config struct {
 	Version  int         `json:"version"`
+	Pool     Pool        `json:"pool"`
 	Defaults LayerConfig `json:"defaults"`
 	Presets  []Preset    `json:"presets"`
 	Rules    []Rule      `json:"rules"`

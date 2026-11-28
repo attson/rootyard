@@ -5,9 +5,185 @@ import (
 	"testing"
 )
 
+const poolTestTimestamp = "2026-11-28T09:00:00Z"
+
+func validPoolItem(id string, adapter AdapterName, field, value string) PoolItem {
+	return PoolItem{
+		ID:        id,
+		Adapter:   adapter,
+		Field:     field,
+		Value:     value,
+		CreatedAt: poolTestTimestamp,
+		UpdatedAt: poolTestTimestamp,
+	}
+}
+
+func TestValidateConfigAcceptsMatchingPresetPoolReference(t *testing.T) {
+	cfg := Config{
+		Version: 2,
+		Pool: Pool{Items: []PoolItem{{
+			ID:        "pool_email",
+			Adapter:   AdapterGit,
+			Field:     "user.email",
+			Value:     "dev@example.com",
+			CreatedAt: poolTestTimestamp,
+			UpdatedAt: poolTestTimestamp,
+		}}},
+		Presets: []Preset{{
+			ID:   "company",
+			Name: "Company",
+			Git: FieldMap{
+				"user.email": {Mode: ModeSet, PoolItemID: "pool_email"},
+			},
+		}},
+	}
+
+	if err := ValidateConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestValidateConfigRejectsMismatchedPresetPoolReference(t *testing.T) {
+	cfg := Config{
+		Version: 2,
+		Pool: Pool{Items: []PoolItem{{
+			ID:        "pool_model",
+			Adapter:   AdapterCodex,
+			Field:     "model",
+			Value:     "gpt-6",
+			CreatedAt: poolTestTimestamp,
+			UpdatedAt: poolTestTimestamp,
+		}}},
+		Presets: []Preset{{
+			ID:   "company",
+			Name: "Company",
+			Git: FieldMap{
+				"user.email": {Mode: ModeSet, PoolItemID: "pool_model"},
+			},
+		}},
+	}
+
+	if err := ValidateConfig(cfg); !IsCode(err, ErrPoolReferenceMismatch) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestValidateConfigRejectsDuplicatePoolIDsAndIdentities(t *testing.T) {
+	tests := []struct {
+		name string
+		pool Pool
+	}{
+		{
+			name: "duplicate ID",
+			pool: Pool{Items: []PoolItem{
+				validPoolItem("pool_same", AdapterGit, "user.name", "Ada"),
+				validPoolItem("pool_same", AdapterGit, "user.email", "ada@example.com"),
+			}},
+		},
+		{
+			name: "duplicate active identity",
+			pool: Pool{Items: []PoolItem{
+				validPoolItem("pool_one", AdapterGit, "user.email", "ada@example.com"),
+				validPoolItem("pool_two", AdapterGit, "user.email", "ada@example.com"),
+			}},
+		},
+		{
+			name: "duplicate ignored identity",
+			pool: Pool{Ignored: []IgnoredPoolItem{
+				{Adapter: AdapterCodex, Field: "model", Value: "gpt-6", IgnoredAt: poolTestTimestamp},
+				{Adapter: AdapterCodex, Field: "model", Value: "gpt-6", IgnoredAt: poolTestTimestamp},
+			}},
+		},
+		{
+			name: "active and ignored identity",
+			pool: Pool{
+				Items:   []PoolItem{validPoolItem("pool_model", AdapterCodex, "model", "gpt-6")},
+				Ignored: []IgnoredPoolItem{{Adapter: AdapterCodex, Field: "model", Value: "gpt-6", IgnoredAt: poolTestTimestamp}},
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := ValidateConfig(Config{Version: 2, Pool: tt.pool}); err == nil {
+				t.Fatal("expected duplicate pool validation error")
+			}
+		})
+	}
+}
+
+func TestValidateConfigRejectsInvalidPoolTimestamps(t *testing.T) {
+	tests := []Pool{
+		{Items: []PoolItem{{
+			ID: "pool", Adapter: AdapterGit, Field: "user.name", Value: "Ada",
+			CreatedAt: "yesterday", UpdatedAt: poolTestTimestamp,
+		}}},
+		{Items: []PoolItem{{
+			ID: "pool", Adapter: AdapterGit, Field: "user.name", Value: "Ada",
+			CreatedAt: poolTestTimestamp, UpdatedAt: "2026-11-28T10:00:00+01:00",
+		}}},
+		{Ignored: []IgnoredPoolItem{{
+			Adapter: AdapterCodex, Field: "model", Value: "gpt-6", IgnoredAt: "not-a-time",
+		}}},
+	}
+
+	for index, pool := range tests {
+		if err := ValidateConfig(Config{Version: 2, Pool: pool}); !IsCode(err, ErrInvalidEnvironment) {
+			t.Fatalf("case %d err = %v", index, err)
+		}
+	}
+}
+
+func TestValidateConfigRejectsPayloadForWrongFieldContext(t *testing.T) {
+	item := validPoolItem("pool_email", AdapterGit, "user.email", "ada@example.com")
+	tests := []struct {
+		name string
+		cfg  Config
+	}{
+		{
+			name: "preset set also has concrete value",
+			cfg: Config{Version: 2, Pool: Pool{Items: []PoolItem{item}}, Presets: []Preset{{
+				ID: "preset", Name: "Preset", Git: FieldMap{
+					"user.email": {Mode: ModeSet, Value: "copy@example.com", PoolItemID: item.ID},
+				},
+			}}},
+		},
+		{
+			name: "preset clear has pool reference",
+			cfg: Config{Version: 2, Pool: Pool{Items: []PoolItem{item}}, Presets: []Preset{{
+				ID: "preset", Name: "Preset", Git: FieldMap{
+					"user.email": {Mode: ModeClear, PoolItemID: item.ID},
+				},
+			}}},
+		},
+		{
+			name: "defaults set has pool reference",
+			cfg: Config{Version: 2, Pool: Pool{Items: []PoolItem{item}}, Defaults: LayerConfig{Git: FieldMap{
+				"user.email": {Mode: ModeSet, Value: "ada@example.com", PoolItemID: item.ID},
+			}}},
+		},
+		{
+			name: "rule inherit has pool reference",
+			cfg: Config{Version: 2, Pool: Pool{Items: []PoolItem{item}}, Rules: []Rule{{
+				ID: "rule", Path: t.TempDir(), Git: FieldMap{
+					"user.email": {Mode: ModeInherit, PoolItemID: item.ID},
+				},
+			}}},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := ValidateConfig(tt.cfg); !IsCode(err, ErrInvalidEnvironment) {
+				t.Fatalf("err = %v", err)
+			}
+		})
+	}
+}
+
 func TestValidateConfigRejectsDuplicateNormalizedRulePaths(t *testing.T) {
 	root := t.TempDir()
-	cfg := Config{Version: 1, Rules: []Rule{
+	cfg := Config{Version: 2, Rules: []Rule{
 		{ID: "one", Name: "One", Path: root},
 		{ID: "two", Name: "Two", Path: filepath.Join(root, ".")},
 	}}
@@ -20,7 +196,7 @@ func TestValidateConfigRejectsDuplicateNormalizedRulePaths(t *testing.T) {
 
 func TestValidateConfigRejectsMissingPresetReference(t *testing.T) {
 	cfg := Config{
-		Version:  1,
+		Version:  2,
 		Defaults: LayerConfig{PresetID: "missing"},
 	}
 	if err := ValidateConfig(cfg); !IsCode(err, ErrPresetNotFound) {
@@ -45,7 +221,7 @@ func TestValidateConfigRejectsInvalidFields(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			cfg := Config{Version: 1, Defaults: LayerConfig{Git: FieldMap{tt.key: tt.intent}}}
+			cfg := Config{Version: 2, Defaults: LayerConfig{Git: FieldMap{tt.key: tt.intent}}}
 			if err := ValidateConfig(cfg); !IsCode(err, ErrInvalidEnvironment) {
 				t.Fatalf("err = %v", err)
 			}
@@ -54,7 +230,7 @@ func TestValidateConfigRejectsInvalidFields(t *testing.T) {
 }
 
 func TestValidateConfigAcceptsSupportedFieldValues(t *testing.T) {
-	cfg := Config{Version: 1, Defaults: LayerConfig{Git: FieldMap{
+	cfg := Config{Version: 2, Defaults: LayerConfig{Git: FieldMap{
 		"user.name":       {Mode: ModeSet, Value: "Ada"},
 		"user.email":      {Mode: ModeSet, Value: "ada@example.com"},
 		"user.signingKey": {Mode: ModeClear},
@@ -68,7 +244,7 @@ func TestValidateConfigAcceptsSupportedFieldValues(t *testing.T) {
 }
 
 func TestValidateConfigAcceptsSupportedCodexFieldValues(t *testing.T) {
-	cfg := Config{Version: 1, Defaults: LayerConfig{Codex: FieldMap{
+	cfg := Config{Version: 2, Defaults: LayerConfig{Codex: FieldMap{
 		"model":                  {Mode: ModeSet, Value: "custom-model"},
 		"model_reasoning_effort": {Mode: ModeSet, Value: "future-effort"},
 		"sandbox_mode":           {Mode: ModeSet, Value: "workspace-write"},
@@ -96,7 +272,7 @@ func TestValidateConfigRejectsInvalidCodexFields(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			cfg := Config{Version: 1, Defaults: LayerConfig{Codex: FieldMap{tt.key: tt.intent}}}
+			cfg := Config{Version: 2, Defaults: LayerConfig{Codex: FieldMap{tt.key: tt.intent}}}
 			if err := ValidateConfig(cfg); !IsCode(err, ErrInvalidEnvironment) {
 				t.Fatalf("err = %v", err)
 			}

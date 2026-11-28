@@ -75,7 +75,7 @@
 - Consumes: existing `SupportedGitKeys`, `SupportedCodexKeys`, `Mode`, and concrete field validators.
 - Produces: `AdapterName`, `PoolItem`, `IgnoredPoolItem`, `Pool`, `FieldIntent.PoolItemID`, strict `ValidateConfig(Config)`, and pool error codes used by every later task.
 
-- [ ] **Step 1: Add failing v2 validation tests**
+- [x] **Step 1: Add failing v2 validation tests**
 
 ```go
 func TestValidateConfigAcceptsMatchingPresetPoolReference(t *testing.T) {
@@ -103,13 +103,13 @@ Also add table cases for duplicate pool IDs, duplicate active identities, duplic
 active/ignored overlap, invalid timestamps, preset `set` with `value`, concrete default/rule `set` with
 `poolItemId`, and `inherit`/`clear` carrying either payload.
 
-- [ ] **Step 2: Run focused tests and verify red**
+- [x] **Step 2: Run focused tests and verify red**
 
 Run: `/Users/attson/sdk/go1.23.12/bin/go test ./internal/projectenv -run 'TestValidateConfig(AcceptsMatchingPresetPoolReference|RejectsMismatchedPresetPoolReference|RejectsDuplicatePool)' -count=1`
 
 Expected: FAIL because the pool types, adapter constants, and `PoolItemID` do not exist.
 
-- [ ] **Step 3: Add the exact v2 domain types and errors**
+- [x] **Step 3: Add the exact v2 domain types and errors**
 
 ```go
 type AdapterName string
@@ -148,7 +148,7 @@ to `Config`, and error constants `ErrPoolItemNotFound`, `ErrPoolItemInUse`,
 `ErrDuplicatePoolItem`, `ErrPoolReferenceMismatch`, and `ErrIgnoredPoolItemNotFound` with the exact
 snake-case values from the spec.
 
-- [ ] **Step 4: Split validation by persisted context**
+- [x] **Step 4: Split validation by persisted context**
 
 ```go
 func validatePresetFields(adapter AdapterName, fields FieldMap, pool map[string]PoolItem) error
@@ -161,19 +161,19 @@ func poolIdentity(adapter AdapterName, field, value string) string
 timestamps, build the pool ID index, validate preset reference adapter/field matches, then validate
 defaults/rules as concrete fields. Preserve duplicate preset/rule/path checks.
 
-- [ ] **Step 5: Upgrade existing validation fixtures to v2**
+- [x] **Step 5: Upgrade existing validation fixtures to v2**
 
 Replace version 1 constructors in `validate_test.go` with `Version: 2, Pool: Pool{Items: []PoolItem{},
 Ignored: []IgnoredPoolItem{}}`. Where a test exercises preset `set`, add a matching pool item and use
 `PoolItemID`; keep concrete values for defaults and rules.
 
-- [ ] **Step 6: Run validation tests and verify green**
+- [x] **Step 6: Run validation tests and verify green**
 
 Run: `/Users/attson/sdk/go1.23.12/bin/go test ./internal/projectenv -run 'TestValidateConfig' -count=1`
 
 Expected: PASS.
 
-- [ ] **Step 7: Commit the schema boundary**
+- [x] **Step 7: Commit the schema boundary**
 
 ```bash
 git add internal/projectenv/model.go internal/projectenv/validate.go internal/projectenv/errors.go internal/projectenv/validate_test.go

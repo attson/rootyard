@@ -30,6 +30,11 @@ const (
 	ErrSigningProgramUnavailable ErrorCode = "signing_program_unavailable"
 	ErrPresetInUse               ErrorCode = "preset_in_use"
 	ErrRuleNotFound              ErrorCode = "rule_not_found"
+	ErrPoolItemNotFound          ErrorCode = "pool_item_not_found"
+	ErrPoolItemInUse             ErrorCode = "pool_item_in_use"
+	ErrDuplicatePoolItem         ErrorCode = "duplicate_pool_item"
+	ErrPoolReferenceMismatch     ErrorCode = "pool_reference_mismatch"
+	ErrIgnoredPoolItemNotFound   ErrorCode = "ignored_pool_item_not_found"
 )
 
 type Error struct {
