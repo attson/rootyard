@@ -64,6 +64,7 @@ function normalizeIntent(intent) {
   return {
     mode: valueFor(intent, 'mode', 'Mode', 'inherit') || 'inherit',
     value: valueFor(intent, 'value', 'Value', '') || '',
+    poolItemId: valueFor(intent, 'poolItemId', 'PoolItemID', '') || '',
   }
 }
 
@@ -96,13 +97,40 @@ function normalizeRule(rule) {
   }
 }
 
+function normalizePoolItem(item) {
+  return {
+    id: valueFor(item, 'id', 'ID', ''),
+    adapter: valueFor(item, 'adapter', 'Adapter', ''),
+    field: valueFor(item, 'field', 'Field', ''),
+    value: valueFor(item, 'value', 'Value', ''),
+    name: valueFor(item, 'name', 'Name', ''),
+    description: valueFor(item, 'description', 'Description', ''),
+    createdAt: valueFor(item, 'createdAt', 'CreatedAt', ''),
+    updatedAt: valueFor(item, 'updatedAt', 'UpdatedAt', ''),
+  }
+}
+
+function normalizeIgnoredPoolItem(item) {
+  return {
+    adapter: valueFor(item, 'adapter', 'Adapter', ''),
+    field: valueFor(item, 'field', 'Field', ''),
+    value: valueFor(item, 'value', 'Value', ''),
+    ignoredAt: valueFor(item, 'ignoredAt', 'IgnoredAt', ''),
+  }
+}
+
 export function normalizeEnvironmentDocument(document = {}) {
   const config = valueFor(document, 'config', 'Config', {}) || {}
   const defaults = valueFor(config, 'defaults', 'Defaults', {}) || {}
+  const pool = valueFor(config, 'pool', 'Pool', {}) || {}
   return {
     revision: valueFor(document, 'revision', 'Revision', ''),
     config: {
-      version: valueFor(config, 'version', 'Version', 1) || 1,
+      version: valueFor(config, 'version', 'Version', 2) || 2,
+      pool: {
+        items: (valueFor(pool, 'items', 'Items', []) || []).map(normalizePoolItem),
+        ignored: (valueFor(pool, 'ignored', 'Ignored', []) || []).map(normalizeIgnoredPoolItem),
+      },
       defaults: {
         presetId: valueFor(defaults, 'presetId', 'PresetID', ''),
         git: normalizeFields(valueFor(defaults, 'git', 'Git', {})),
@@ -112,6 +140,118 @@ export function normalizeEnvironmentDocument(document = {}) {
       rules: (valueFor(config, 'rules', 'Rules', []) || []).map(normalizeRule),
     },
   }
+}
+
+export function poolIdentity(item = {}) {
+  return [
+    valueFor(item, 'adapter', 'Adapter', ''),
+    valueFor(item, 'field', 'Field', ''),
+    valueFor(item, 'value', 'Value', ''),
+  ].join('\u0000')
+}
+
+function poolLayerDoesNotOverride(layer, item) {
+  const fields = item.adapter === 'codex' ? layer?.codex : layer?.git
+  const intent = fields?.[item.field]
+  return !intent || normalizeIntent(intent).mode === 'inherit'
+}
+
+export function poolItemUsage(document, poolItemID) {
+  const normalized = normalizeEnvironmentDocument(document)
+  const item = normalized.config.pool.items.find((candidate) => candidate.id === poolItemID)
+  if (!item) return { presets: [], defaults: false, rules: [], total: 0 }
+
+  const presets = normalized.config.presets
+    .filter((preset) => {
+      const fields = item.adapter === 'codex' ? preset.codex : preset.git
+      return fields?.[item.field]?.poolItemId === poolItemID
+    })
+    .map((preset) => ({ id: preset.id, name: preset.name }))
+  const presetIDs = new Set(presets.map((preset) => preset.id))
+  const defaults = presetIDs.has(normalized.config.defaults.presetId) &&
+    poolLayerDoesNotOverride(normalized.config.defaults, item)
+  const rules = normalized.config.rules
+    .filter((rule) => presetIDs.has(rule.presetId) && poolLayerDoesNotOverride(rule, item))
+    .map((rule) => ({ id: rule.id, name: rule.name, path: rule.path }))
+  return {
+    presets,
+    defaults,
+    rules,
+    total: presets.length + Number(defaults) + rules.length,
+  }
+}
+
+export function filterPoolEntries(document, filters = {}) {
+  const normalized = normalizeEnvironmentDocument(document)
+  const entries = [
+    ...normalized.config.pool.items.map((item) => ({ ...item, status: 'active', identity: poolIdentity(item) })),
+    ...normalized.config.pool.ignored.map((item) => ({ ...item, status: 'ignored', identity: poolIdentity(item) })),
+  ]
+  const search = String(filters.search || '').trim().toLowerCase()
+  return entries.filter((entry) => {
+    if (filters.status && filters.status !== 'all' && entry.status !== filters.status) return false
+    if (filters.adapter && filters.adapter !== 'all' && entry.adapter !== filters.adapter) return false
+    if (filters.field && filters.field !== 'all' && entry.field !== filters.field) return false
+    const usage = entry.status === 'active' ? poolItemUsage(normalized, entry.id) : { total: 0 }
+    if (filters.usage === 'used' && usage.total === 0) return false
+    if (filters.usage === 'unused' && usage.total > 0) return false
+    if (search) {
+      const haystack = [entry.id, entry.name, entry.description, entry.adapter, entry.field, entry.value]
+        .filter(Boolean).join(' ').toLowerCase()
+      if (!haystack.includes(search)) return false
+    }
+    return true
+  })
+}
+
+export function poolSelectionConflicts(items = []) {
+  const groups = new Map()
+  for (const item of items) {
+    const key = `${valueFor(item, 'adapter', 'Adapter', '')}\u0000${valueFor(item, 'field', 'Field', '')}`
+    const group = groups.get(key) || []
+    group.push(item)
+    groups.set(key, group)
+  }
+  const conflicts = []
+  for (const group of groups.values()) {
+    if (group.length < 2) continue
+    conflicts.push({
+      adapter: valueFor(group[0], 'adapter', 'Adapter', ''),
+      field: valueFor(group[0], 'field', 'Field', ''),
+      itemIds: group.map((item) => valueFor(item, 'id', 'ID', '')),
+    })
+  }
+  return conflicts
+}
+
+export function applyPoolItemsToPreset(preset = {}, items = [], confirmReplacements = false) {
+  const next = {
+    ...preset,
+    git: { ...(preset.git || {}) },
+    codex: { ...(preset.codex || {}) },
+  }
+  const selectionConflicts = poolSelectionConflicts(items)
+  const blockedFields = new Set(selectionConflicts.map((conflict) => `${conflict.adapter}\u0000${conflict.field}`))
+  const conflicts = [...selectionConflicts]
+  for (const item of items) {
+    const adapter = valueFor(item, 'adapter', 'Adapter', '')
+    const field = valueFor(item, 'field', 'Field', '')
+    const id = valueFor(item, 'id', 'ID', '')
+    if (!id || blockedFields.has(`${adapter}\u0000${field}`)) continue
+    const fields = adapter === 'codex' ? next.codex : next.git
+    const current = normalizeIntent(fields[field])
+    if (current.mode === 'set' && current.poolItemId && current.poolItemId !== id) {
+      conflicts.push({ adapter, field, currentPoolItemId: current.poolItemId, nextPoolItemId: id })
+      if (!confirmReplacements) continue
+    }
+    fields[field] = { mode: 'set', poolItemId: id }
+  }
+  return { preset: next, conflicts }
+}
+
+export function poolItemsForField(document, adapter, field) {
+  return normalizeEnvironmentDocument(document).config.pool.items
+    .filter((item) => item.adapter === adapter && item.field === field)
 }
 
 export function repositoryStatus(repository = {}) {
@@ -211,8 +351,13 @@ export function codexModelSuggestions(document, plans = []) {
   const normalized = normalizeEnvironmentDocument(document)
   const suggestions = []
   const seen = new Set()
+  const poolItems = new Map(normalized.config.pool.items.map((item) => [item.id, item]))
   addCodexModelSuggestion(suggestions, seen, normalized.config.defaults.codex.model)
-  for (const preset of normalized.config.presets) addCodexModelSuggestion(suggestions, seen, preset.codex.model)
+  for (const preset of normalized.config.presets) {
+    const intent = normalizeIntent(preset.codex.model)
+    const item = poolItems.get(intent.poolItemId)
+    addCodexModelSuggestion(suggestions, seen, item ? { mode: 'set', value: item.value } : intent)
+  }
   for (const rule of normalized.config.rules) addCodexModelSuggestion(suggestions, seen, rule.codex.model)
   for (const plan of plans || []) {
     const adapter = valueFor(plan, 'adapter', 'Adapter', '')
@@ -292,11 +437,20 @@ function validateCodexFields(fields, errors) {
   }
 }
 
+function validatePresetFields(fields, errors) {
+  for (const [key, intent] of Object.entries(fields || {})) {
+    if (intent?.mode !== 'set') continue
+    if (!String(intent.poolItemId || '').trim() || String(intent.value || '').trim()) {
+      errors[key] = 'A pool item is required'
+    }
+  }
+}
+
 export function validatePresetDraft(draft = {}) {
   const errors = {}
   if (!String(draft.name || '').trim()) errors.name = 'Name is required'
-  validateFields(draft.git, errors)
-  validateCodexFields(draft.codex, errors)
+  validatePresetFields(draft.git, errors)
+  validatePresetFields(draft.codex, errors)
   return { valid: Object.keys(errors).length === 0, errors }
 }
 
@@ -310,7 +464,7 @@ export function validateRuleDraft(draft = {}) {
 }
 
 export function isEnvironmentStaleError(error) {
-  const code = error?.code ?? error?.Code ?? error?.error?.code
+  const code = error?.code ?? error?.Code ?? error?.error?.code ?? error?.error?.Code
   return code === 'environment_stale' || String(error?.message || error || '').includes('environment_stale') || String(error?.message || error || '').includes('configuration changed')
 }
 

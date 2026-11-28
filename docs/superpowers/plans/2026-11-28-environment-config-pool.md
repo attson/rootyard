@@ -731,7 +731,7 @@ git commit -m "feat(environments): expose configuration pool bindings"
 - Consumes: Wails v2 JSON shapes.
 - Produces: normalized pool/reference data, filtering/usage/conflict helpers, and preset request transformations used by Vue components.
 
-- [ ] **Step 1: Write failing pure helper tests**
+- [x] **Step 1: Write failing pure helper tests**
 
 ```js
 test('normalizes v2 pool items and preset references from Go casing', () => {
@@ -769,19 +769,19 @@ function poolFixture() {
 Add cases for Active/Ignored search and adapter/field/usage filters, duplicate selection conflicts,
 add-to-preset replacements, model suggestions dereferenced from pool items, and stale error detection.
 
-- [ ] **Step 2: Run pure tests and verify red**
+- [x] **Step 2: Run pure tests and verify red**
 
 Run: `cd frontend && node --test src/projectEnvironmentUi.test.mjs`
 
 Expected: FAIL because v2 pool normalization and helper exports are absent.
 
-- [ ] **Step 3: Normalize v2 collections and references**
+- [x] **Step 3: Normalize v2 collections and references**
 
 `normalizeIntent` returns `{mode, value, poolItemId}`. Add `normalizePoolItem`,
 `normalizeIgnoredPoolItem`, and `config.pool = {items, ignored}` with empty-array fallbacks. Default
 version becomes 2. Preserve lower/upper Go casing support.
 
-- [ ] **Step 4: Add exact pure helper APIs**
+- [x] **Step 4: Add exact pure helper APIs**
 
 ```js
 export function poolIdentity(item)
@@ -797,13 +797,13 @@ reference unless `confirmReplacements` is true. Update `codexModelSuggestions` t
 model pool items while still reading concrete rule/default/plan values. Update preset validation to
 require `poolItemId` for `set`.
 
-- [ ] **Step 5: Run pure frontend tests**
+- [x] **Step 5: Run pure frontend tests**
 
 Run: `cd frontend && node --test src/projectEnvironmentUi.test.mjs`
 
 Expected: PASS.
 
-- [ ] **Step 6: Commit frontend data contracts**
+- [x] **Step 6: Commit frontend data contracts**
 
 ```bash
 git add frontend/src/projectEnvironmentUi.js frontend/src/projectEnvironmentUi.test.mjs

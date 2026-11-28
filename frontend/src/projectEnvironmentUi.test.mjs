@@ -28,7 +28,89 @@ import {
   adapterChangeCounts,
   plansHaveIssueCode,
   repositoryBlockers,
+  poolIdentity,
+  poolItemUsage,
+  filterPoolEntries,
+  poolSelectionConflicts,
+  applyPoolItemsToPreset,
+  poolItemsForField,
 } from './projectEnvironmentUi.js'
+
+function poolFixture() {
+  return normalizeEnvironmentDocument({ config: {
+    version: 2,
+    pool: {
+      items: [
+        { id: 'pool', adapter: 'git', field: 'user.email', value: 'dev@example.com', name: 'Company' },
+        { id: 'unused', adapter: 'git', field: 'user.name', value: 'Ada' },
+        { id: 'model', adapter: 'codex', field: 'model', value: 'gpt-6' },
+      ],
+      ignored: [{ adapter: 'git', field: 'user.email', value: 'old@example.com', ignoredAt: '2026-11-28T09:00:00Z' }],
+    },
+    defaults: { presetId: '' },
+    presets: [
+      { id: 'preset', name: 'Company', git: { 'user.email': { mode: 'set', poolItemId: 'pool' } }, codex: {} },
+      { id: 'codex', name: 'Codex', git: {}, codex: { model: { mode: 'set', poolItemId: 'model' } } },
+    ],
+    rules: [
+      { id: 'uses', name: 'Uses', path: '/work/uses', presetId: 'preset', git: {}, codex: {} },
+      { id: 'overrides', name: 'Overrides', path: '/work/overrides', presetId: 'preset', git: { 'user.email': { mode: 'clear' } }, codex: {} },
+    ],
+  }, revision: 'rev-1' })
+}
+
+test('normalizes v2 pool items and preset references from Go casing', () => {
+  const document = normalizeEnvironmentDocument({ Config: { Version: 2, Pool: {
+    Items: [{ ID: 'pool', Adapter: 'git', Field: 'user.email', Value: 'dev@example.com', CreatedAt: '2026-11-28T09:00:00Z' }],
+    Ignored: [{ Adapter: 'git', Field: 'user.email', Value: 'old@example.com', IgnoredAt: '2026-11-28T09:00:00Z' }],
+  }, Presets: [{ ID: 'preset', Name: 'Company', Git: { 'user.email': { Mode: 'set', PoolItemID: 'pool' } } }], Rules: [] } })
+  assert.equal(document.config.version, 2)
+  assert.equal(document.config.pool.items[0].id, 'pool')
+  assert.equal(document.config.pool.ignored[0].ignoredAt, '2026-11-28T09:00:00Z')
+  assert.equal(document.config.presets[0].git['user.email'].poolItemId, 'pool')
+  assert.equal(poolIdentity(document.config.pool.items[0]), 'git\u0000user.email\u0000dev@example.com')
+})
+
+test('derives pool usage and excludes same-field inline overrides', () => {
+  const usage = poolItemUsage(poolFixture(), 'pool')
+  assert.deepEqual(usage.presets, [{ id: 'preset', name: 'Company' }])
+  assert.deepEqual(usage.rules, [{ id: 'uses', name: 'Uses', path: '/work/uses' }])
+  assert.equal(usage.defaults, false)
+  assert.equal(usage.total, 2)
+})
+
+test('filters active and ignored pool entries by search adapter field and usage', () => {
+  const document = poolFixture()
+  assert.deepEqual(filterPoolEntries(document, { status: 'active', search: 'company' }).map((entry) => entry.id), ['pool'])
+  assert.deepEqual(filterPoolEntries(document, { status: 'ignored', search: 'old@example' }).map((entry) => entry.value), ['old@example.com'])
+  assert.deepEqual(filterPoolEntries(document, { adapter: 'git', field: 'user.email', usage: 'used' }).map((entry) => entry.id), ['pool'])
+  assert.deepEqual(filterPoolEntries(document, { status: 'active', usage: 'unused' }).map((entry) => entry.id), ['unused'])
+})
+
+test('detects duplicate adapter-field selections and applies preset replacements only after confirmation', () => {
+  const items = [
+    { id: 'email-new', adapter: 'git', field: 'user.email', value: 'new@example.com' },
+    { id: 'email-other', adapter: 'git', field: 'user.email', value: 'other@example.com' },
+    { id: 'name', adapter: 'git', field: 'user.name', value: 'Ada' },
+  ]
+  assert.deepEqual(poolSelectionConflicts(items), [{ adapter: 'git', field: 'user.email', itemIds: ['email-new', 'email-other'] }])
+
+  const preset = { id: 'preset', name: 'Company', git: { 'user.email': { mode: 'set', poolItemId: 'email-old' } }, codex: {} }
+  const pending = applyPoolItemsToPreset(preset, [items[0], items[2]])
+  assert.deepEqual(pending.conflicts, [{ adapter: 'git', field: 'user.email', currentPoolItemId: 'email-old', nextPoolItemId: 'email-new' }])
+  assert.equal(pending.preset.git['user.email'].poolItemId, 'email-old')
+  assert.deepEqual(pending.preset.git['user.name'], { mode: 'set', poolItemId: 'name' })
+
+  const confirmed = applyPoolItemsToPreset(preset, [items[0], items[2]], true)
+  assert.deepEqual(confirmed.conflicts, pending.conflicts)
+  assert.equal(confirmed.preset.git['user.email'].poolItemId, 'email-new')
+  assert.equal(preset.git['user.email'].poolItemId, 'email-old')
+})
+
+test('returns only active pool items matching an exact adapter and field', () => {
+  assert.deepEqual(poolItemsForField(poolFixture(), 'git', 'user.email').map((item) => item.id), ['pool'])
+  assert.deepEqual(poolItemsForField(poolFixture(), 'codex', 'model').map((item) => item.id), ['model'])
+})
 
 test('normalizes Go-shaped and missing environment document values', () => {
   const got = normalizeEnvironmentDocument({
@@ -108,9 +190,19 @@ test('recent Codex model suggestions are deduplicated from managed documents and
   ])
 })
 
+test('Codex model suggestions dereference preset pool items while retaining concrete layers', () => {
+  const document = poolFixture()
+  document.config.defaults.codex.model = { mode: 'set', value: 'default-model' }
+  document.config.rules.push({
+    id: 'codex-rule', name: 'Codex Rule', path: '/work/codex', presetId: '', git: {},
+    codex: { model: { mode: 'set', value: 'rule-model' } },
+  })
+  assert.deepEqual(codexModelSuggestions(document), ['default-model', 'gpt-6', 'rule-model'])
+})
+
 test('Codex validation accepts free-form text and rejects invalid fixed enum values', () => {
-  assert.equal(validatePresetDraft({
-    name: 'Company',
+  assert.equal(validateRuleDraft({
+    name: 'Company', path: '/work/company',
     codex: { model_reasoning_effort: { mode: 'set', value: 'ultra' } },
   }).valid, true)
   const result = validateRuleDraft({
@@ -148,7 +240,7 @@ test('Codex field layers preserve inherit and replace with set or clear', () => 
   assert.equal(dangerousCodexCombination(effective), true)
   assert.deepEqual(mergeCodexFields(effective, {
     sandbox_mode: { mode: 'clear' },
-  }).sandbox_mode, { mode: 'clear', value: '' })
+  }).sandbox_mode, { mode: 'clear', value: '', poolItemId: '' })
 })
 
 test('derives repository status with blockers taking precedence', () => {
@@ -224,8 +316,8 @@ test('field rows always expose the six managed Git fields', () => {
     'user.name', 'user.email', 'user.signingKey',
     'commit.gpgSign', 'tag.gpgSign', 'gpg.format',
   ])
-  assert.deepEqual(rows[0].intent, { mode: 'set', value: 'Ada' })
-  assert.deepEqual(rows[1].intent, { mode: 'inherit', value: '' })
+  assert.deepEqual(rows[0].intent, { mode: 'set', value: 'Ada', poolItemId: '' })
+  assert.deepEqual(rows[1].intent, { mode: 'inherit', value: '', poolItemId: '' })
 })
 
 test('field mode and value edits are immutable and clear stale values', () => {
@@ -257,14 +349,24 @@ test('preset usage includes defaults rules and repository source IDs', () => {
 
 test('draft validation requires names paths and set values', () => {
   assert.equal(validatePresetDraft({ name: '', git: {} }).valid, false)
-  assert.equal(validatePresetDraft({ name: 'Company', git: { 'user.email': { mode: 'set', value: '' } } }).valid, false)
-  assert.deepEqual(validatePresetDraft({ name: 'Company', git: { 'user.email': { mode: 'set', value: 'a@example.com' } } }), { valid: true, errors: {} })
+  assert.equal(validatePresetDraft({ name: 'Company', git: { 'user.email': { mode: 'set', poolItemId: '' } } }).valid, false)
+  assert.deepEqual(validatePresetDraft({ name: 'Company', git: { 'user.email': { mode: 'set', poolItemId: 'pool' } } }), { valid: true, errors: {} })
   assert.equal(validateRuleDraft({ name: 'Work', path: '', git: {} }).valid, false)
   assert.equal(validateRuleDraft({ name: 'Work', path: '/work', git: {} }).valid, true)
 })
 
+test('preset draft validation requires pool references for set intents', () => {
+  assert.equal(validatePresetDraft({
+    name: 'Company', git: { 'user.email': { mode: 'set', value: 'dev@example.com' } },
+  }).valid, false)
+  assert.deepEqual(validatePresetDraft({
+    name: 'Company', git: { 'user.email': { mode: 'set', poolItemId: 'pool' } },
+  }), { valid: true, errors: {} })
+})
+
 test('stale revision mapping accepts structured and Wails string errors', () => {
   assert.equal(isEnvironmentStaleError({ code: 'environment_stale' }), true)
+	assert.equal(isEnvironmentStaleError({ Code: 'environment_stale' }), true)
   assert.equal(isEnvironmentStaleError(new Error('environment_stale: reload and retry')), true)
   assert.equal(isEnvironmentStaleError(new Error('permission denied')), false)
 })
