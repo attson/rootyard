@@ -419,6 +419,7 @@ export namespace projectenv {
 	export class FieldIntent {
 	    mode: string;
 	    value?: string;
+	    poolItemId?: string;
 
 	    static createFrom(source: any = {}) {
 	        return new FieldIntent(source);
@@ -428,6 +429,7 @@ export namespace projectenv {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.mode = source["mode"];
 	        this.value = source["value"];
+	        this.poolItemId = source["poolItemId"];
 	    }
 	}
 	export class OriginValue {
@@ -799,8 +801,85 @@ export namespace projectenv {
 		    return a;
 		}
 	}
+	export class IgnoredPoolItem {
+	    adapter: string;
+	    field: string;
+	    value: string;
+	    ignoredAt: string;
+
+	    static createFrom(source: any = {}) {
+	        return new IgnoredPoolItem(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.adapter = source["adapter"];
+	        this.field = source["field"];
+	        this.value = source["value"];
+	        this.ignoredAt = source["ignoredAt"];
+	    }
+	}
+	export class PoolItem {
+	    id: string;
+	    adapter: string;
+	    field: string;
+	    value: string;
+	    name?: string;
+	    description?: string;
+	    createdAt: string;
+	    updatedAt: string;
+
+	    static createFrom(source: any = {}) {
+	        return new PoolItem(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.adapter = source["adapter"];
+	        this.field = source["field"];
+	        this.value = source["value"];
+	        this.name = source["name"];
+	        this.description = source["description"];
+	        this.createdAt = source["createdAt"];
+	        this.updatedAt = source["updatedAt"];
+	    }
+	}
+	export class Pool {
+	    items: PoolItem[];
+	    ignored: IgnoredPoolItem[];
+
+	    static createFrom(source: any = {}) {
+	        return new Pool(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.items = this.convertValues(source["items"], PoolItem);
+	        this.ignored = this.convertValues(source["ignored"], IgnoredPoolItem);
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class Config {
 	    version: number;
+	    pool: Pool;
 	    defaults: LayerConfig;
 	    presets: Preset[];
 	    rules: Rule[];
@@ -812,6 +891,7 @@ export namespace projectenv {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.version = source["version"];
+	        this.pool = this.convertValues(source["pool"], Pool);
 	        this.defaults = this.convertValues(source["defaults"], LayerConfig);
 	        this.presets = this.convertValues(source["presets"], Preset);
 	        this.rules = this.convertValues(source["rules"], Rule);
@@ -834,6 +914,20 @@ export namespace projectenv {
 		    }
 		    return a;
 		}
+	}
+	export class DeletePoolItemRequest {
+	    revision: string;
+	    id: string;
+
+	    static createFrom(source: any = {}) {
+	        return new DeletePoolItemRequest(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.revision = source["revision"];
+	        this.id = source["id"];
+	    }
 	}
 	export class DeletePresetRequest {
 	    revision: string;
@@ -963,6 +1057,21 @@ export namespace projectenv {
 	}
 
 
+	export class IgnorePoolItemRequest {
+	    revision: string;
+	    id: string;
+
+	    static createFrom(source: any = {}) {
+	        return new IgnorePoolItemRequest(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.revision = source["revision"];
+	        this.id = source["id"];
+	    }
+	}
+
 
 
 
@@ -1001,6 +1110,36 @@ export namespace projectenv {
 		}
 	}
 
+
+
+	export class ReplacePoolItemRequest {
+	    revision: string;
+	    id: string;
+	    adapter: string;
+	    field: string;
+	    value: string;
+	    name?: string;
+	    description?: string;
+	    presetIds: string[];
+	    deleteSource: boolean;
+
+	    static createFrom(source: any = {}) {
+	        return new ReplacePoolItemRequest(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.revision = source["revision"];
+	        this.id = source["id"];
+	        this.adapter = source["adapter"];
+	        this.field = source["field"];
+	        this.value = source["value"];
+	        this.name = source["name"];
+	        this.description = source["description"];
+	        this.presetIds = source["presetIds"];
+	        this.deleteSource = source["deleteSource"];
+	    }
+	}
 
 	export class RepositoryRecord {
 	    id: string;
@@ -1145,6 +1284,28 @@ export namespace projectenv {
 		}
 	}
 
+	export class RestoreIgnoredPoolItemRequest {
+	    revision: string;
+	    adapter: string;
+	    field: string;
+	    value: string;
+	    name?: string;
+	    description?: string;
+
+	    static createFrom(source: any = {}) {
+	        return new RestoreIgnoredPoolItemRequest(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.revision = source["revision"];
+	        this.adapter = source["adapter"];
+	        this.field = source["field"];
+	        this.value = source["value"];
+	        this.name = source["name"];
+	        this.description = source["description"];
+	    }
+	}
 
 	export class RuleScanState {
 	    ruleId: string;
@@ -1217,6 +1378,30 @@ export namespace projectenv {
 		    }
 		    return a;
 		}
+	}
+	export class SavePoolItemRequest {
+	    revision: string;
+	    id?: string;
+	    adapter?: string;
+	    field?: string;
+	    value?: string;
+	    name?: string;
+	    description?: string;
+
+	    static createFrom(source: any = {}) {
+	        return new SavePoolItemRequest(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.revision = source["revision"];
+	        this.id = source["id"];
+	        this.adapter = source["adapter"];
+	        this.field = source["field"];
+	        this.value = source["value"];
+	        this.name = source["name"];
+	        this.description = source["description"];
+	    }
 	}
 	export class SavePresetRequest {
 	    revision: string;

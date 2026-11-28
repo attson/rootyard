@@ -653,7 +653,7 @@ git commit -m "feat(environments): import pool items from repositories"
 - Consumes: service requests/methods from Tasks 4-5.
 - Produces: desktop `Save/Delete/Ignore/Restore/ReplaceEnvironmentPoolItem` and `StartEnvironmentPoolScan` bindings.
 
-- [ ] **Step 1: Write failing App delegation and pool-scan request tests**
+- [x] **Step 1: Write failing App delegation and pool-scan request tests**
 
 ```go
 func TestStartEnvironmentPoolScanPassesRevisionAndCollectionFlag(t *testing.T) {
@@ -675,13 +675,13 @@ func TestStartEnvironmentPoolScanPassesRevisionAndCollectionFlag(t *testing.T) {
 Add delegation tests for each pool mutation against a real temporary service, including stale error
 propagation.
 
-- [ ] **Step 2: Run App tests and verify red**
+- [x] **Step 2: Run App tests and verify red**
 
 Run: `/Users/attson/sdk/go1.23.12/bin/go test . -run 'Test(StartEnvironmentPoolScan|EnvironmentPool)' -count=1`
 
 Expected: FAIL because the App methods do not exist.
 
-- [ ] **Step 3: Add exported App methods**
+- [x] **Step 3: Add exported App methods**
 
 ```go
 func (a *App) SaveEnvironmentPoolItem(request projectenv.SavePoolItemRequest) (projectenv.Document, error)
@@ -695,26 +695,26 @@ func (a *App) StartEnvironmentPoolScan(ruleIDs []string, revision string) (strin
 Each mutation delegates through `a.environmentContext()`. The pool scan calls the existing private
 scan lifecycle with `CollectPool: true`; ordinary and automatic scans stay unchanged.
 
-- [ ] **Step 4: Run App and Go suites before generation**
+- [x] **Step 4: Run App and Go suites before generation**
 
 Run: `/Users/attson/sdk/go1.23.12/bin/go test ./... -count=1`
 
 Expected: PASS.
 
-- [ ] **Step 5: Regenerate Wails bindings**
+- [x] **Step 5: Regenerate Wails bindings**
 
 Run: `$(/Users/attson/sdk/go1.23.12/bin/go env GOPATH)/bin/wails generate module`
 
 Expected: generated App functions and projectenv model classes include every new request/type and
 `FieldIntent.poolItemId`.
 
-- [ ] **Step 6: Verify generated signatures and build graph**
+- [x] **Step 6: Verify generated signatures and build graph**
 
 Run: `rg -n 'EnvironmentPool|StartEnvironmentPoolScan|poolItemId|class PoolItem' frontend/wailsjs/go/main frontend/wailsjs/go/models.ts`
 
 Expected: all mutation/scan names and model properties are present exactly once.
 
-- [ ] **Step 7: Commit App surface**
+- [x] **Step 7: Commit App surface**
 
 ```bash
 git add app_environments.go app_environments_test.go frontend/wailsjs/go/main/App.js frontend/wailsjs/go/main/App.d.ts frontend/wailsjs/go/models.ts

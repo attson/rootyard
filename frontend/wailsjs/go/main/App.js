@@ -58,6 +58,10 @@ export function CreateProjectFile(arg1, arg2) {
   return window['go']['main']['App']['CreateProjectFile'](arg1, arg2);
 }
 
+export function DeleteEnvironmentPoolItem(arg1) {
+  return window['go']['main']['App']['DeleteEnvironmentPoolItem'](arg1);
+}
+
 export function DeleteEnvironmentPreset(arg1) {
   return window['go']['main']['App']['DeleteEnvironmentPreset'](arg1);
 }
@@ -112,6 +116,10 @@ export function GetStatuses(arg1) {
 
 export function GetWorkspaces() {
   return window['go']['main']['App']['GetWorkspaces']();
+}
+
+export function IgnoreEnvironmentPoolItem(arg1) {
+  return window['go']['main']['App']['IgnoreEnvironmentPoolItem'](arg1);
 }
 
 export function ListComposeServices(arg1) {
@@ -214,6 +222,10 @@ export function ReorderPinnedProjects(arg1) {
   return window['go']['main']['App']['ReorderPinnedProjects'](arg1);
 }
 
+export function ReplaceEnvironmentPoolItem(arg1) {
+  return window['go']['main']['App']['ReplaceEnvironmentPoolItem'](arg1);
+}
+
 export function ResetProjects() {
   return window['go']['main']['App']['ResetProjects']();
 }
@@ -226,6 +238,10 @@ export function RestartContainer(arg1) {
   return window['go']['main']['App']['RestartContainer'](arg1);
 }
 
+export function RestoreIgnoredEnvironmentPoolItem(arg1) {
+  return window['go']['main']['App']['RestoreIgnoredEnvironmentPoolItem'](arg1);
+}
+
 export function RevealProjectPath(arg1, arg2) {
   return window['go']['main']['App']['RevealProjectPath'](arg1, arg2);
 }
@@ -236,6 +252,10 @@ export function SaveAppSettings(arg1) {
 
 export function SaveEnvironmentDefaults(arg1) {
   return window['go']['main']['App']['SaveEnvironmentDefaults'](arg1);
+}
+
+export function SaveEnvironmentPoolItem(arg1) {
+  return window['go']['main']['App']['SaveEnvironmentPoolItem'](arg1);
 }
 
 export function SaveEnvironmentPreset(arg1) {
@@ -268,6 +288,10 @@ export function SetWorkspaces(arg1) {
 
 export function StartContainer(arg1) {
   return window['go']['main']['App']['StartContainer'](arg1);
+}
+
+export function StartEnvironmentPoolScan(arg1, arg2) {
+  return window['go']['main']['App']['StartEnvironmentPoolScan'](arg1, arg2);
 }
 
 export function StartEnvironmentScan(arg1) {
