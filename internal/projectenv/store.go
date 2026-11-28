@@ -12,21 +12,36 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"time"
 )
 
 type Store struct {
-	paths Paths
+	paths       Paths
+	idGenerator func(string) (string, error)
+	now         func() time.Time
+	writeFile   func(string, []byte, os.FileMode) error
 }
 
 func NewStore(configPath string) *Store {
-	return &Store{paths: PathsForConfig(configPath)}
+	return &Store{
+		paths:       PathsForConfig(configPath),
+		idGenerator: generateOpaqueID,
+		now:         time.Now,
+		writeFile:   atomicWriteFile,
+	}
 }
 
 func (s *Store) Load(ctx context.Context) (Document, error) {
 	if err := ctx.Err(); err != nil {
 		return Document{}, err
 	}
-	return s.loadUnlocked()
+	var document Document
+	err := withFileLock(ctx, s.paths.ConfigLock, func() error {
+		var err error
+		document, err = s.loadUnlocked()
+		return err
+	})
+	return document, err
 }
 
 func (s *Store) Update(ctx context.Context, expectedRevision string, mutate func(*Config) error) (Document, error) {
@@ -51,7 +66,7 @@ func (s *Store) Update(ctx context.Context, expectedRevision string, mutate func
 		if err != nil {
 			return err
 		}
-		if err := atomicWriteFile(s.paths.Config, data, 0o600); err != nil {
+		if err := s.writeFile(s.paths.Config, data, 0o600); err != nil {
 			return &Error{Code: ErrInvalidEnvironment, Message: "write project environment configuration", Detail: err.Error(), Cause: err}
 		}
 		updated = Document{Config: next, Revision: revisionFor(data)}
@@ -68,10 +83,33 @@ func (s *Store) loadUnlocked() (Document, error) {
 		if marshalErr != nil {
 			return Document{}, marshalErr
 		}
-		return Document{Config: cfg, Revision: revisionFor(canonical)}, nil
+		return Document{Config: cfg, Revision: revisionFor(append([]byte("absent\x00"), canonical...))}, nil
 	}
 	if err != nil {
 		return Document{}, &Error{Code: ErrInvalidEnvironment, Message: "read project environment configuration", Detail: err.Error(), Cause: err}
+	}
+	var header struct {
+		Version int `json:"version"`
+	}
+	if err := json.Unmarshal(data, &header); err != nil {
+		return Document{}, &Error{Code: ErrInvalidEnvironment, Message: "parse project environment configuration", Detail: err.Error(), Cause: err}
+	}
+	if header.Version == 1 {
+		cfg, err := migrateV1(data, s.idGenerator, s.now())
+		if err != nil {
+			return Document{}, &Error{Code: ErrInvalidEnvironment, Message: "migrate project environment configuration", Detail: err.Error(), Cause: err}
+		}
+		canonical, err := marshalConfig(cfg)
+		if err != nil {
+			return Document{}, err
+		}
+		if err := s.writeFile(s.paths.Config, canonical, 0o600); err != nil {
+			return Document{}, &Error{Code: ErrInvalidEnvironment, Message: "write migrated project environment configuration", Detail: err.Error(), Cause: err}
+		}
+		return Document{Config: cfg, Revision: revisionFor(canonical)}, nil
+	}
+	if header.Version != 2 {
+		return Document{}, newError(ErrUnsupportedVersion, "unsupported project environment version", fmt.Sprintf("version %d", header.Version))
 	}
 	var cfg Config
 	if err := decodeStrictJSON(data, &cfg); err != nil {
@@ -85,10 +123,24 @@ func (s *Store) loadUnlocked() (Document, error) {
 }
 
 func emptyConfig() Config {
-	return Config{Version: 1, Presets: []Preset{}, Rules: []Rule{}}
+	return Config{
+		Version: 2,
+		Pool: Pool{
+			Items:   []PoolItem{},
+			Ignored: []IgnoredPoolItem{},
+		},
+		Presets: []Preset{},
+		Rules:   []Rule{},
+	}
 }
 
 func normalizeConfigCollections(cfg *Config) {
+	if cfg.Pool.Items == nil {
+		cfg.Pool.Items = []PoolItem{}
+	}
+	if cfg.Pool.Ignored == nil {
+		cfg.Pool.Ignored = []IgnoredPoolItem{}
+	}
 	if cfg.Presets == nil {
 		cfg.Presets = []Preset{}
 	}

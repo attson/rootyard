@@ -192,7 +192,7 @@ git commit -m "feat(environments): add configuration pool schema"
 - Consumes: v2 types and validation from Task 1, existing file lock and atomic writer.
 - Produces: `migrateV1(data []byte, newID func(string) (string, error), now time.Time) (Config, error)`, v2 absent documents, and locked on-load migration.
 
-- [ ] **Step 1: Write failing migration and absent-document tests**
+- [x] **Step 1: Write failing migration and absent-document tests**
 
 ```go
 func TestStoreMigratesV1PresetValuesIntoDeduplicatedPool(t *testing.T) {
@@ -218,13 +218,13 @@ Add tests that absent load returns version 2 without creating a file, malformed/
 untouched, migration write failure preserves v1, timestamps are stable, default/rule concrete values
 remain concrete, and migrated/reloaded revisions match the written bytes.
 
-- [ ] **Step 2: Run store tests and verify red**
+- [x] **Step 2: Run store tests and verify red**
 
 Run: `/Users/attson/sdk/go1.23.12/bin/go test ./internal/projectenv -run 'TestStore(MigratesV1|LoadAbsent|RejectsUnknown|RejectsTrailing)' -count=1`
 
 Expected: FAIL because the store still creates/accepts version 1 and has no migration dependencies.
 
-- [ ] **Step 3: Add strict private v1 decode types and conversion**
+- [x] **Step 3: Add strict private v1 decode types and conversion**
 
 ```go
 type configV1 struct {
@@ -244,7 +244,7 @@ Define complete v1 layer/preset/rule shapes in `migration.go`, decode them with 
 validate using v1 concrete semantics, and convert preset `set` values in deterministic preset and
 whitelist order. Use one supplied timestamp for all migrated items and only publish a v2 `Config`.
 
-- [ ] **Step 4: Lock Store.Load and atomically persist successful migration**
+- [x] **Step 4: Lock Store.Load and atomically persist successful migration**
 
 ```go
 type Store struct {
@@ -261,18 +261,18 @@ Initialize dependencies in `NewStore`. Make `Load` run `loadUnlocked` under `wit
 `atomicWriteFile`; the migration-failure test injects a deterministic error. `emptyConfig` returns version 2 with
 non-nil pool/preset/rule arrays. `normalizeConfigCollections` normalizes both pool arrays.
 
-- [ ] **Step 5: Upgrade resolver fixtures to v2 references**
+- [x] **Step 5: Upgrade resolver fixtures to v2 references**
 
 Add a test helper that returns a v2 config with pool arrays and use matching pool items for preset
 values. Defaults, rules, and sessions stay concrete. Do not weaken `Resolve` to accept v1.
 
-- [ ] **Step 6: Run store/resolver tests and verify green**
+- [x] **Step 6: Run store/resolver tests and verify green**
 
 Run: `/Users/attson/sdk/go1.23.12/bin/go test ./internal/projectenv -run 'Test(Store|Resolve)' -count=1`
 
 Expected: PASS.
 
-- [ ] **Step 7: Commit migration**
+- [x] **Step 7: Commit migration**
 
 ```bash
 git add internal/projectenv/migration.go internal/projectenv/store.go internal/projectenv/store_test.go internal/projectenv/resolver_test.go
@@ -291,7 +291,7 @@ git commit -m "feat(environments): migrate configuration pool schema"
 - Consumes: validated v2 configuration.
 - Produces: `PoolItemUsage(cfg Config, id string) (PoolUsage, error)`, preset reference expansion, and field-aware reference rewrites used by service/UI contracts.
 
-- [ ] **Step 1: Write failing resolver expansion and usage tests**
+- [x] **Step 1: Write failing resolver expansion and usage tests**
 
 ```go
 func poolTestConfig(adapter, field, value string) Config {
@@ -336,13 +336,13 @@ func TestPoolItemUsageExcludesSameFieldInlineOverrides(t *testing.T) {
 
 Cover defaults same-field override exclusion, cross-adapter fields, unused items, and missing IDs.
 
-- [ ] **Step 2: Run tests and verify red**
+- [x] **Step 2: Run tests and verify red**
 
 Run: `/Users/attson/sdk/go1.23.12/bin/go test ./internal/projectenv -run 'Test(ResolveExpandsPresetPoolReference|PoolItemUsage)' -count=1`
 
 Expected: FAIL because preset references are not expanded and `PoolItemUsage` is undefined.
 
-- [ ] **Step 3: Implement focused pool relationship helpers**
+- [x] **Step 3: Implement focused pool relationship helpers**
 
 ```go
 type PoolPresetUsage struct { ID string `json:"id"`; Name string `json:"name"` }
@@ -362,19 +362,19 @@ func PoolItemUsage(cfg Config, id string) (PoolUsage, error)
 Usage includes a default/rule only when its selected preset directly references the item and its
 same adapter/field inline intent is missing or `inherit`.
 
-- [ ] **Step 4: Expand references only at resolver application**
+- [x] **Step 4: Expand references only at resolver application**
 
 Before applying a preset in `Resolve`, call `expandPresetFields` for Git and Codex. The expanded intent
 must be `{Mode: ModeSet, Value: item.Value}` with an empty `PoolItemID`; keep the preset source object.
 Do not change concrete layer application.
 
-- [ ] **Step 5: Run relationship and resolver suites**
+- [x] **Step 5: Run relationship and resolver suites**
 
 Run: `/Users/attson/sdk/go1.23.12/bin/go test ./internal/projectenv -run 'Test(Resolve|PoolItemUsage)' -count=1`
 
 Expected: PASS.
 
-- [ ] **Step 6: Commit relationship logic**
+- [x] **Step 6: Commit relationship logic**
 
 ```bash
 git add internal/projectenv/pool.go internal/projectenv/pool_test.go internal/projectenv/resolver.go internal/projectenv/resolver_test.go
