@@ -393,7 +393,7 @@ git commit -m "feat(environments): resolve pool item references"
 - Consumes: `PoolItemUsage`, pool identity/validation helpers, `Store.Update`, service ID/clock dependencies.
 - Produces: revision-checked pool request types/methods and concrete preset request upsert compatibility.
 
-- [ ] **Step 1: Write failing CRUD and replacement tests**
+- [x] **Step 1: Write failing CRUD and replacement tests**
 
 ```go
 func adapterPointer(value AdapterName) *AdapterName { return &value }
@@ -432,7 +432,7 @@ Add tests for duplicate create, metadata edit, unused identity edit, stale revis
 ignore rejection, partial replacement with retained source, full replacement/delete, reuse of an
 existing target identity, invalid preset migration IDs, and all-or-nothing failure.
 
-- [ ] **Step 2: Write failing preset concrete-value compatibility test**
+- [x] **Step 2: Write failing preset concrete-value compatibility test**
 
 ```go
 func TestServiceSavePresetUpsertsConcreteRequestValueAsReference(t *testing.T) {
@@ -448,13 +448,13 @@ func TestServiceSavePresetUpsertsConcreteRequestValueAsReference(t *testing.T) {
 }
 ```
 
-- [ ] **Step 3: Run focused tests and verify red**
+- [x] **Step 3: Run focused tests and verify red**
 
 Run: `/Users/attson/sdk/go1.23.12/bin/go test ./internal/projectenv -run 'TestService(Pool|SavePresetUpserts)' -count=1`
 
 Expected: FAIL because pool service methods and request types do not exist.
 
-- [ ] **Step 4: Define exact mutation request contracts**
+- [x] **Step 4: Define exact mutation request contracts**
 
 ```go
 type SavePoolItemRequest struct {
@@ -476,32 +476,32 @@ type RestoreIgnoredPoolItemRequest struct {
 }
 ```
 
-- [ ] **Step 5: Implement pool mutations in one Store.Update each**
+- [x] **Step 5: Implement pool mutations in one Store.Update each**
 
 Use private helpers `findPoolItemIndex`, `findPoolIdentity`, `poolReferencePresetIDs`,
 `newPoolItem`, and `rewritePoolReferences`. Manual create removes a matching ignored tombstone.
 Replacement validates every requested preset reference before editing anything, creates/reuses the
 target, rewrites confirmed references, and only deletes the source when no source references remain.
 
-- [ ] **Step 6: Normalize concrete preset request values before persistence**
+- [x] **Step 6: Normalize concrete preset request values before persistence**
 
 Inside the same `SavePreset` update callback, convert every request `set` value into a matching active
 pool item (create with service ID/clock when absent), then persist `{Mode: set, PoolItemID: id}`. Accept
 an existing valid `PoolItemID`; reject both payloads or a mismatched reference. Clone copies references.
 
-- [ ] **Step 7: Preserve CLI behavior with an end-to-end test**
+- [x] **Step 7: Preserve CLI behavior with an end-to-end test**
 
 Extend `TestRunEnvCLIPresetDefaultsAndRuleCRUD` to save a concrete Git/Codex preset through CLI, load
 the document, assert v2 pool items/references, then run diff/resolve and assert the concrete desired
 values are unchanged.
 
-- [ ] **Step 8: Run service and CLI tests**
+- [x] **Step 8: Run service and CLI tests**
 
 Run: `/Users/attson/sdk/go1.23.12/bin/go test ./internal/projectenv . -run 'Test(Service|RunEnvCLI)' -count=1`
 
 Expected: PASS.
 
-- [ ] **Step 9: Commit pool mutations**
+- [x] **Step 9: Commit pool mutations**
 
 ```bash
 git add internal/projectenv/pool_service.go internal/projectenv/service.go internal/projectenv/service_test.go env_cli_test.go

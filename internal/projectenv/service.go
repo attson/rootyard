@@ -118,6 +118,16 @@ func (s *Service) SaveDefaults(ctx context.Context, request SaveDefaultsRequest)
 
 func (s *Service) SavePreset(ctx context.Context, request SavePresetRequest) (Document, error) {
 	return s.store.Update(ctx, request.Revision, func(cfg *Config) error {
+		git, err := s.normalizePresetRequestFields(cfg, AdapterGit, request.Git)
+		if err != nil {
+			return err
+		}
+		codex, err := s.normalizePresetRequestFields(cfg, AdapterCodex, request.Codex)
+		if err != nil {
+			return err
+		}
+		request.Git = git
+		request.Codex = codex
 		if request.ID == "" {
 			id, err := s.idGenerator("preset_")
 			if err != nil {
@@ -399,6 +409,62 @@ func applyPresetRequest(preset *Preset, request SavePresetRequest) {
 	}
 	preset.Git = mergeFieldMap(preset.Git, request.Git)
 	preset.Codex = mergeFieldMap(preset.Codex, request.Codex)
+}
+
+func (s *Service) normalizePresetRequestFields(cfg *Config, adapter AdapterName, fields FieldMap) (FieldMap, error) {
+	if fields == nil {
+		return nil, nil
+	}
+	result := make(FieldMap, len(fields))
+	for key, intent := range fields {
+		if intent.Mode != ModeSet {
+			result[key] = intent
+			continue
+		}
+		if intent.Value != "" && intent.PoolItemID != "" {
+			return nil, newError(ErrInvalidEnvironment, "preset set field cannot contain both value and pool reference", key)
+		}
+		if intent.Value != "" {
+			if err := validatePoolValue(adapter, key, intent.Value); err != nil {
+				return nil, err
+			}
+			id, err := s.upsertPoolValue(cfg, adapter, key, intent.Value)
+			if err != nil {
+				return nil, err
+			}
+			result[key] = FieldIntent{Mode: ModeSet, PoolItemID: id}
+			continue
+		}
+		item, ok := poolItemsByID(*cfg)[intent.PoolItemID]
+		if !ok {
+			return nil, newError(ErrPoolItemNotFound, "configuration pool item not found", intent.PoolItemID)
+		}
+		if item.Adapter != adapter || item.Field != key {
+			return nil, newError(ErrPoolReferenceMismatch, "configuration pool reference does not match preset field", intent.PoolItemID)
+		}
+		result[key] = intent
+	}
+	return result, nil
+}
+
+func (s *Service) upsertPoolValue(cfg *Config, adapter AdapterName, field, value string) (string, error) {
+	identity := poolIdentity(adapter, field, value)
+	for _, item := range cfg.Pool.Items {
+		if poolIdentity(item.Adapter, item.Field, item.Value) == identity {
+			return item.ID, nil
+		}
+	}
+	id, err := s.idGenerator("pool_")
+	if err != nil {
+		return "", err
+	}
+	timestamp := s.now().UTC().Format(time.RFC3339Nano)
+	cfg.Pool.Ignored = removeIgnoredIdentity(cfg.Pool.Ignored, identity)
+	cfg.Pool.Items = append(cfg.Pool.Items, PoolItem{
+		ID: id, Adapter: adapter, Field: field, Value: value,
+		CreatedAt: timestamp, UpdatedAt: timestamp,
+	})
+	return id, nil
 }
 
 func applyRuleRequest(rule *Rule, request SaveRuleRequest) error {

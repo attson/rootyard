@@ -8,10 +8,12 @@ import (
 	"reflect"
 	"sort"
 	"testing"
+	"time"
 )
 
-func stringPointer(value string) *string { return &value }
-func boolPointer(value bool) *bool       { return &value }
+func stringPointer(value string) *string            { return &value }
+func boolPointer(value bool) *bool                  { return &value }
+func adapterPointer(value AdapterName) *AdapterName { return &value }
 
 type serviceAdapter struct {
 	name               string
@@ -79,7 +81,296 @@ func newTestEnvironmentService(t *testing.T, adapters ...Adapter) (*Service, str
 		next++
 		return prefix + "test" + string(rune('0'+next)), nil
 	}
+	service.now = func() time.Time {
+		return time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC)
+	}
 	return service, configPath
+}
+
+func TestServiceSavePresetUpsertsConcreteRequestValuesAsReferences(t *testing.T) {
+	service, _ := newTestEnvironmentService(t)
+	ctx := context.Background()
+	doc, err := service.GetDocument(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := "Company"
+	saved, err := service.SavePreset(ctx, SavePresetRequest{
+		Revision: doc.Revision,
+		Name:     &name,
+		Git:      FieldMap{"user.email": {Mode: ModeSet, Value: "dev@example.com"}},
+		Codex:    FieldMap{"model": {Mode: ModeSet, Value: "gpt-6"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(saved.Config.Pool.Items) != 2 {
+		t.Fatalf("pool = %+v", saved.Config.Pool.Items)
+	}
+	preset := saved.Config.Presets[0]
+	for key, intent := range map[string]FieldIntent{
+		"user.email": preset.Git["user.email"],
+		"model":      preset.Codex["model"],
+	} {
+		if intent.Mode != ModeSet || intent.Value != "" || intent.PoolItemID == "" {
+			t.Fatalf("%s intent = %+v", key, intent)
+		}
+	}
+	updated, err := service.SavePreset(ctx, SavePresetRequest{
+		Revision: saved.Revision,
+		ID:       preset.ID,
+		Git:      FieldMap{"user.email": {Mode: ModeSet, Value: "dev@example.com"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(updated.Config.Pool.Items) != 2 {
+		t.Fatalf("duplicate concrete request created pool items: %+v", updated.Config.Pool.Items)
+	}
+}
+
+func TestServiceSavePresetConcreteValueRestoresIgnoredIdentity(t *testing.T) {
+	service, _ := newTestEnvironmentService(t)
+	ctx := context.Background()
+	doc, _ := service.GetDocument(ctx)
+	created, err := service.SavePoolItem(ctx, SavePoolItemRequest{
+		Revision: doc.Revision,
+		Adapter:  adapterPointer(AdapterGit),
+		Field:    stringPointer("user.email"),
+		Value:    stringPointer("dev@example.com"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ignored, err := service.IgnorePoolItem(ctx, IgnorePoolItemRequest{
+		Revision: created.Revision,
+		ID:       created.Config.Pool.Items[0].ID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := "Restored"
+	saved, err := service.SavePreset(ctx, SavePresetRequest{
+		Revision: ignored.Revision,
+		Name:     &name,
+		Git:      FieldMap{"user.email": {Mode: ModeSet, Value: "dev@example.com"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(saved.Config.Pool.Items) != 1 || len(saved.Config.Pool.Ignored) != 0 || saved.Config.Presets[0].Git["user.email"].PoolItemID == "" {
+		t.Fatalf("config = %+v", saved.Config)
+	}
+}
+
+func TestServicePoolLifecycleAndIgnoreRestore(t *testing.T) {
+	service, _ := newTestEnvironmentService(t)
+	ctx := context.Background()
+	doc, err := service.GetDocument(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	created, err := service.SavePoolItem(ctx, SavePoolItemRequest{
+		Revision: doc.Revision,
+		Adapter:  adapterPointer(AdapterGit),
+		Field:    stringPointer("user.email"),
+		Value:    stringPointer("dev@example.com"),
+		Name:     stringPointer("Company email"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(created.Config.Pool.Items) != 1 || created.Config.Pool.Items[0].Name != "Company email" {
+		t.Fatalf("created pool = %+v", created.Config.Pool)
+	}
+	item := created.Config.Pool.Items[0]
+	ignored, err := service.IgnorePoolItem(ctx, IgnorePoolItemRequest{Revision: created.Revision, ID: item.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ignored.Config.Pool.Items) != 0 || len(ignored.Config.Pool.Ignored) != 1 {
+		t.Fatalf("ignored pool = %+v", ignored.Config.Pool)
+	}
+	restored, err := service.RestoreIgnoredPoolItem(ctx, RestoreIgnoredPoolItemRequest{
+		Revision: ignored.Revision,
+		Adapter:  AdapterGit,
+		Field:    "user.email",
+		Value:    "dev@example.com",
+		Name:     "Restored email",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(restored.Config.Pool.Items) != 1 || len(restored.Config.Pool.Ignored) != 0 {
+		t.Fatalf("restored pool = %+v", restored.Config.Pool)
+	}
+	if restored.Config.Pool.Items[0].ID == item.ID || restored.Config.Pool.Items[0].Name != "Restored email" {
+		t.Fatalf("restored item = %+v", restored.Config.Pool.Items[0])
+	}
+}
+
+func TestServicePoolEditDeleteAndDuplicateProtection(t *testing.T) {
+	service, _ := newTestEnvironmentService(t)
+	ctx := context.Background()
+	doc, _ := service.GetDocument(ctx)
+	created, err := service.SavePoolItem(ctx, SavePoolItemRequest{
+		Revision: doc.Revision,
+		Adapter:  adapterPointer(AdapterCodex),
+		Field:    stringPointer("model"),
+		Value:    stringPointer("gpt-6"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	item := created.Config.Pool.Items[0]
+	if _, err := service.SavePoolItem(ctx, SavePoolItemRequest{
+		Revision: created.Revision,
+		Adapter:  adapterPointer(AdapterCodex),
+		Field:    stringPointer("model"),
+		Value:    stringPointer("gpt-6"),
+	}); !IsCode(err, ErrDuplicatePoolItem) {
+		t.Fatalf("duplicate err = %v", err)
+	}
+	service.now = func() time.Time {
+		return time.Date(2026, 11, 28, 10, 0, 0, 0, time.UTC)
+	}
+	edited, err := service.SavePoolItem(ctx, SavePoolItemRequest{
+		Revision: created.Revision,
+		ID:       item.ID,
+		Value:    stringPointer("gpt-6-mini"),
+		Name:     stringPointer("Fast model"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	editedItem := edited.Config.Pool.Items[0]
+	if editedItem.Value != "gpt-6-mini" || editedItem.Name != "Fast model" || editedItem.CreatedAt != item.CreatedAt || editedItem.UpdatedAt == item.UpdatedAt {
+		t.Fatalf("edited item = %+v", editedItem)
+	}
+	deleted, err := service.DeletePoolItem(ctx, DeletePoolItemRequest{Revision: edited.Revision, ID: item.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(deleted.Config.Pool.Items) != 0 {
+		t.Fatalf("items = %+v", deleted.Config.Pool.Items)
+	}
+}
+
+func TestServicePoolInUseAllowsMetadataOnly(t *testing.T) {
+	service, _ := newTestEnvironmentService(t)
+	ctx := context.Background()
+	doc, _ := service.GetDocument(ctx)
+	name := "Company"
+	saved, err := service.SavePreset(ctx, SavePresetRequest{
+		Revision: doc.Revision,
+		Name:     &name,
+		Git:      FieldMap{"user.email": {Mode: ModeSet, Value: "dev@example.com"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	item := saved.Config.Pool.Items[0]
+	metadata, err := service.SavePoolItem(ctx, SavePoolItemRequest{
+		Revision: saved.Revision,
+		ID:       item.ID,
+		Name:     stringPointer("Company email"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if metadata.Config.Pool.Items[0].Name != "Company email" {
+		t.Fatalf("item = %+v", metadata.Config.Pool.Items[0])
+	}
+	for name, mutate := range map[string]func() error{
+		"identity edit": func() error {
+			_, err := service.SavePoolItem(ctx, SavePoolItemRequest{Revision: metadata.Revision, ID: item.ID, Value: stringPointer("other@example.com")})
+			return err
+		},
+		"delete": func() error {
+			_, err := service.DeletePoolItem(ctx, DeletePoolItemRequest{Revision: metadata.Revision, ID: item.ID})
+			return err
+		},
+		"ignore": func() error {
+			_, err := service.IgnorePoolItem(ctx, IgnorePoolItemRequest{Revision: metadata.Revision, ID: item.ID})
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := mutate(); !IsCode(err, ErrPoolItemInUse) {
+				t.Fatalf("err = %v", err)
+			}
+		})
+	}
+}
+
+func TestServiceReplacePoolItemMigratesConfirmedReferencesAtomically(t *testing.T) {
+	service, _ := newTestEnvironmentService(t)
+	ctx := context.Background()
+	doc, _ := service.GetDocument(ctx)
+	firstName := "First"
+	doc, err := service.SavePreset(ctx, SavePresetRequest{
+		Revision: doc.Revision, Name: &firstName,
+		Git: FieldMap{"user.email": {Mode: ModeSet, Value: "old@example.com"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondName := "Second"
+	doc, err = service.SavePreset(ctx, SavePresetRequest{
+		Revision: doc.Revision, Name: &secondName,
+		Git: FieldMap{"user.email": {Mode: ModeSet, Value: "old@example.com"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := doc.Config.Pool.Items[0]
+	firstID := doc.Config.Presets[0].ID
+	secondID := doc.Config.Presets[1].ID
+	partial, err := service.ReplacePoolItem(ctx, ReplacePoolItemRequest{
+		Revision: doc.Revision,
+		ID:       source.ID, Adapter: AdapterGit, Field: "user.email", Value: "new@example.com",
+		PresetIDs: []string{firstID},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(partial.Config.Pool.Items) != 2 {
+		t.Fatalf("items = %+v", partial.Config.Pool.Items)
+	}
+	targetID := partial.Config.Presets[0].Git["user.email"].PoolItemID
+	if targetID == source.ID || partial.Config.Presets[1].Git["user.email"].PoolItemID != source.ID {
+		t.Fatalf("presets = %+v", partial.Config.Presets)
+	}
+	if _, err := service.ReplacePoolItem(ctx, ReplacePoolItemRequest{
+		Revision: partial.Revision,
+		ID:       source.ID, Adapter: AdapterGit, Field: "user.email", Value: "new@example.com",
+		PresetIDs: []string{"missing"}, DeleteSource: true,
+	}); err == nil {
+		t.Fatal("expected invalid migration to fail")
+	}
+	afterFailure, err := service.GetDocument(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if afterFailure.Revision != partial.Revision || afterFailure.Config.Presets[1].Git["user.email"].PoolItemID != source.ID {
+		t.Fatalf("failed replacement changed document: %+v", afterFailure)
+	}
+	finished, err := service.ReplacePoolItem(ctx, ReplacePoolItemRequest{
+		Revision: partial.Revision,
+		ID:       source.ID, Adapter: AdapterGit, Field: "user.email", Value: "new@example.com",
+		PresetIDs: []string{secondID}, DeleteSource: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(finished.Config.Pool.Items) != 1 || finished.Config.Pool.Items[0].ID != targetID {
+		t.Fatalf("items = %+v", finished.Config.Pool.Items)
+	}
+	for _, preset := range finished.Config.Presets {
+		if preset.Git["user.email"].PoolItemID != targetID {
+			t.Fatalf("preset = %+v", preset)
+		}
+	}
 }
 
 func TestServicePresetCRUDAndDeletionProtection(t *testing.T) {
@@ -107,8 +398,8 @@ func TestServicePresetCRUDAndDeletionProtection(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(doc.Config.Presets) != 2 ||
-		doc.Config.Presets[1].Git["user.email"].Value != "company@example.com" ||
-		doc.Config.Presets[1].Codex["model"].Value != "company-model" {
+		doc.Config.Presets[1].Git["user.email"].PoolItemID != doc.Config.Presets[0].Git["user.email"].PoolItemID ||
+		doc.Config.Presets[1].Codex["model"].PoolItemID != doc.Config.Presets[0].Codex["model"].PoolItemID {
 		t.Fatalf("presets = %+v", doc.Config.Presets)
 	}
 	doc, err = service.SaveDefaults(ctx, SaveDefaultsRequest{Revision: doc.Revision, PresetID: stringPointer(presetID)})
