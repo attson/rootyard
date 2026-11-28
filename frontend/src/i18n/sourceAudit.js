@@ -9,6 +9,8 @@ export const AUDITED_UI_FILES = [
   'components/environments/EnvironmentDiffPanel.vue',
   'components/environments/EnvironmentFieldEditor.vue',
   'components/environments/EnvironmentOverview.vue',
+  'components/environments/EnvironmentPoolItemDialog.vue',
+  'components/environments/EnvironmentPoolManager.vue',
   'components/environments/EnvironmentPresetManager.vue',
   'components/environments/EnvironmentRepositoryManager.vue',
   'components/environments/EnvironmentRuleManager.vue',

@@ -357,6 +357,7 @@ export default {
   environments: {
     "views": {
       "overview": "Overview",
+      "pool": "Configuration Pool",
       "presets": "Presets",
       "rules": "Directory Rules",
       "repositories": "Repositories",
@@ -460,6 +461,77 @@ export default {
       "repositoryCount": "{count} repository | {count} repositories",
       "warningCount": "{count} warning | {count} warnings",
       "awaitingReview": "Repositories awaiting review"
+    },
+    "pool": {
+      "search": "Search configuration pool",
+      "filters": {
+        "status": "Pool status",
+        "adapter": "Filter by adapter",
+        "field": "Filter by field",
+        "usage": "Filter by usage",
+        "allAdapters": "All adapters",
+        "allFields": "All fields",
+        "allUsage": "All usage",
+        "used": "Used",
+        "unused": "Unused"
+      },
+      "status": {
+        "active": "Active",
+        "ignored": "Ignored"
+      },
+      "fields": {
+        "adapter": "Adapter",
+        "field": "Field",
+        "value": "Value",
+        "name": "Name",
+        "description": "Description"
+      },
+      "actions": {
+        "new": "Create pool item",
+        "scan": "Scan local configurations",
+        "edit": "Edit pool item",
+        "copy": "Copy pool item",
+        "delete": "Delete pool item",
+        "ignore": "Ignore pool item",
+        "restore": "Restore pool item",
+        "close": "Close pool item dialog"
+      },
+      "dialog": {
+        "create": "Create pool item",
+        "edit": "Edit pool item",
+        "copy": "Copy pool item",
+        "copyIdentity": "Change the adapter, field, or value before saving the copy."
+      },
+      "confirm": {
+        "delete": "Select Delete again to permanently remove this unused item.",
+        "ignore": "Select Ignore again to keep this identity out of future scans."
+      },
+      "usage": {
+        "title": "Usage",
+        "presets": "Presets",
+        "defaults": "Global Defaults",
+        "rules": "Directory Rules",
+        "unused": "Not referenced by any preset or directory."
+      },
+      "empty": {
+        "active": "No active configuration items",
+        "ignored": "No ignored configuration items",
+        "selection": "Select a configuration item"
+      },
+      "scan": {
+        "added": "{count} added",
+        "existing": "{count} existing",
+        "ignored": "{count} ignored",
+        "invalid": "{count} invalid"
+      },
+      "errors": {
+        "stale": "Configuration changed. Reloaded the latest pool; review and retry.",
+        "duplicate": "This configuration item already exists.",
+        "inUse": "This configuration item is referenced by a preset.",
+        "reference": "The selected item does not match the preset field.",
+        "notFound": "This configuration item no longer exists.",
+        "invalid": "The configuration item is invalid."
+      }
     },
     "presets": {
       "search": "Search presets",

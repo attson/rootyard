@@ -825,7 +825,7 @@ git commit -m "feat(environments): add pool presentation helpers"
 - Consumes: generated pool bindings and Task 7 helpers.
 - Produces: stable Configuration Pool view with manual lifecycle, live usage, and explicit pool import.
 
-- [ ] **Step 1: Write failing mounted navigation and lifecycle tests**
+- [x] **Step 1: Write failing mounted navigation and lifecycle tests**
 
 Compile/mount `EnvironmentPoolManager.vue` with the existing harness and binding callbacks. Assert:
 
@@ -886,27 +886,27 @@ scan summary, localized accessible names, and stale callback error. Extend works
 assert pool navigation is between overview and presets while the App top-level tabs remain before
 summary content.
 
-- [ ] **Step 2: Run UI tests and verify red**
+- [x] **Step 2: Run UI tests and verify red**
 
 Run: `cd frontend && node --test src/environmentPoolUi.test.mjs src/environmentWorkspaceUi.test.mjs`
 
 Expected: FAIL because the components and pool view do not exist.
 
-- [ ] **Step 3: Implement the focused item dialog**
+- [x] **Step 3: Implement the focused item dialog**
 
 `EnvironmentPoolItemDialog.vue` accepts `open`, `item`, `mode`, and `saving`; emits `save` and `close`.
 Use adapter and field selects, value/name/description inputs, filtered field options, Lucide save/close
 icons, localized labels, and `box-sizing: border-box` on full-width padded controls. Copy mode clears
 ID and requires an identity different from the source.
 
-- [ ] **Step 4: Implement pool manager list and detail**
+- [x] **Step 4: Implement pool manager list and detail**
 
 Use compact search/select filters and Active/Ignored segmented controls. The active detail surface
 renders metadata, preset names, defaults status, rule names/paths, and action buttons. Create/copy/edit
 uses the item dialog. Delete/ignore require unused items and explicit confirmation. Ignored detail has
 Restore only. Keep list and editor unframed; do not nest cards.
 
-- [ ] **Step 5: Wire revisioned Workspace operations**
+- [x] **Step 5: Wire revisioned Workspace operations**
 
 Import all generated pool bindings and add wrappers through `acceptDocumentMutation`. Add a `pool`
 view with a Lucide `Library` icon between overview and presets. Pass normalized document and callbacks
@@ -914,20 +914,20 @@ to the manager. Add `startPoolScan(ruleIDs)` that calls `StartEnvironmentPoolSca
 document.value.revision)` through the existing scan lifecycle, records that the active scan imports
 pool data, reloads document/state on completion, and exposes `result.poolImport` summary.
 
-- [ ] **Step 6: Add exact-parity bilingual messages**
+- [x] **Step 6: Add exact-parity bilingual messages**
 
 Add `environments.views.pool` and `environments.pool.*` keys for filters, form fields, actions,
 confirmations, usage, scan progress/summary, empty states, duplicate/in-use/reference/stale errors, and
 accessible labels in both catalogs. Application-owned error codes map to localized messages; raw
 paths, values, and diagnostics stay raw.
 
-- [ ] **Step 7: Run pool UI, workspace, catalog parity, and source audit tests**
+- [x] **Step 7: Run pool UI, workspace, catalog parity, and source audit tests**
 
 Run: `cd frontend && node --test src/environmentPoolUi.test.mjs src/environmentWorkspaceUi.test.mjs src/i18n/messages.test.mjs src/i18n/sourceAudit.test.mjs`
 
 Expected: PASS with no new allowlist entry.
 
-- [ ] **Step 8: Commit pool workspace**
+- [x] **Step 8: Commit pool workspace**
 
 ```bash
 git add frontend/src/components/environments/EnvironmentPoolManager.vue frontend/src/components/environments/EnvironmentPoolItemDialog.vue frontend/src/components/environments/EnvironmentWorkspace.vue frontend/src/environmentPoolUi.test.mjs frontend/src/environmentWorkspaceUi.test.mjs frontend/src/i18n/messages/en.js frontend/src/i18n/messages/zh-CN.js

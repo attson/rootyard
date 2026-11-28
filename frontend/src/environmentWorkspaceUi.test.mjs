@@ -35,3 +35,14 @@ test('top-level navigation stays ahead of page-specific summary content', async 
   assert.ok(tabsIndex < summaryIndex, 'page-specific summary must not move the navigation')
   assert.match(app, /\.tabs\s*\{[^}]*flex-shrink:\s*0/)
 })
+
+test('configuration pool navigation stays between overview and presets', async () => {
+  const workspace = await readFile(new URL('./components/environments/EnvironmentWorkspace.vue', import.meta.url), 'utf8')
+  const overview = workspace.indexOf("id: 'overview'")
+  const pool = workspace.indexOf("id: 'pool'")
+  const presets = workspace.indexOf("id: 'presets'")
+  assert.ok(overview >= 0 && overview < pool, 'configuration pool should follow overview')
+  assert.ok(pool < presets, 'configuration pool should precede presets')
+  assert.match(workspace, /EnvironmentPoolManager/)
+  assert.match(workspace, /StartEnvironmentPoolScan/)
+})
