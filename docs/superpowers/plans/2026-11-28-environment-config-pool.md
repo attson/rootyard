@@ -1058,43 +1058,43 @@ git commit -m "feat(environments): edit presets through pool references"
 - Consumes: completed backend/frontend behavior.
 - Produces: durable subsystem contract and explicit regression evidence for navigation/safety.
 
-- [ ] **Step 1: Add failing source-level contract assertions**
+- [x] **Step 1: Add failing source-level contract assertions**
 
 Assert the workspace has exactly five environment views in order, the top-level App navigation still
 precedes summary content, ordinary/automatic scans do not pass `CollectPool`, pool scan does, preset
 manager no longer imports concrete field editors, and apply still receives displayed plans unchanged.
 
-- [ ] **Step 2: Run regression tests and verify any missing assertions fail**
+- [x] **Step 2: Run regression tests and verify any missing assertions fail**
 
 Run: `cd frontend && node --test src/projectEnvironmentUi.test.mjs src/environmentWorkspaceUi.test.mjs`
 
 Expected: tests expose any missing stable-navigation or relationship-only invariant before docs close.
 
-- [ ] **Step 3: Update domain and architecture specs**
+- [x] **Step 3: Update domain and architecture specs**
 
 Document Configuration Pool as an authoritative value object, v2 relationship graph, ignored
 identities, v1 migration, manual import flow, service/Wails bindings, and five environment views.
 Update the architecture data-flow diagram to place pool reference expansion before adapters.
 
-- [ ] **Step 4: Update runtime and frontend contracts**
+- [x] **Step 4: Update runtime and frontend contracts**
 
 State strict v2 validation, locked migration, usage derivation, revisioned pool mutations, main-config
 scan filtering, and no native writes outside apply. Add pool manager/preset selector layout,
 localization, responsive, and top-level navigation requirements to `FRONTEND_STYLE.md`.
 
-- [ ] **Step 5: Run contract and formatting checks**
+- [x] **Step 5: Run contract and formatting checks**
 
 Run: `git diff --check && rg -n 'Configuration Pool|poolItemId|version 2|MainConfig' docs/specs/*.md`
 
 Expected: no whitespace errors and all four long-lived specs describe the new contract.
 
-- [ ] **Step 6: Run focused regression tests**
+- [x] **Step 6: Run focused regression tests**
 
 Run: `/Users/attson/sdk/go1.23.12/bin/go test ./internal/projectenv . -count=1 && cd frontend && node --test src/projectEnvironmentUi.test.mjs src/environmentPoolUi.test.mjs src/environmentWorkspaceUi.test.mjs src/i18n/messages.test.mjs src/i18n/sourceAudit.test.mjs`
 
 Expected: PASS.
 
-- [ ] **Step 7: Commit durable contracts**
+- [x] **Step 7: Commit durable contracts**
 
 ```bash
 git add docs/specs/ARCHITECTURE.md docs/specs/DOMAIN_MODEL.md docs/specs/RUNTIME_CONTRACTS.md docs/specs/FRONTEND_STYLE.md frontend/src/projectEnvironmentUi.test.mjs frontend/src/environmentWorkspaceUi.test.mjs

@@ -28,6 +28,7 @@ Codex intent. Docker, files, logs, groups, environments, and updates remain in o
 | Branch | `git.Branches` | Local/remote branch list plus worktree status for one project | `internal/git/git.go` |
 | Control State | `control.State` | Runtime-only localhost control discovery for CLI/MCP | `internal/control/protocol.go` |
 | App Settings | `store.AppSettings` | Cross-project language, shell, and log typography preferences | `internal/store/model.go` |
+| Configuration Pool Item | `projectenv.PoolItem` | Deduplicated Git or Codex field value reusable through preset references | `internal/projectenv/model.go` |
 | Environment Preset | `projectenv.Preset` | Named, reusable Git and Codex field intents independent of filesystem paths | `internal/projectenv/model.go` |
 | Directory Rule | `projectenv.Rule` | Canonical directory path, match/discovery scope, optional preset, and inline overrides | `internal/projectenv/model.go` |
 | Resolved Environment | `projectenv.ResolvedEnvironment` | Effective field intents and source provenance for one repository path | `internal/projectenv/model.go` |
@@ -202,9 +203,16 @@ running -> error
 
 ### 4.5 Project Environment
 
+`environments.json` version 2 owns a Configuration Pool of active `PoolItem` values and ignored
+identities. An active item's identity is the exact `(adapter, field, value)` tuple and is unique across
+the pool. An ignored identity uses the same tuple, is retained until explicitly restored, and cannot
+overlap an active item. Pool items are limited to the Git and Codex field whitelists.
+
 An Environment Preset is a reusable value object with a stable opaque ID, display name, optional
 description, and independent Git and Codex `FieldMap` values. It has no path and does not inherit from
-another preset. A preset in use by Global Defaults or a Directory Rule cannot be deleted.
+another preset. A preset `set` intent stores only a matching `poolItemId`; it never copies the pool
+value. Global Defaults, Directory Rule inline overrides, and request-scoped session overrides remain
+concrete and store `value`. A preset in use by Global Defaults or a Directory Rule cannot be deleted.
 
 A Directory Rule has one stable ID and one canonical absolute path. It can match only that exact path
 or, when `Recursive` is true, repositories below it. It may reference one preset and then override
@@ -214,10 +222,17 @@ discovery only; it does not permit writes.
 Resolution applies layers in this order:
 
 ```text
-global defaults preset -> global defaults inline fields
+expand preset poolItemId references to concrete intents
+-> global defaults preset -> global defaults inline fields
 -> matching rules, shallowest to deepest (each preset then inline fields)
 -> request-scoped session fields
 ```
+
+Pool usage is derived live from preset references plus the defaults and directory rules that select
+those presets; usage is never persisted. Same-field inline overrides exclude that defaults/rule path
+from effective usage. In-use items cannot be deleted or ignored. Changing an in-use identity is an
+atomic replacement that creates or reuses the target item and migrates only explicitly selected preset
+references; deleting the source requires selecting every referencing preset.
 
 A Resolved Environment records every effective `FieldIntent` and its default, preset, rule, or session
 source for each adapter. Request-scoped session overrides use `EnvironmentFields{Git, Codex}`. A
@@ -230,7 +245,7 @@ displayed plan; it does not silently resolve or plan again.
 | Intent | Resolution meaning | Final adapter behavior |
 |--------|--------------------|--------------------|
 | `inherit` | Preserve the lower layer's effective field; missing fields are equivalent | Unmanaged when no lower layer manages the key |
-| `set(value)` | Replace the effective field and provenance | Set the validated project-local value |
+| `set(value or poolItemId)` | Replace the effective field and provenance | Presets reference a matching pool item; concrete layers set the validated project-local value |
 | `clear` | Replace the effective field and provenance with explicit removal | Remove the project-local value for the key |
 
 The Git adapter supports exactly `user.name`, `user.email`, `user.signingKey`, `commit.gpgSign`,
@@ -271,7 +286,9 @@ backend preference.
 | `runner.LogLine` | `ID`, `Stream`, `Text` | `Stream` is `stdout` or `stderr` |
 | `docker.Info` | `Available`, `Version`, `Reason` | Availability probe result |
 | `filetree.FileBytes` | `Data`, `ModTime`, `IsBinary`, `TruncatedAt` | Used for editor/preview bytes |
-| `projectenv.FieldIntent` | `Mode`, `Value` | Explicit `inherit`, `set(value)`, or `clear` intent |
+| `projectenv.PoolItem` | `ID`, `Adapter`, `Field`, `Value`, `Name`, `Description`, timestamps | Active reusable value with exact tuple identity |
+| `projectenv.IgnoredPoolItem` | `Adapter`, `Field`, `Value`, `IgnoredAt` | Long-lived scan suppression identity |
+| `projectenv.FieldIntent` | `Mode`, `Value`, `PoolItemID` | Preset `set` uses `PoolItemID`; concrete `set` uses `Value`; other modes carry neither |
 | `projectenv.Snapshot` | `Target`, `Fingerprint`, `Values`, `Issues`, `Exists` | Current adapter-native state and blockers |
 | `projectenv.Target` | `ID`, `WorktreePath`, `CommonDir`, `ConfigPath` | Canonical adapter target plus an access path |
 | `projectenv.TextEdit` | `Start`, `End`, `Replacement` | Exact parser-guided Codex edit stored in a displayed plan |
@@ -287,8 +304,10 @@ backend preference.
 | docker CLI snapshots | ContainerState, ComposeService | Runtime only |
 | `<config>.control.json` | Control State | Runtime-only discovery, removed on shutdown |
 | `config.json.settings` | App Settings | Cross-project runtime and log display preferences |
+| `environments.json.pool.items[]` | Configuration Pool Item | Authoritative deduplicated active values referenced by presets |
+| `environments.json.pool.ignored[]` | Ignored Pool Identity | Authoritative long-lived identities excluded from manual import |
 | `environments.json.defaults` | Global Defaults | First environment resolution layer |
-| `environments.json.presets[]` | Environment Preset | Authoritative reusable field intents |
+| `environments.json.presets[]` | Environment Preset | Authoritative reusable intents whose `set` values reference pool item IDs |
 | `environments.json.rules[]` | Directory Rule | Authoritative path-scoped field intents |
 | `environment-state.json.repositories[]` | Repository records, aliases, and per-adapter states | Rebuildable version 2 scan/apply status; never resolution input; valid version 1 state migrates into the Git adapter entry |
 

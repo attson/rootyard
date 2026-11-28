@@ -21,7 +21,7 @@ Wails desktop process
   frontend: Vue 3 + Vite + custom CSS/theme tokens
     App.vue
     ProjectList / ProjectDetail / GroupDetail / ComposeDetail / ContainerPanel
-    EnvironmentWorkspace: overview / presets / directory rules / repositories
+    EnvironmentWorkspace: overview / configuration pool / presets / directory rules / repositories
     FileBrowser and fileExplorer preview/editor components
       calls Wails bindings and subscribes to runtime events
 
@@ -59,7 +59,7 @@ directory. There is no server-side state.
 | `internal/docker` | Wrap docker/compose CLI, parse snapshots, aggregate service state | CLI facade, injectable exec |
 | `internal/filetree` | Project-scoped file listing, preview, edit, copy/move, trash, watch | Filesystem state within root |
 | `internal/git` | Project branch status, branch list, checkout / create branch | `git` CLI facade, local operations only |
-| `internal/projectenv` | Presets, directory rules, resolution, discovery, state, plans, batch apply | Wails-independent environment core |
+| `internal/projectenv` | Configuration Pool, presets, directory rules, resolution, discovery, state, plans, batch apply | Wails-independent environment core |
 | `internal/projectenv/gitadapter` | Inspect, diagnose, plan, and atomically apply six local Git fields | System `git` facade; local operations only |
 | `internal/projectenv/codexadapter` | Inspect, diagnose, minimally edit, and atomically apply five project Codex fields | Worktree-local `.codex/config.toml`; no global config or network |
 | `internal/control` | Control state file and RPC client protocol for CLI/MCP | Runtime discovery, no business logic |
@@ -93,7 +93,7 @@ Project environments use a separate data flow and do not require a launcher `Pro
 
 ```text
 environments.json
-  -> projectenv.Store -> Resolver -> Discovery / Service
+  -> projectenv.Store -> expand preset poolItemId references -> Resolver -> Discovery / Service
   -> registered adapters Identify + Inspect -> immutable ChangePlan values
   -> explicit confirmation -> adapter Apply
   -> environment-state.json (rebuildable discovery/apply status)
@@ -102,15 +102,18 @@ consumers: rootyard env (offline) | app_environments.go -> generated Wails bindi
 adapters: Git common-dir target | Codex worktree target
 ```
 
-Discovery, resolution, doctor, and planning are read-only toward native environment configuration.
-Only an explicit apply may write an adapter's canonical project-local config.
+Configuration Pool and preset mutations update only `environments.json`. Discovery, resolution,
+doctor, planning, and ordinary scans are read-only toward both the pool and native environment
+configuration. A manual pool scan may import supported values from adapter snapshots whose
+`MainConfig` flag is true; only an explicit apply may write an adapter's canonical project-local config.
 
 ## 4. Wails Binding Surface
 
 `app.go` exposes project, filetree, git, workspace, group, runtime, Docker, and compose methods.
-`app_environments.go` adds project-environment methods for document/state access, preset and rule CRUD,
-resolution, cancellable scans, planning, doctor, and exact-plan application. `updater.go` adds update
-methods. Changing exported method names, parameters, or return types requires regenerating bindings:
+`app_environments.go` adds project-environment methods for document/state access, Configuration Pool,
+preset and rule CRUD, explicit pool import, resolution, cancellable scans, planning, doctor, and
+exact-plan application. `updater.go` adds update methods. Changing exported method names, parameters,
+or return types requires regenerating bindings:
 
 ```bash
 export GO=/home/attson/sdk/go1.24.13/bin/go
@@ -205,12 +208,14 @@ Project-environment files are siblings of the resolved `config.json` path:
 
 | File | Authority | Contents |
 |------|-----------|----------|
-| `environments.json` | Authoritative | Global defaults, environment presets, and directory rules |
+| `environments.json` | Authoritative | Strict version 2 Configuration Pool, ignored identities, Global Defaults, preset references, and directory rules |
 | `environment-state.json` | Rebuildable | Version 2 scan records, aliases, and per-adapter fingerprints, blockers, status, and apply results |
 
 `ROOTYARD_CONFIG` and `--config` relocate the sibling files with `config.json`; the launcher schema is
-unchanged. Config updates are strict, revision checked, lock protected, and atomically replaced.
-Invalid derived state is quarantined and rebuilt rather than influencing resolution.
+unchanged. A valid version 1 environment document migrates under the file lock to strict version 2,
+deduplicating preset values into pool items before atomic replacement. All new environment documents
+and rewrites are version 2. Config updates are strict, revision checked, lock protected, and atomically
+replaced. Invalid derived state is quarantined and rebuilt rather than influencing resolution.
 
 ## 7. Engineering Constraints
 
