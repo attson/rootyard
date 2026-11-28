@@ -4,9 +4,17 @@ import { computed, ref, watch } from 'vue'
 import { Copy, Plus, Save, Search, Trash2 } from 'lucide-vue-next'
 import AppButton from '../ui/AppButton.vue'
 import AppIcon from '../ui/AppIcon.vue'
-import CodexEnvironmentFieldEditor from './CodexEnvironmentFieldEditor.vue'
-import EnvironmentFieldEditor from './EnvironmentFieldEditor.vue'
-import { isEnvironmentStaleError, presetUsage, validatePresetDraft } from '../../projectEnvironmentUi.js'
+import EnvironmentPoolItemDialog from './EnvironmentPoolItemDialog.vue'
+import EnvironmentPresetFieldEditor from './EnvironmentPresetFieldEditor.vue'
+import {
+  codexFieldRows,
+  environmentCodexKeys,
+  environmentGitKeys,
+  isEnvironmentStaleError,
+  poolIdentity,
+  presetUsage,
+  validatePresetDraft,
+} from '../../projectEnvironmentUi.js'
 
 const { t } = useI18n()
 
@@ -16,6 +24,7 @@ const props = defineProps({
   savePreset: { type: Function, required: true },
   clonePreset: { type: Function, required: true },
   deletePreset: { type: Function, required: true },
+  savePoolItem: { type: Function, required: true },
   modelSuggestions: { type: Array, default: () => [] },
 })
 
@@ -29,8 +38,14 @@ const message = ref('')
 const saveSucceeded = ref(false)
 const conflict = ref(false)
 const confirmDelete = ref(false)
+const inlineOpen = ref(false)
+const inlineSaving = ref(false)
+const inlineItem = ref(null)
+const inlineRequest = ref(null)
 
 const presets = computed(() => props.document.config.presets || [])
+const poolItems = computed(() => props.document.config.pool.items || [])
+const codexMetadata = Object.fromEntries(codexFieldRows({}).map((row) => [row.key, row]))
 const filtered = computed(() => presets.value.filter((preset) => preset.name.toLowerCase().includes(search.value.toLowerCase())))
 const usage = computed(() => draft.value ? presetUsage(props.document, props.state, draft.value.id) : { defaults: false, rules: [], repositories: [], total: 0 })
 const validation = computed(() => validatePresetDraft(draft.value || {}))
@@ -100,6 +115,32 @@ async function remove() {
   }
 }
 
+function openInlineCreate(request) {
+  inlineRequest.value = request
+  inlineItem.value = { id: '', adapter: request.adapter, field: request.field, value: '', name: '', description: '' }
+  inlineOpen.value = true
+}
+
+async function saveInlineItem(item) {
+  if (!inlineRequest.value || inlineSaving.value) return
+  inlineSaving.value = true
+  message.value = ''
+  try {
+    const saved = await props.savePoolItem(item)
+    const identity = poolIdentity(item)
+    const created = saved.config.pool.items.find((candidate) => poolIdentity(candidate) === identity)
+    if (!created || !draft.value) return
+    const fields = inlineRequest.value.adapter === 'codex' ? draft.value.codex : draft.value.git
+    fields[inlineRequest.value.field] = { mode: 'set', poolItemId: created.id }
+    inlineOpen.value = false
+  } catch (error) {
+    conflict.value = isEnvironmentStaleError(error)
+    message.value = conflict.value ? '' : String(error)
+  } finally {
+    inlineSaving.value = false
+  }
+}
+
 watch(presets, (next) => {
   if (!draft.value && next.length) selectPreset(next[0])
 }, { immediate: true })
@@ -152,8 +193,23 @@ watch(presets, (next) => {
           <button type="button" role="tab" :aria-selected="fieldTab === 'git'" :class="{ active: fieldTab === 'git' }" @click="fieldTab = 'git'">{{ t('environments.fields.git') }}</button>
           <button type="button" role="tab" :aria-selected="fieldTab === 'codex'" :class="{ active: fieldTab === 'codex' }" @click="fieldTab = 'codex'">{{ t('environments.fields.codex') }}</button>
         </div>
-        <EnvironmentFieldEditor v-if="fieldTab === 'git'" v-model="draft.git" />
-        <CodexEnvironmentFieldEditor v-else v-model="draft.codex" :model-suggestions="modelSuggestions" />
+        <EnvironmentPresetFieldEditor
+          v-if="fieldTab === 'git'"
+          v-model="draft.git"
+          adapter="git"
+          :keys="environmentGitKeys"
+          :pool-items="poolItems"
+          @create-item="openInlineCreate"
+        />
+        <EnvironmentPresetFieldEditor
+          v-else
+          v-model="draft.codex"
+          adapter="codex"
+          :keys="environmentCodexKeys"
+          :pool-items="poolItems"
+          :metadata="codexMetadata"
+          @create-item="openInlineCreate"
+        />
       </div>
       <div v-else class="usage-list">
         <div><span>{{ t('environments.globalDefaults') }}</span><strong>{{ usage.defaults ? t('environments.presets.referenced') : t('environments.presets.notReferenced') }}</strong></div>
@@ -162,6 +218,7 @@ watch(presets, (next) => {
       </div>
     </div>
     <div v-else class="manager-empty">{{ t('environments.presets.empty') }}</div>
+    <EnvironmentPoolItemDialog :open="inlineOpen" mode="create" :item="inlineItem" :saving="inlineSaving" @save="saveInlineItem" @close="inlineOpen = false" />
   </section>
 </template>
 

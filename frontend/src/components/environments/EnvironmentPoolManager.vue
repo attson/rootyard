@@ -1,11 +1,13 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
-import { Copy, Edit3, Library, Plus, Radar, RotateCcw, Search, Trash2, XCircle } from 'lucide-vue-next'
+import { Copy, Edit3, Library, ListPlus, Plus, Radar, RotateCcw, Search, Trash2, XCircle } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
 import AppButton from '../ui/AppButton.vue'
 import AppIcon from '../ui/AppIcon.vue'
 import EnvironmentPoolItemDialog from './EnvironmentPoolItemDialog.vue'
-import { filterPoolEntries, isEnvironmentStaleError, poolItemUsage } from '../../projectEnvironmentUi.js'
+import EnvironmentPoolReplaceDialog from './EnvironmentPoolReplaceDialog.vue'
+import EnvironmentPoolAddToPresetDialog from './EnvironmentPoolAddToPresetDialog.vue'
+import { filterPoolEntries, isEnvironmentStaleError, poolIdentity, poolItemUsage, poolSelectionConflicts } from '../../projectEnvironmentUi.js'
 
 const { t } = useI18n()
 
@@ -15,6 +17,8 @@ const props = defineProps({
   deleteItem: { type: Function, required: true },
   ignoreItem: { type: Function, required: true },
   restoreItem: { type: Function, required: true },
+  replaceItem: { type: Function, required: true },
+  savePreset: { type: Function, required: true },
   startScan: { type: Function, required: true },
   scanSummary: { type: Object, default: null },
   scanning: { type: Boolean, default: false },
@@ -33,6 +37,11 @@ const saving = ref(false)
 const confirmAction = ref('')
 const errorKey = ref('')
 const rawError = ref('')
+const selectedIDs = ref(new Set())
+const replaceOpen = ref(false)
+const addToPresetOpen = ref(false)
+const relationshipSaving = ref(false)
+const savedWithoutApply = ref(false)
 
 const entries = computed(() => filterPoolEntries(props.document, {
   search: search.value,
@@ -50,6 +59,8 @@ const fields = computed(() => {
   return [...new Set((source || []).filter((item) => adapterFilter.value === 'all' || item.adapter === adapterFilter.value).map((item) => item.field))].sort()
 })
 const errorMessage = computed(() => errorKey.value ? t(errorKey.value) : rawError.value)
+const selectedItems = computed(() => props.document.config.pool.items.filter((item) => selectedIDs.value.has(item.id)))
+const selectionConflicts = computed(() => poolSelectionConflicts(selectedItems.value))
 
 function entryKey(entry) {
   return entry.status === 'active' ? entry.id : entry.identity
@@ -90,9 +101,28 @@ function openCreate() {
 
 function openEdit() {
   if (!selected.value || selected.value.status !== 'active') return
+  if (usage.value.presets.length) {
+    replaceOpen.value = true
+    clearError()
+    return
+  }
   dialogMode.value = 'edit'
   dialogItem.value = selected.value
   dialogOpen.value = true
+  clearError()
+}
+
+function toggleSelection(id) {
+  const next = new Set(selectedIDs.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  selectedIDs.value = next
+  savedWithoutApply.value = false
+}
+
+function openAddToPreset() {
+  if (!selectedItems.value.length || selectionConflicts.value.length) return
+  addToPresetOpen.value = true
   clearError()
 }
 
@@ -156,6 +186,38 @@ async function restoreItem(item) {
   }
 }
 
+async function saveReplacement(request) {
+  relationshipSaving.value = true
+  clearError()
+  try {
+    const saved = await props.replaceItem({ revision: props.document.revision, ...request })
+    const identity = poolIdentity(request)
+    const target = saved.config.pool.items.find((item) => poolIdentity(item) === identity)
+    if (target) selectedKey.value = target.id
+    replaceOpen.value = false
+    savedWithoutApply.value = true
+  } catch (error) {
+    captureError(error)
+  } finally {
+    relationshipSaving.value = false
+  }
+}
+
+async function saveSelectedToPreset(preset) {
+  relationshipSaving.value = true
+  clearError()
+  try {
+    await props.savePreset({ revision: props.document.revision, ...preset })
+    selectedIDs.value = new Set()
+    addToPresetOpen.value = false
+    savedWithoutApply.value = true
+  } catch (error) {
+    captureError(error)
+  } finally {
+    relationshipSaving.value = false
+  }
+}
+
 function requestDelete() {
   if (!selected.value || usage.value.total) return
   if (confirmAction.value !== 'delete') {
@@ -202,6 +264,9 @@ watch(entries, (next) => {
         <AppButton size="sm" icon-only :disabled="scanning" :title="t('environments.pool.actions.scan')" :aria-label="t('environments.pool.actions.scan')" @click="scanPool">
           <template #icon><AppIcon :icon="Radar" :size="14" /></template>
         </AppButton>
+        <AppButton size="sm" icon-only :disabled="!selectedItems.length || selectionConflicts.length > 0" :title="t('environments.pool.actions.addToPreset')" :aria-label="t('environments.pool.actions.addToPreset')" @click="openAddToPreset">
+          <template #icon><AppIcon :icon="ListPlus" :size="14" /></template>
+        </AppButton>
       </div>
       <div class="pool-status-tabs" role="tablist" :aria-label="t('environments.pool.filters.status')">
         <button type="button" role="tab" :aria-selected="statusFilter === 'active'" :class="{ active: statusFilter === 'active' }" @click="statusFilter = 'active'">{{ t('environments.pool.status.active') }}</button>
@@ -224,11 +289,14 @@ watch(entries, (next) => {
         </select>
       </div>
       <div class="pool-list">
-        <button v-for="entry in entries" :key="entryKey(entry)" type="button" class="pool-row" :class="{ active: entryKey(entry) === selectedKey }" @click="selectEntry(entry)">
-          <span class="pool-row-field">{{ entry.field }}</span>
-          <span class="pool-row-value" :title="entry.value">{{ entry.value }}</span>
-          <span v-if="entry.name" class="pool-row-name">{{ entry.name }}</span>
-        </button>
+        <div v-for="entry in entries" :key="entryKey(entry)" class="pool-row-wrap" :class="{ active: entryKey(entry) === selectedKey, ignored: entry.status !== 'active' }">
+          <input v-if="entry.status === 'active'" type="checkbox" :checked="selectedIDs.has(entry.id)" :aria-label="t('environments.pool.selection.select', { value: entry.value })" @change="toggleSelection(entry.id)">
+          <button type="button" class="pool-row" @click="selectEntry(entry)">
+            <span class="pool-row-field">{{ entry.field }}</span>
+            <span class="pool-row-value" :title="entry.value">{{ entry.value }}</span>
+            <span v-if="entry.name" class="pool-row-name">{{ entry.name }}</span>
+          </button>
+        </div>
         <p v-if="!entries.length" class="pool-empty">{{ t(statusFilter === 'active' ? 'environments.pool.empty.active' : 'environments.pool.empty.ignored') }}</p>
       </div>
     </aside>
@@ -241,6 +309,8 @@ watch(entries, (next) => {
         <span>{{ t('environments.pool.scan.invalid', { count: scanSummary.invalid || 0 }) }}</span>
       </div>
       <p v-if="errorMessage" class="pool-error" role="alert">{{ errorMessage }}</p>
+      <p v-else-if="savedWithoutApply" class="pool-saved" role="status">{{ t('environments.pool.savedWithoutApply') }}</p>
+      <p v-if="selectionConflicts.length" class="pool-confirm">{{ t('environments.pool.selection.conflict') }}</p>
       <template v-if="selected">
         <header class="pool-detail-header">
           <div>
@@ -249,7 +319,7 @@ watch(entries, (next) => {
             <p v-if="selected.name">{{ selected.name }}</p>
           </div>
           <div v-if="selected.status === 'active'" class="pool-actions">
-            <AppButton size="sm" icon-only :title="t('environments.pool.actions.edit')" :aria-label="t('environments.pool.actions.edit')" @click="openEdit">
+            <AppButton size="sm" icon-only :title="t(usage.presets.length ? 'environments.pool.actions.replace' : 'environments.pool.actions.edit')" :aria-label="t(usage.presets.length ? 'environments.pool.actions.replace' : 'environments.pool.actions.edit')" @click="openEdit">
               <template #icon><AppIcon :icon="Edit3" :size="14" /></template>
             </AppButton>
             <AppButton size="sm" icon-only :title="t('environments.pool.actions.copy')" :aria-label="t('environments.pool.actions.copy')" @click="openCopy">
@@ -293,6 +363,8 @@ watch(entries, (next) => {
     </div>
 
     <EnvironmentPoolItemDialog :open="dialogOpen" :mode="dialogMode" :item="dialogItem" :saving="saving" @save="saveItem" @close="dialogOpen = false" />
+    <EnvironmentPoolReplaceDialog :open="replaceOpen" :source="selected" :usage="usage" :saving="relationshipSaving" @save="saveReplacement" @close="replaceOpen = false" />
+    <EnvironmentPoolAddToPresetDialog :open="addToPresetOpen" :items="selectedItems" :presets="document.config.presets" :saving="relationshipSaving" @save="saveSelectedToPreset" @close="addToPresetOpen = false" />
   </section>
 </template>
 
@@ -310,16 +382,20 @@ watch(entries, (next) => {
 .pool-filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); padding: var(--space-4) var(--space-6); border-bottom: 1px solid var(--border); }
 .pool-filters select { min-width: 0; width: 100%; height: 28px; padding: 0 var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--elevated); color: var(--text); font: inherit; font-size: var(--fs-xs); box-sizing: border-box; }
 .pool-list { min-height: 0; flex: 1; overflow: auto; }
-.pool-row { width: 100%; display: grid; grid-template-columns: minmax(90px, .8fr) minmax(0, 1.4fr); gap: var(--space-3); padding: var(--space-5) var(--space-6); border: 0; border-bottom: 1px solid var(--border); background: transparent; color: var(--text); text-align: left; cursor: pointer; box-sizing: border-box; }
-.pool-row:hover, .pool-row.active { background: var(--elevated); }
+.pool-row-wrap { width: 100%; display: grid; grid-template-columns: 24px minmax(0, 1fr); align-items: center; padding-left: var(--space-4); border-bottom: 1px solid var(--border); box-sizing: border-box; }
+.pool-row-wrap.ignored { grid-template-columns: minmax(0, 1fr); padding-left: 0; }
+.pool-row-wrap > input { width: 15px; height: 15px; }
+.pool-row { width: 100%; display: grid; grid-template-columns: minmax(90px, .8fr) minmax(0, 1.4fr); gap: var(--space-3); padding: var(--space-5) var(--space-6); border: 0; background: transparent; color: var(--text); text-align: left; cursor: pointer; box-sizing: border-box; }
+.pool-row-wrap:hover, .pool-row-wrap.active { background: var(--elevated); }
 .pool-row-field { color: var(--text-secondary); font-size: var(--fs-xs); }
 .pool-row-value, .pool-row-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); }
 .pool-row-name { grid-column: 1 / -1; color: var(--text-muted); font-size: var(--fs-xs); }
 .pool-empty, .pool-detail-empty { margin: auto; padding: var(--space-8); color: var(--text-muted); font-size: var(--fs-sm); }
 .pool-detail { min-width: 0; min-height: 0; overflow: auto; padding: var(--space-8); box-sizing: border-box; }
 .pool-scan-summary { display: flex; flex-wrap: wrap; gap: var(--space-5); margin-bottom: var(--space-6); padding-bottom: var(--space-5); border-bottom: 1px solid var(--border); color: var(--text-secondary); font-size: var(--fs-xs); }
-.pool-error, .pool-confirm { padding: var(--space-4) var(--space-5); border-left: 2px solid var(--warning); color: var(--text-secondary); font-size: var(--fs-sm); }
+.pool-error, .pool-confirm, .pool-saved { padding: var(--space-4) var(--space-5); border-left: 2px solid var(--warning); color: var(--text-secondary); font-size: var(--fs-sm); }
 .pool-error { border-left-color: var(--danger); color: var(--danger); }
+.pool-saved { border-left-color: var(--accent); }
 .pool-detail-header { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-7); }
 .pool-detail-kind { display: flex; align-items: center; gap: var(--space-3); color: var(--text-muted); font-size: var(--fs-xs); text-transform: uppercase; }
 .pool-detail h2 { max-width: min(720px, 70vw); margin: var(--space-3) 0 0; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: var(--fs-lg); letter-spacing: 0; }

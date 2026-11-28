@@ -12,6 +12,7 @@ import {
   editFieldValue,
   presetUsage,
   validatePresetDraft,
+  validateDefaultsDraft,
   validateRuleDraft,
   isEnvironmentStaleError,
   filterEnvironmentRepositories,
@@ -362,6 +363,14 @@ test('preset draft validation requires pool references for set intents', () => {
   assert.deepEqual(validatePresetDraft({
     name: 'Company', git: { 'user.email': { mode: 'set', poolItemId: 'pool' } },
   }), { valid: true, errors: {} })
+})
+
+test('global defaults validation keeps concrete set values', () => {
+  assert.deepEqual(validateDefaultsDraft({
+    git: { 'user.email': { mode: 'set', value: 'dev@example.com' } },
+    codex: { sandbox_mode: { mode: 'set', value: 'workspace-write' } },
+  }), { valid: true, errors: {} })
+  assert.equal(validateDefaultsDraft({ git: { 'user.email': { mode: 'set', value: '' } } }).valid, false)
 })
 
 test('stale revision mapping accepts structured and Wails string errors', () => {

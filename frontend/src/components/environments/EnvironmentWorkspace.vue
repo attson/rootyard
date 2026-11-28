@@ -320,6 +320,8 @@ onUnmounted(() => {
         :delete-item="deletePoolItem"
         :ignore-item="ignorePoolItem"
         :restore-item="restorePoolItem"
+        :replace-item="replacePoolItem"
+        :save-preset="savePreset"
         :start-scan="startPoolScan"
         :scan-summary="poolScanSummary"
         :scanning="scanKind === 'pool' && (scanStarting || Boolean(scanID))"
@@ -331,6 +333,7 @@ onUnmounted(() => {
         :save-preset="savePreset"
         :clone-preset="clonePreset"
         :delete-preset="deletePreset"
+        :save-pool-item="savePoolItem"
         :model-suggestions="modelSuggestions"
       />
       <EnvironmentRuleManager

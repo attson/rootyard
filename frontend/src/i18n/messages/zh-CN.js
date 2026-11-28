@@ -494,8 +494,39 @@ export default {
         "delete": "删除配置项",
         "ignore": "忽略配置项",
         "restore": "恢复配置项",
-        "close": "关闭配置项对话框"
+        "close": "关闭配置项对话框",
+        "addToPreset": "将选中项加入预设",
+        "replace": "替换配置项"
       },
+      "references": {
+        "select": "配置值",
+        "selectPlaceholder": "选择配置值",
+        "createInline": "新建配置值"
+      },
+      "replace": {
+        "title": "替换配置项",
+        "savedOnly": "此操作只更新已保存的预设引用，不会修改仓库文件。",
+        "presets": "要更新的预设",
+        "noPresets": "没有预设引用此配置项。",
+        "deleteSource": "替换后删除原配置项",
+        "selectAllToDelete": "必须选择全部引用预设，才能删除原配置项。"
+      },
+      "addToPreset": {
+        "title": "加入预设",
+        "savedOnly": "此操作只更新已保存的预设，不会修改仓库文件。",
+        "target": "目标预设",
+        "existing": "已有预设",
+        "new": "新建预设",
+        "selected": "已选择 {count} 项",
+        "conflicts": "已配置的字段",
+        "confirmReplace": "替换这些字段的现有引用",
+        "save": "保存预设"
+      },
+      "selection": {
+        "select": "选择 {value}",
+        "conflict": "同一适配器和字段只能选择一个值。"
+      },
+      "savedWithoutApply": "配置关系已保存，仓库文件未被修改。",
       "dialog": {
         "create": "新建配置项",
         "edit": "编辑配置项",

@@ -494,8 +494,39 @@ export default {
         "delete": "Delete pool item",
         "ignore": "Ignore pool item",
         "restore": "Restore pool item",
-        "close": "Close pool item dialog"
+        "close": "Close pool item dialog",
+        "addToPreset": "Add selected items to preset",
+        "replace": "Replace pool item"
       },
+      "references": {
+        "select": "Configuration value",
+        "selectPlaceholder": "Select a configuration value",
+        "createInline": "Create configuration value"
+      },
+      "replace": {
+        "title": "Replace configuration item",
+        "savedOnly": "This updates saved preset references only. Repository files are not changed.",
+        "presets": "Presets to update",
+        "noPresets": "No presets reference this item.",
+        "deleteSource": "Delete the original item after replacement",
+        "selectAllToDelete": "Select every referencing preset to delete the original item."
+      },
+      "addToPreset": {
+        "title": "Add to preset",
+        "savedOnly": "This updates the saved preset only. Repository files are not changed.",
+        "target": "Target preset",
+        "existing": "Existing preset",
+        "new": "New preset",
+        "selected": "{count} selected",
+        "conflicts": "Fields already configured",
+        "confirmReplace": "Replace the existing references for these fields",
+        "save": "Save preset"
+      },
+      "selection": {
+        "select": "Select {value}",
+        "conflict": "Select only one value for each adapter and field."
+      },
+      "savedWithoutApply": "Saved configuration relationships. Repository files were not changed.",
       "dialog": {
         "create": "Create pool item",
         "edit": "Edit pool item",

@@ -952,7 +952,7 @@ git commit -m "feat(environments): add configuration pool workspace"
 - Consumes: pool items/document mutations and conflict helpers from Tasks 7-8.
 - Produces: relationship-only preset editing, inline item creation, confirmed reference migration, and multi-select add-to-preset.
 
-- [ ] **Step 1: Write failing mounted preset-reference tests**
+- [x] **Step 1: Write failing mounted preset-reference tests**
 
 Test that preset `set` mode renders only same adapter/field pool options, persists `poolItemId` with no
 value, inline create selects the returned item, `inherit`/`clear` remove both payloads, and clone keeps
@@ -991,53 +991,53 @@ test('preset field editor emits a pool reference instead of copied value', async
 Keep the field editor real in mounted tests; only the generated Wails boundary is replaced by callback
 props in the parent manager tests.
 
-- [ ] **Step 2: Run focused tests and verify red**
+- [x] **Step 2: Run focused tests and verify red**
 
 Run: `cd frontend && node --test src/environmentPoolUi.test.mjs src/projectEnvironmentUi.test.mjs`
 
 Expected: FAIL because reference components/workflows are missing.
 
-- [ ] **Step 3: Implement preset-only reference editor**
+- [x] **Step 3: Implement preset-only reference editor**
 
 The component accepts `modelValue`, `adapter`, `keys`, `poolItems`, and field metadata. For every key,
 render mode select plus a pool select for `set`, filtered by exact adapter/field. Emit intents with
 `poolItemId` only. Provide a localized inline-create icon button that emits `{adapter, field}`; the
 manager opens the existing item dialog and selects the returned ID after save.
 
-- [ ] **Step 4: Replace concrete editors only inside Preset Manager**
+- [x] **Step 4: Replace concrete editors only inside Preset Manager**
 
 Keep `EnvironmentFieldEditor` and `CodexEnvironmentFieldEditor` for defaults/rules. In
 `EnvironmentPresetManager`, use `EnvironmentPresetFieldEditor` for both tabs, pass pool items and
 field metadata, and emit inline-create requests to Workspace. Preserve name/description/usage/clone/
 delete behavior and stale reload.
 
-- [ ] **Step 5: Implement atomic in-use replacement dialog**
+- [x] **Step 5: Implement atomic in-use replacement dialog**
 
 The dialog receives source item and `poolItemUsage`, collects replacement identity/metadata, selectable
 referencing preset IDs, and `deleteSource`. Submit the exact `ReplacePoolItemRequest`. Disable deletion
 unless selected IDs equal all referencing preset IDs. The manager refreshes selection to the target
 item returned by the document.
 
-- [ ] **Step 6: Implement multi-select add-to-preset dialog**
+- [x] **Step 6: Implement multi-select add-to-preset dialog**
 
 Add row checkboxes to active pool list. Disable opening when `poolSelectionConflicts` reports two
 selected items for one adapter/field. The dialog selects an existing preset or creates a named draft,
 previews conflicts from `applyPoolItemsToPreset`, and requires a confirmation checkbox before replacing
 existing references. Submit one `SaveEnvironmentPreset` request; never apply repositories.
 
-- [ ] **Step 7: Add bilingual reference-flow messages**
+- [x] **Step 7: Add bilingual reference-flow messages**
 
 Add exact-parity keys for pool selection, create-inline, selected count, target preset, field conflicts,
 replacement preset list, retain/delete source, and saved-without-apply status. Keep visible copy in
 catalogs and localized `title`/`aria-label` values.
 
-- [ ] **Step 8: Run pure, mounted, i18n, and source-audit tests**
+- [x] **Step 8: Run pure, mounted, i18n, and source-audit tests**
 
 Run: `cd frontend && node --test src/projectEnvironmentUi.test.mjs src/environmentPoolUi.test.mjs src/i18n/messages.test.mjs src/i18n/sourceAudit.test.mjs`
 
 Expected: PASS.
 
-- [ ] **Step 9: Commit relationship UI**
+- [x] **Step 9: Commit relationship UI**
 
 ```bash
 git add frontend/src/components/environments/EnvironmentPresetFieldEditor.vue frontend/src/components/environments/EnvironmentPoolReplaceDialog.vue frontend/src/components/environments/EnvironmentPoolAddToPresetDialog.vue frontend/src/components/environments/EnvironmentPoolManager.vue frontend/src/components/environments/EnvironmentPresetManager.vue frontend/src/components/environments/EnvironmentWorkspace.vue frontend/src/environmentPoolUi.test.mjs frontend/src/projectEnvironmentUi.test.mjs frontend/src/i18n/messages/en.js frontend/src/i18n/messages/zh-CN.js

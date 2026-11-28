@@ -454,6 +454,13 @@ export function validatePresetDraft(draft = {}) {
   return { valid: Object.keys(errors).length === 0, errors }
 }
 
+export function validateDefaultsDraft(draft = {}) {
+  const errors = {}
+  validateFields(draft.git, errors)
+  validateCodexFields(draft.codex, errors)
+  return { valid: Object.keys(errors).length === 0, errors }
+}
+
 export function validateRuleDraft(draft = {}) {
   const errors = {}
   if (!String(draft.name || '').trim()) errors.name = 'Name is required'
