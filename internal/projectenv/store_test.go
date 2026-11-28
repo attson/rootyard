@@ -197,6 +197,27 @@ func TestStoreUpdateRejectsStaleRevision(t *testing.T) {
 	}
 }
 
+func TestStoreUpdateRejectsEmptyRevisionWithoutMutation(t *testing.T) {
+	configPath := filepath.Join(t.TempDir(), "config.json")
+	store := NewStore(configPath)
+	mutated := false
+
+	_, err := store.Update(context.Background(), "", func(cfg *Config) error {
+		mutated = true
+		cfg.Presets = append(cfg.Presets, Preset{ID: "unexpected", Name: "Unexpected"})
+		return nil
+	})
+	if !IsCode(err, ErrEnvironmentStale) {
+		t.Fatalf("err = %v", err)
+	}
+	if mutated {
+		t.Fatal("empty revision executed mutation")
+	}
+	if _, err := os.Stat(PathsForConfig(configPath).Config); !os.IsNotExist(err) {
+		t.Fatalf("empty revision wrote config: %v", err)
+	}
+}
+
 func TestStoreFirstUpdateDetectsConcurrentFileCreation(t *testing.T) {
 	configPath := filepath.Join(t.TempDir(), "config.json")
 	store := NewStore(configPath)

@@ -51,7 +51,7 @@ func (s *Store) Update(ctx context.Context, expectedRevision string, mutate func
 		if err != nil {
 			return err
 		}
-		if expectedRevision != "" && expectedRevision != current.Revision {
+		if expectedRevision != current.Revision {
 			return newError(ErrEnvironmentStale, "project environment configuration changed", "reload and retry")
 		}
 		next := current.Config

@@ -1110,44 +1110,44 @@ git commit -m "docs: specify configuration pool contracts"
 - Consumes: all implemented tasks.
 - Produces: clean full suites, race evidence, production build, visual evidence, and review-ready branch.
 
-- [ ] **Step 1: Run generated-binding and source audits**
+- [x] **Step 1: Run generated-binding and source audits**
 
 Run: `rg -n 'EnvironmentPool|StartEnvironmentPoolScan|poolItemId' frontend/wailsjs/go/main frontend/wailsjs/go/models.ts && cd frontend && node --test src/i18n/sourceAudit.test.mjs src/i18n/messages.test.mjs`
 
 Expected: generated contracts are present and localization audits pass.
 
-- [ ] **Step 2: Run the full Go suite uncached**
+- [x] **Step 2: Run the full Go suite uncached**
 
 Run: `/Users/attson/sdk/go1.23.12/bin/go test ./... -count=1`
 
 Expected: PASS; existing macOS linker-version warnings are non-failing.
 
-- [ ] **Step 3: Run project-environment race tests**
+- [x] **Step 3: Run project-environment race tests**
 
 Run: `/Users/attson/sdk/go1.23.12/bin/go test -race ./internal/projectenv/...`
 
 Expected: PASS with no races.
 
-- [ ] **Step 4: Run all frontend tests**
+- [x] **Step 4: Run all frontend tests**
 
 Run: `cd frontend && npm test`
 
 Expected: every Node/Vue test passes, including pool mounted behavior and global i18n source audit.
 
-- [ ] **Step 5: Build the production frontend**
+- [x] **Step 5: Build the production frontend**
 
 Run: `cd frontend && npm run build`
 
 Expected: Vite production build completes without unresolved generated bindings or template errors.
 
-- [ ] **Step 6: Start the Wails/Vite development app for inspection**
+- [x] **Step 6: Start the Wails/Vite development app for inspection**
 
 Run: `make dev`
 
 Expected: the app starts on the reported local URL with no startup migration or console error. Keep
 the process handle live until visual inspection completes.
 
-- [ ] **Step 7: Inspect interactive behavior with the browser skill**
+- [x] **Step 7: Inspect interactive behavior with the browser skill**
 
 At 1440x900 and 1024x768, in `zh-CN` and `en`, verify pool filters, create/copy/edit, ignore/restore,
 scan summary, usage paths, multi-add conflict, replacement selection, preset pool selector, and no
@@ -1155,20 +1155,20 @@ native apply. At mobile width verify no overlap and icon tooltips. Check light a
 confirm Projects / Containers / Environments navigation remains stable. Capture screenshots for the
 review record.
 
-- [ ] **Step 8: Run final diff and requirement audit**
+- [x] **Step 8: Run final diff and requirement audit**
 
 Run: `git status --short && git diff origin/main...HEAD --check && git log --oneline origin/main..HEAD`
 
 Map every goal/non-goal and testing item in the design spec to code, tests, docs, generated bindings,
 or visual evidence. Treat missing evidence as incomplete and fix it before review.
 
-- [ ] **Step 9: Request code review and fix findings**
+- [x] **Step 9: Request code review and fix findings**
 
 Use `superpowers:requesting-code-review` against `origin/main...HEAD`. Resolve all correctness,
 migration, safety, i18n, UI, and missing-test findings, rerun the affected focused tests, then rerun
 Steps 1-5.
 
-- [ ] **Step 10: Commit verification-driven fixes**
+- [x] **Step 10: Commit verification-driven fixes**
 
 ```bash
 git add -u

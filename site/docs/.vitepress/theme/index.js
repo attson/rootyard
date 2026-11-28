@@ -84,7 +84,7 @@ function useFrontendThemeDataAttr(route) {
   onMounted(() => {
     sync()
     observer = new MutationObserver(sync)
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-theme'] })
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
     watch(() => route.path, () => nextTick(sync))
   })
 
