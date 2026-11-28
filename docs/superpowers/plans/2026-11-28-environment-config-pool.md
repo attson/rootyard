@@ -520,7 +520,7 @@ git commit -m "feat(environments): manage configuration pool items"
 - Consumes: existing `Adapter.Identify/Inspect`, discovery results, pool identity/upsert helpers, revision lock.
 - Produces: `ScanRequest.CollectPool`, `ScanRequest.Revision`, `PoolImportResult`, and optional `ScanResult.PoolImport`.
 
-- [ ] **Step 1: Extend the service fake and write failing import tests**
+- [x] **Step 1: Extend the service fake and write failing import tests**
 
 Add `snapshots map[string]Snapshot` to `serviceAdapter` and make its `Inspect` return the matching
 snapshot before its current empty fallback:
@@ -583,13 +583,13 @@ Add cases for exact dedupe, ignored identities, invalid values, per-adapter insp
 cancellation with no pool mutation, stale revision with no pool additions, and ordinary/automatic scans
 leaving authoritative config unchanged.
 
-- [ ] **Step 2: Run scan tests and verify red**
+- [x] **Step 2: Run scan tests and verify red**
 
 Run: `/Users/attson/sdk/go1.23.12/bin/go test ./internal/projectenv -run 'TestServiceScan(Imports|Skips|Rejects|DoesNot)' -count=1`
 
 Expected: FAIL because scan requests/results do not expose pool import.
 
-- [ ] **Step 3: Add import result types**
+- [x] **Step 3: Add import result types**
 
 ```go
 type PoolImportResult struct {
@@ -607,7 +607,7 @@ type ScanRequest struct {
 
 Add `PoolImport *PoolImportResult \`json:"poolImport,omitempty"\`` to `ScanResult`.
 
-- [ ] **Step 4: Implement candidate inspection without native writes**
+- [x] **Step 4: Implement candidate inspection without native writes**
 
 ```go
 type poolCandidate struct { Adapter AdapterName; Field string; Value string }
@@ -620,20 +620,20 @@ Process repositories in path order and adapters in registration order, accept on
 by identity before persistence. Convert independent inspect/validation failures to non-blocking
 `scan_warning` issues with repository path, adapter detail, and key when available.
 
-- [ ] **Step 5: Persist import once with the starting revision**
+- [x] **Step 5: Persist import once with the starting revision**
 
 After discovery and derived state reconciliation, return early without pool update when canceled.
 For `CollectPool`, use one `Store.Update(ctx, request.Revision, ...)` to classify active/ignored/new
 identities and append new timestamped items. Set `result.PoolImport`; propagate stale errors with no
 pool changes.
 
-- [ ] **Step 6: Run scan/service tests**
+- [x] **Step 6: Run scan/service tests**
 
 Run: `/Users/attson/sdk/go1.23.12/bin/go test ./internal/projectenv -run 'TestServiceScan' -count=1`
 
 Expected: PASS.
 
-- [ ] **Step 7: Commit safe scan import**
+- [x] **Step 7: Commit safe scan import**
 
 ```bash
 git add internal/projectenv/pool_scan.go internal/projectenv/discovery.go internal/projectenv/service.go internal/projectenv/service_test.go

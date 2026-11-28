@@ -31,6 +31,7 @@ type ScanResult struct {
 	Repositories []RepositoryCandidate `json:"repositories"`
 	Warnings     []Issue               `json:"warnings"`
 	Canceled     bool                  `json:"canceled"`
+	PoolImport   *PoolImportResult     `json:"poolImport,omitempty"`
 }
 
 func Discover(ctx context.Context, rules []Rule, opts DiscoverOptions, emit func(ScanProgress)) ScanResult {

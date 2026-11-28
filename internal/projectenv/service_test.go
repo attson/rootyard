@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 )
@@ -22,6 +23,8 @@ type serviceAdapter struct {
 	doctorIssues       []Issue
 	inspectErr         error
 	inspectErrByTarget map[string]error
+	inspectFunc        func(context.Context, Target) (Snapshot, error)
+	snapshots          map[string]Snapshot
 }
 
 func (a *serviceAdapter) Name() string {
@@ -43,11 +46,18 @@ func (a *serviceAdapter) Inspect(ctx context.Context, target Target) (Snapshot, 
 	if err := ctx.Err(); err != nil {
 		return Snapshot{}, err
 	}
+	if a.inspectFunc != nil {
+		return a.inspectFunc(ctx, target)
+	}
 	if a.inspectErr != nil {
 		return Snapshot{}, a.inspectErr
 	}
 	if err := a.inspectErrByTarget[target.ID]; err != nil {
 		return Snapshot{}, err
+	}
+	if snapshot, ok := a.snapshots[target.ID]; ok {
+		snapshot.Target = target
+		return snapshot, nil
 	}
 	return Snapshot{Target: target, Fingerprint: "fp-" + target.ID, Values: map[string][]OriginValue{}}, nil
 }
@@ -85,6 +95,33 @@ func newTestEnvironmentService(t *testing.T, adapters ...Adapter) (*Service, str
 		return time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC)
 	}
 	return service, configPath
+}
+
+func newPoolScanService(t *testing.T, snapshots map[string]Snapshot) (*Service, string, string) {
+	t.Helper()
+	root := t.TempDir()
+	repo := filepath.Join(root, "repo")
+	makeRepositoryMarker(t, repo, false)
+	canonicalRepo := canonicalTestPath(t, repo)
+	gitTarget := Target{Adapter: "git", ID: "git-target", WorktreePath: canonicalRepo, ConfigPath: filepath.Join(canonicalRepo, ".git", "config")}
+	codexTarget := Target{Adapter: "codex", ID: "codex-target", WorktreePath: canonicalRepo, ConfigPath: filepath.Join(canonicalRepo, ".codex", "config.toml")}
+	service, _ := newTestEnvironmentService(t,
+		&serviceAdapter{name: "git", targets: map[string]Target{canonicalRepo: gitTarget}, snapshots: snapshots},
+		&serviceAdapter{name: "codex", targets: map[string]Target{canonicalRepo: codexTarget}, snapshots: snapshots},
+	)
+	doc, err := service.GetDocument(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := "Root"
+	autoDiscover := true
+	doc, err = service.SaveRule(context.Background(), SaveRuleRequest{
+		Revision: doc.Revision, Name: &name, Path: stringPointer(root), Recursive: boolPointer(true), AutoDiscover: &autoDiscover,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return service, canonicalRepo, doc.Revision
 }
 
 func TestServiceSavePresetUpsertsConcreteRequestValuesAsReferences(t *testing.T) {
@@ -455,6 +492,244 @@ func TestServiceRuleNormalizesPathRejectsDuplicatesAndPersistsScan(t *testing.T)
 	}
 	if len(state.Repositories) != 1 || len(state.RuleScans) != 1 {
 		t.Fatalf("state = %+v", state)
+	}
+}
+
+func TestServiceScanImportsOnlyWhitelistedMainConfigValues(t *testing.T) {
+	root := t.TempDir()
+	repo := filepath.Join(root, "repo")
+	makeRepositoryMarker(t, repo, false)
+	canonicalRepo := canonicalTestPath(t, repo)
+	gitTarget := Target{Adapter: "git", ID: "git-target", WorktreePath: canonicalRepo, ConfigPath: filepath.Join(canonicalRepo, ".git", "config")}
+	codexTarget := Target{Adapter: "codex", ID: "codex-target", WorktreePath: canonicalRepo, ConfigPath: filepath.Join(canonicalRepo, ".codex", "config.toml")}
+	gitAdapter := &serviceAdapter{
+		name:    "git",
+		targets: map[string]Target{canonicalRepo: gitTarget},
+		snapshots: map[string]Snapshot{"git-target": {Values: map[string][]OriginValue{
+			"user.email": {
+				{Value: "main@example.com", MainConfig: true},
+				{Value: "included@example.com", MainConfig: false},
+			},
+			"commit.gpgSign": {{Value: "yes", MainConfig: true}},
+			"core.editor":    {{Value: "vim", MainConfig: true}},
+		}}},
+	}
+	codexAdapter := &serviceAdapter{
+		name:    "codex",
+		targets: map[string]Target{canonicalRepo: codexTarget},
+		snapshots: map[string]Snapshot{"codex-target": {Values: map[string][]OriginValue{
+			"sandbox_mode": {{Value: "workspace-write", MainConfig: true}},
+		}}},
+	}
+	service, _ := newTestEnvironmentService(t, gitAdapter, codexAdapter)
+	ctx := context.Background()
+	doc, _ := service.GetDocument(ctx)
+	name := "Root"
+	doc, err := service.SaveRule(ctx, SaveRuleRequest{
+		Revision:  doc.Revision,
+		Name:      &name,
+		Path:      stringPointer(root),
+		Recursive: boolPointer(true),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := service.Scan(ctx, ScanRequest{Revision: doc.Revision, CollectPool: true}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.PoolImport == nil || len(result.PoolImport.AddedItemIDs) != 2 || result.PoolImport.Invalid != 1 {
+		t.Fatalf("result = %+v", result)
+	}
+	after, err := service.GetDocument(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	identities := map[string]bool{}
+	for _, item := range after.Config.Pool.Items {
+		identities[poolIdentity(item.Adapter, item.Field, item.Value)] = true
+	}
+	if !identities[poolIdentity(AdapterGit, "user.email", "main@example.com")] ||
+		!identities[poolIdentity(AdapterCodex, "sandbox_mode", "workspace-write")] ||
+		len(identities) != 2 {
+		t.Fatalf("pool items = %+v", after.Config.Pool.Items)
+	}
+}
+
+func TestServiceScanDeduplicatesExactPoolIdentities(t *testing.T) {
+	service, _, revision := newPoolScanService(t, map[string]Snapshot{
+		"git-target": {Values: map[string][]OriginValue{
+			"user.email": {
+				{Value: "same@example.com", MainConfig: true},
+				{Value: "same@example.com", MainConfig: true},
+			},
+		}},
+	})
+	result, err := service.Scan(context.Background(), ScanRequest{Revision: revision, CollectPool: true}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.PoolImport == nil || len(result.PoolImport.AddedItemIDs) != 1 {
+		t.Fatalf("result = %+v", result)
+	}
+	doc, err := service.GetDocument(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Config.Pool.Items) != 1 {
+		t.Fatalf("pool items = %+v", doc.Config.Pool.Items)
+	}
+}
+
+func TestServiceScanCountsExistingPoolIdentities(t *testing.T) {
+	service, _, revision := newPoolScanService(t, map[string]Snapshot{
+		"git-target": {Values: map[string][]OriginValue{
+			"user.email": {{Value: "same@example.com", MainConfig: true}},
+		}},
+	})
+	if _, err := service.Scan(context.Background(), ScanRequest{Revision: revision, CollectPool: true}, nil); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := service.GetDocument(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := service.Scan(context.Background(), ScanRequest{Revision: doc.Revision, CollectPool: true}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.PoolImport == nil || result.PoolImport.Existing != 1 || len(result.PoolImport.AddedItemIDs) != 0 {
+		t.Fatalf("result = %+v", result)
+	}
+}
+
+func TestServiceScanCountsIgnoredPoolIdentitiesWithoutReadding(t *testing.T) {
+	service, _, revision := newPoolScanService(t, map[string]Snapshot{
+		"git-target": {Values: map[string][]OriginValue{
+			"user.email": {{Value: "ignored@example.com", MainConfig: true}},
+		}},
+	})
+	if _, err := service.Scan(context.Background(), ScanRequest{Revision: revision, CollectPool: true}, nil); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := service.GetDocument(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err = service.IgnorePoolItem(context.Background(), IgnorePoolItemRequest{
+		Revision: doc.Revision,
+		ID:       doc.Config.Pool.Items[0].ID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := service.Scan(context.Background(), ScanRequest{Revision: doc.Revision, CollectPool: true}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.PoolImport == nil || result.PoolImport.Ignored != 1 || len(result.PoolImport.AddedItemIDs) != 0 {
+		t.Fatalf("result = %+v", result)
+	}
+	after, err := service.GetDocument(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(after.Config.Pool.Items) != 0 || len(after.Config.Pool.Ignored) != 1 {
+		t.Fatalf("pool = %+v", after.Config.Pool)
+	}
+}
+
+func TestServiceScanReportsInspectErrorAndContinuesOtherAdapters(t *testing.T) {
+	service, repo, revision := newPoolScanService(t, map[string]Snapshot{
+		"codex-target": {Values: map[string][]OriginValue{
+			"sandbox_mode": {{Value: "workspace-write", MainConfig: true}},
+		}},
+	})
+	service.adapters[0].(*serviceAdapter).inspectErr = errors.New("broken Git config")
+	result, err := service.Scan(context.Background(), ScanRequest{Revision: revision, CollectPool: true}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.PoolImport == nil || len(result.PoolImport.AddedItemIDs) != 1 {
+		t.Fatalf("result = %+v", result)
+	}
+	if len(result.Warnings) != 1 || result.Warnings[0].Code != ErrScanWarning ||
+		result.Warnings[0].Path != repo || !strings.Contains(result.Warnings[0].Detail, "git") {
+		t.Fatalf("warnings = %+v", result.Warnings)
+	}
+}
+
+func TestServiceScanCancellationDoesNotMutatePool(t *testing.T) {
+	service, _, revision := newPoolScanService(t, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	service.adapters[0].(*serviceAdapter).inspectFunc = func(context.Context, Target) (Snapshot, error) {
+		cancel()
+		return Snapshot{}, ctx.Err()
+	}
+	result, err := service.Scan(ctx, ScanRequest{Revision: revision, CollectPool: true}, nil)
+	if !errors.Is(err, context.Canceled) || !result.Canceled {
+		t.Fatalf("result = %+v, err = %v", result, err)
+	}
+	doc, loadErr := service.GetDocument(context.Background())
+	if loadErr != nil {
+		t.Fatal(loadErr)
+	}
+	if len(doc.Config.Pool.Items) != 0 {
+		t.Fatalf("pool items = %+v", doc.Config.Pool.Items)
+	}
+}
+
+func TestServiceScanRejectsStaleRevisionWithoutPoolAdditions(t *testing.T) {
+	service, _, staleRevision := newPoolScanService(t, map[string]Snapshot{
+		"git-target": {Values: map[string][]OriginValue{
+			"user.email": {{Value: "candidate@example.com", MainConfig: true}},
+		}},
+	})
+	adapter := AdapterGit
+	field := "user.name"
+	value := "Existing User"
+	if _, err := service.SavePoolItem(context.Background(), SavePoolItemRequest{
+		Revision: staleRevision,
+		Adapter:  &adapter,
+		Field:    &field,
+		Value:    &value,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	result, err := service.Scan(context.Background(), ScanRequest{Revision: staleRevision, CollectPool: true}, nil)
+	if !IsCode(err, ErrEnvironmentStale) || result.PoolImport != nil {
+		t.Fatalf("result = %+v, err = %v", result, err)
+	}
+	doc, loadErr := service.GetDocument(context.Background())
+	if loadErr != nil {
+		t.Fatal(loadErr)
+	}
+	if len(doc.Config.Pool.Items) != 1 || doc.Config.Pool.Items[0].Field != field {
+		t.Fatalf("pool items = %+v", doc.Config.Pool.Items)
+	}
+}
+
+func TestServiceScanDoesNotMutatePoolWithoutExplicitCollection(t *testing.T) {
+	service, _, revision := newPoolScanService(t, map[string]Snapshot{
+		"git-target": {Values: map[string][]OriginValue{
+			"user.email": {{Value: "candidate@example.com", MainConfig: true}},
+		}},
+	})
+	for _, request := range []ScanRequest{{}, {AutoOnly: true}} {
+		result, err := service.Scan(context.Background(), request, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if result.PoolImport != nil {
+			t.Fatalf("request = %+v, result = %+v", request, result)
+		}
+	}
+	doc, err := service.GetDocument(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if doc.Revision != revision || len(doc.Config.Pool.Items) != 0 {
+		t.Fatalf("document = %+v", doc)
 	}
 }
 
