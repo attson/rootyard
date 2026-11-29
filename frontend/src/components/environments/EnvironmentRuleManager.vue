@@ -6,7 +6,7 @@ import AppButton from '../ui/AppButton.vue'
 import AppIcon from '../ui/AppIcon.vue'
 import CodexEnvironmentFieldEditor from './CodexEnvironmentFieldEditor.vue'
 import EnvironmentFieldEditor from './EnvironmentFieldEditor.vue'
-import { isEnvironmentStaleError, mergeCodexFields, validatePresetDraft, validateRuleDraft } from '../../projectEnvironmentUi.js'
+import { isEnvironmentStaleError, mergeCodexFields, validateDefaultsDraft, validateRuleDraft } from '../../projectEnvironmentUi.js'
 
 const { t } = useI18n()
 
@@ -47,7 +47,7 @@ const effectiveCodex = computed(() => {
   return mergeCodexFields(effectiveDefaultsCodex.value, presetCodex(draft.value.presetId), draft.value.codex)
 })
 const validation = computed(() => isDefaults.value
-  ? validatePresetDraft({ name: 'Global Defaults', git: draft.value?.git || {}, codex: draft.value?.codex || {} })
+  ? validateDefaultsDraft({ git: draft.value?.git || {}, codex: draft.value?.codex || {} })
   : validateRuleDraft(draft.value || {}))
 const matchedCount = computed(() => (props.state.repositories || props.state.Repositories || []).filter((repository) => {
   const ids = repository.matchingRuleIds || repository.MatchingRuleIDs || []

@@ -50,8 +50,11 @@ func TestRunEnvCLIPresetDefaultsAndRuleCRUD(t *testing.T) {
 		t.Fatal(err)
 	}
 	preset := doc.Config.Presets[0]
-	if preset.Git["user.name"].Value != "Ada" || preset.Git["user.signingKey"].Mode != projectenv.ModeClear ||
-		preset.Codex["model"].Value != "company-model" || preset.Codex["web_search"].Mode != projectenv.ModeClear {
+	if doc.Config.Version != 2 || len(doc.Config.Pool.Items) != 2 ||
+		preset.Git["user.name"].PoolItemID == "" || preset.Git["user.name"].Value != "" ||
+		preset.Git["user.signingKey"].Mode != projectenv.ModeClear ||
+		preset.Codex["model"].PoolItemID == "" || preset.Codex["model"].Value != "" ||
+		preset.Codex["web_search"].Mode != projectenv.ModeClear {
 		t.Fatalf("preset = %+v", preset)
 	}
 
@@ -72,6 +75,16 @@ func TestRunEnvCLIPresetDefaultsAndRuleCRUD(t *testing.T) {
 		len(doc.Config.Rules) != 1 || !doc.Config.Rules[0].Recursive || !doc.Config.Rules[0].AutoDiscover ||
 		doc.Config.Rules[0].Codex["approval_policy"].Value != "on-request" {
 		t.Fatalf("document = %+v", doc.Config)
+	}
+	resolved, err := projectenv.Resolve(doc.Config, root, projectenv.EnvironmentFields{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resolved.Git["user.name"].Intent.Value != "Ada" ||
+		resolved.Codex["model"].Intent.Value != "company-model" ||
+		resolved.Codex["model_reasoning_effort"].Intent.Value != "high" ||
+		resolved.Codex["approval_policy"].Intent.Value != "on-request" {
+		t.Fatalf("resolved = %+v", resolved)
 	}
 }
 

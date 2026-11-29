@@ -357,6 +357,7 @@ export default {
   environments: {
     "views": {
       "overview": "Overview",
+      "pool": "Configuration Pool",
       "presets": "Presets",
       "rules": "Directory Rules",
       "repositories": "Repositories",
@@ -460,6 +461,108 @@ export default {
       "repositoryCount": "{count} repository | {count} repositories",
       "warningCount": "{count} warning | {count} warnings",
       "awaitingReview": "Repositories awaiting review"
+    },
+    "pool": {
+      "search": "Search configuration pool",
+      "filters": {
+        "status": "Pool status",
+        "adapter": "Filter by adapter",
+        "field": "Filter by field",
+        "usage": "Filter by usage",
+        "allAdapters": "All adapters",
+        "allFields": "All fields",
+        "allUsage": "All usage",
+        "used": "Used",
+        "unused": "Unused"
+      },
+      "status": {
+        "active": "Active",
+        "ignored": "Ignored"
+      },
+      "fields": {
+        "adapter": "Adapter",
+        "field": "Field",
+        "value": "Value",
+        "name": "Name",
+        "description": "Description"
+      },
+      "actions": {
+        "new": "Create pool item",
+        "scan": "Scan local configurations",
+        "edit": "Edit pool item",
+        "copy": "Copy pool item",
+        "delete": "Delete pool item",
+        "ignore": "Ignore pool item",
+        "restore": "Restore pool item",
+        "close": "Close pool item dialog",
+        "addToPreset": "Add selected items to preset",
+        "replace": "Replace pool item"
+      },
+      "references": {
+        "select": "Configuration value",
+        "selectPlaceholder": "Select a configuration value",
+        "createInline": "Create configuration value"
+      },
+      "replace": {
+        "title": "Replace configuration item",
+        "savedOnly": "This updates saved preset references only. Repository files are not changed.",
+        "presets": "Presets to update",
+        "noPresets": "No presets reference this item.",
+        "deleteSource": "Delete the original item after replacement",
+        "selectAllToDelete": "Select every referencing preset to delete the original item."
+      },
+      "addToPreset": {
+        "title": "Add to preset",
+        "savedOnly": "This updates the saved preset only. Repository files are not changed.",
+        "target": "Target preset",
+        "existing": "Existing preset",
+        "new": "New preset",
+        "selected": "{count} selected",
+        "conflicts": "Fields already configured",
+        "confirmReplace": "Replace the existing references for these fields",
+        "save": "Save preset"
+      },
+      "selection": {
+        "select": "Select {value}",
+        "conflict": "Select only one value for each adapter and field."
+      },
+      "savedWithoutApply": "Saved configuration relationships. Repository files were not changed.",
+      "dialog": {
+        "create": "Create pool item",
+        "edit": "Edit pool item",
+        "copy": "Copy pool item",
+        "copyIdentity": "Change the adapter, field, or value before saving the copy."
+      },
+      "confirm": {
+        "delete": "Select Delete again to permanently remove this unused item.",
+        "ignore": "Select Ignore again to keep this identity out of future scans."
+      },
+      "usage": {
+        "title": "Usage",
+        "presets": "Presets",
+        "defaults": "Global Defaults",
+        "rules": "Directory Rules",
+        "unused": "Not referenced by any preset or directory."
+      },
+      "empty": {
+        "active": "No active configuration items",
+        "ignored": "No ignored configuration items",
+        "selection": "Select a configuration item"
+      },
+      "scan": {
+        "added": "{count} added",
+        "existing": "{count} existing",
+        "ignored": "{count} ignored",
+        "invalid": "{count} invalid"
+      },
+      "errors": {
+        "stale": "Configuration changed. Reloaded the latest pool; review and retry.",
+        "duplicate": "This configuration item already exists.",
+        "inUse": "This configuration item is referenced by a preset.",
+        "reference": "The selected item does not match the preset field.",
+        "notFound": "This configuration item no longer exists.",
+        "invalid": "The configuration item is invalid."
+      }
     },
     "presets": {
       "search": "Search presets",

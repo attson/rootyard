@@ -305,7 +305,40 @@ export async function SaveAppSettings(settings) {
 // discovered, so preview, apply, and doctor have no native work to perform.
 const demoEnvironment = {
   revision: 'demo-env-0',
-  config: { version: 2, defaults: { presetId: '', git: {}, codex: {} }, presets: [], rules: [] },
+  config: {
+    version: 2,
+    pool: {
+      items: [
+        { id: 'pool-email', adapter: 'git', field: 'user.email', value: 'dev@acme.test', name: 'Acme work email', description: 'Shared by the Acme preset', createdAt: '2026-11-28T09:00:00Z', updatedAt: '2026-11-28T09:00:00Z' },
+        { id: 'pool-name', adapter: 'git', field: 'user.name', value: 'Ada Lovelace', name: 'Developer identity', description: '', createdAt: '2026-11-28T09:00:00Z', updatedAt: '2026-11-28T09:00:00Z' },
+        { id: 'pool-model', adapter: 'codex', field: 'model', value: 'gpt-6.1', name: 'Primary model', description: '', createdAt: '2026-11-28T09:00:00Z', updatedAt: '2026-11-28T09:00:00Z' },
+      ],
+      ignored: [
+        { adapter: 'git', field: 'user.email', value: 'legacy@acme.test', ignoredAt: '2026-11-28T09:00:00Z' },
+      ],
+    },
+    defaults: { presetId: 'preset-acme', git: {}, codex: {} },
+    presets: [{
+      id: 'preset-acme',
+      name: 'Acme development',
+      description: 'Shared Git identity and Codex model',
+      git: {
+        'user.email': { mode: 'set', poolItemId: 'pool-email' },
+        'user.name': { mode: 'set', poolItemId: 'pool-name' },
+      },
+      codex: { model: { mode: 'set', poolItemId: 'pool-model' } },
+    }],
+    rules: [{
+      id: 'rule-atlas',
+      name: 'Atlas repositories',
+      path: '/Users/demo/workspaces/atlas-api',
+      recursive: true,
+      autoDiscover: false,
+      presetId: 'preset-acme',
+      git: {},
+      codex: {},
+    }],
+  },
 }
 let environmentRevision = 0
 let environmentId = 0
@@ -313,7 +346,15 @@ const environmentScans = new Map()
 
 function editEnvironment(request, edit) {
   if (request.revision !== demoEnvironment.revision) throw new Error('environment_stale')
-  edit()
+  const previousConfig = clone(demoEnvironment.config)
+  const previousID = environmentId
+  try {
+    edit()
+  } catch (error) {
+    demoEnvironment.config = previousConfig
+    environmentId = previousID
+    throw error
+  }
   demoEnvironment.revision = `demo-env-${++environmentRevision}`
   return clone(demoEnvironment)
 }
@@ -328,6 +369,36 @@ function saveEnvironmentItem(collection, request) {
   })
 }
 
+function poolIdentity(item) {
+  return `${item.adapter}\u0000${item.field}\u0000${item.value}`
+}
+
+function poolItemReferenced(id) {
+  return demoEnvironment.config.presets.some((preset) => (
+    [...Object.values(preset.git || {}), ...Object.values(preset.codex || {})]
+      .some((intent) => intent?.poolItemId === id)
+  ))
+}
+
+function removeIgnoredPoolIdentity(identity) {
+  demoEnvironment.config.pool.ignored = demoEnvironment.config.pool.ignored.filter((item) => (
+    poolIdentity(item) !== identity
+  ))
+}
+
+function newPoolItem(draft) {
+  return {
+    id: draft.id || `demo-pool-${++environmentId}`,
+    adapter: draft.adapter,
+    field: draft.field,
+    value: draft.value,
+    name: draft.name || '',
+    description: draft.description || '',
+    createdAt: draft.createdAt || '2026-11-28T09:00:00Z',
+    updatedAt: '2026-11-28T09:00:00Z',
+  }
+}
+
 export async function GetEnvironmentDocument() { return clone(demoEnvironment) }
 export async function GetEnvironmentState() { return { version: 2, ruleScans: [], repositories: [] } }
 export async function SaveEnvironmentDefaults(request) {
@@ -338,6 +409,85 @@ export async function SaveEnvironmentDefaults(request) {
 }
 export async function SaveEnvironmentPreset(request) { return saveEnvironmentItem(demoEnvironment.config.presets, request) }
 export async function SaveEnvironmentRule(request) { return saveEnvironmentItem(demoEnvironment.config.rules, request) }
+export async function SaveEnvironmentPoolItem(request) {
+  return editEnvironment(request, () => {
+    const { revision, ...draft } = clone(request)
+    const duplicate = demoEnvironment.config.pool.items.find((item) => (
+      poolIdentity(item) === poolIdentity(draft) && item.id !== draft.id
+    ))
+    if (duplicate) throw new Error('duplicate_pool_item')
+    const index = draft.id
+      ? demoEnvironment.config.pool.items.findIndex((item) => item.id === draft.id)
+      : -1
+    if (index >= 0) {
+      const current = demoEnvironment.config.pool.items[index]
+      if (poolItemReferenced(current.id) && poolIdentity(current) !== poolIdentity(draft)) {
+        throw new Error('pool_item_in_use')
+      }
+      if (poolIdentity(current) !== poolIdentity(draft)) removeIgnoredPoolIdentity(poolIdentity(draft))
+      demoEnvironment.config.pool.items[index] = newPoolItem({ ...current, ...draft, createdAt: current.createdAt })
+      return
+    }
+    removeIgnoredPoolIdentity(poolIdentity(draft))
+    demoEnvironment.config.pool.items.push(newPoolItem(draft))
+  })
+}
+export async function DeleteEnvironmentPoolItem(request) {
+  return editEnvironment(request, () => {
+    if (poolItemReferenced(request.id)) throw new Error('pool_item_in_use')
+    demoEnvironment.config.pool.items = demoEnvironment.config.pool.items.filter((item) => item.id !== request.id)
+  })
+}
+export async function IgnoreEnvironmentPoolItem(request) {
+  return editEnvironment(request, () => {
+    if (poolItemReferenced(request.id)) throw new Error('pool_item_in_use')
+    const item = demoEnvironment.config.pool.items.find((candidate) => candidate.id === request.id)
+    if (!item) throw new Error('pool_item_not_found')
+    demoEnvironment.config.pool.items = demoEnvironment.config.pool.items.filter((candidate) => candidate.id !== request.id)
+    demoEnvironment.config.pool.ignored.push({
+      adapter: item.adapter,
+      field: item.field,
+      value: item.value,
+      ignoredAt: '2026-11-28T09:00:00Z',
+    })
+  })
+}
+export async function RestoreIgnoredEnvironmentPoolItem(request) {
+  return editEnvironment(request, () => {
+    const identity = poolIdentity(request)
+    const ignored = demoEnvironment.config.pool.ignored.find((item) => poolIdentity(item) === identity)
+    if (!ignored) throw new Error('ignored_pool_item_not_found')
+    demoEnvironment.config.pool.ignored = demoEnvironment.config.pool.ignored.filter((item) => poolIdentity(item) !== identity)
+    demoEnvironment.config.pool.items.push(newPoolItem(ignored))
+  })
+}
+export async function ReplaceEnvironmentPoolItem(request) {
+  return editEnvironment(request, () => {
+    const source = demoEnvironment.config.pool.items.find((item) => item.id === request.id)
+    if (!source) throw new Error('pool_item_not_found')
+    const identity = poolIdentity(request)
+    if (identity === poolIdentity(source)) throw new Error('duplicate_pool_item')
+    let target = demoEnvironment.config.pool.items.find((item) => poolIdentity(item) === identity)
+    if (!target) {
+      target = newPoolItem({ ...request, id: '' })
+      removeIgnoredPoolIdentity(identity)
+      demoEnvironment.config.pool.items.push(target)
+    }
+    const selected = new Set(request.presetIds || [])
+    for (const preset of demoEnvironment.config.presets) {
+      if (!selected.has(preset.id)) continue
+      for (const fields of [preset.git || {}, preset.codex || {}]) {
+        for (const intent of Object.values(fields)) {
+          if (intent?.poolItemId === source.id) intent.poolItemId = target.id
+        }
+      }
+    }
+    if (request.deleteSource) {
+      if (poolItemReferenced(source.id)) throw new Error('pool_item_in_use')
+      demoEnvironment.config.pool.items = demoEnvironment.config.pool.items.filter((item) => item.id !== source.id)
+    }
+  })
+}
 export async function CloneEnvironmentPreset(request) {
   return editEnvironment(request, () => {
     const preset = demoEnvironment.config.presets.find((item) => item.id === request.id)
@@ -366,6 +516,28 @@ export async function StartEnvironmentScan() {
   environmentScans.set(scanId, setTimeout(() => {
     environmentScans.delete(scanId)
     EventsEmit('projectenv:scan-complete', { scanId, result: { repositories: [], warnings: [], canceled: false } })
+  }, 0))
+  return scanId
+}
+export async function StartEnvironmentPoolScan(_ruleIds, revision) {
+  if (revision !== demoEnvironment.revision) throw new Error('environment_stale')
+  const scanId = `demo-env-pool-scan-${++environmentId}`
+  environmentScans.set(scanId, setTimeout(() => {
+    environmentScans.delete(scanId)
+    EventsEmit('projectenv:scan-complete', {
+      scanId,
+      result: {
+        repositories: [],
+        warnings: [],
+        canceled: false,
+        poolImport: {
+          addedItemIds: [],
+          existing: 0,
+          ignored: 0,
+          invalid: 0,
+        },
+      },
+    })
   }, 0))
   return scanId
 }

@@ -72,28 +72,32 @@ test('mock file bridge returns editable bytes and metadata for selected files', 
 test('mock environment reads and edits remain cloned in-memory documents', async () => {
   let document = await mock.GetEnvironmentDocument()
   assert.equal(document.config.version, 2)
-  assert.deepEqual(document.config.presets, [])
+  assert.ok(document.config.pool.items.length >= 3)
+  assert.ok(document.config.pool.ignored.length >= 1)
+  const initialPresetCount = document.config.presets.length
+  const initialRuleCount = document.config.rules.length
   document.config.presets.push({ id: 'not-saved' })
-  assert.deepEqual((await mock.GetEnvironmentDocument()).config.presets, [])
+  assert.equal((await mock.GetEnvironmentDocument()).config.presets.length, initialPresetCount)
   document = await mock.SaveEnvironmentPreset({
     revision: document.revision, name: 'Demo preset', description: '', git: {}, codex: {},
   })
-  const preset = document.config.presets[0]
+  const preset = document.config.presets.find((item) => item.name === 'Demo preset')
   assert.equal(preset.name, 'Demo preset')
   document = await mock.CloneEnvironmentPreset({ revision: document.revision, id: preset.id, name: 'Demo copy' })
-  assert.equal(document.config.presets[1].name, 'Demo copy')
+  assert.ok(document.config.presets.some((item) => item.name === 'Demo copy'))
   document = await mock.SaveEnvironmentDefaults({ revision: document.revision, presetId: preset.id, git: {}, codex: {} })
   assert.equal(document.config.defaults.presetId, preset.id)
   document = await mock.SaveEnvironmentRule({
     revision: document.revision, name: 'Demo rule', path: '/Users/demo/workspaces',
     recursive: true, autoDiscover: false, presetId: preset.id, git: {}, codex: {},
   })
-  assert.equal(document.config.rules[0].path, '/Users/demo/workspaces')
+  const rule = document.config.rules.find((item) => item.path === '/Users/demo/workspaces')
+  assert.equal(rule.path, '/Users/demo/workspaces')
   await assert.rejects(mock.SaveEnvironmentDefaults({ revision: 'outdated', git: {}, codex: {} }), /environment_stale/)
-  document = await mock.DeleteEnvironmentRule({ revision: document.revision, id: document.config.rules[0].id })
-  assert.deepEqual(document.config.rules, [])
+  document = await mock.DeleteEnvironmentRule({ revision: document.revision, id: rule.id })
+  assert.equal(document.config.rules.length, initialRuleCount)
   document = await mock.DeleteEnvironmentPreset({ revision: document.revision, id: preset.id })
-  assert.equal(document.config.presets.length, 1)
+  assert.equal(document.config.presets.length, initialPresetCount + 1)
   assert.deepEqual(await mock.PlanEnvironmentRepositories({ repositoryPaths: [], ruleIds: [], session: {} }), [])
   assert.deepEqual(await mock.ApplyEnvironmentPlans([]), [])
   assert.deepEqual(await mock.DoctorEnvironments({ repositoryPaths: [], ruleIds: [], session: {} }), [])
@@ -101,6 +105,156 @@ test('mock environment reads and edits remain cloned in-memory documents', async
   assert.deepEqual(state.repositories, [])
   state.repositories.push({ id: 'not-saved' })
   assert.deepEqual((await mock.GetEnvironmentState()).repositories, [])
+})
+
+test('mock configuration pool supports revisioned CRUD and reference replacement', async () => {
+  let document = await mock.GetEnvironmentDocument()
+  const preset = document.config.presets.find((item) => item.id === 'preset-acme')
+  assert.equal(preset.git['user.email'].poolItemId, 'pool-email')
+
+  document = await mock.SaveEnvironmentPoolItem({
+    revision: document.revision,
+    adapter: 'git',
+    field: 'user.signingKey',
+    value: 'DEMO-SIGNING-KEY',
+    name: 'Demo signing key',
+    description: '',
+  })
+  const created = document.config.pool.items.find((item) => item.value === 'DEMO-SIGNING-KEY')
+  assert.ok(created?.id)
+
+  document = await mock.IgnoreEnvironmentPoolItem({ revision: document.revision, id: created.id })
+  assert.equal(document.config.pool.items.some((item) => item.id === created.id), false)
+  assert.ok(document.config.pool.ignored.some((item) => item.value === 'DEMO-SIGNING-KEY'))
+
+  document = await mock.RestoreIgnoredEnvironmentPoolItem({
+    revision: document.revision,
+    adapter: 'git',
+    field: 'user.signingKey',
+    value: 'DEMO-SIGNING-KEY',
+  })
+  assert.ok(document.config.pool.items.some((item) => item.value === 'DEMO-SIGNING-KEY'))
+
+  document = await mock.ReplaceEnvironmentPoolItem({
+    revision: document.revision,
+    id: 'pool-email',
+    adapter: 'git',
+    field: 'user.email',
+    value: 'engineering@acme.test',
+    name: 'Engineering email',
+    description: '',
+    presetIds: ['preset-acme'],
+    deleteSource: false,
+  })
+  const replacement = document.config.pool.items.find((item) => item.value === 'engineering@acme.test')
+  assert.notEqual(replacement.id, 'pool-email')
+  assert.equal(document.config.presets.find((item) => item.id === 'preset-acme').git['user.email'].poolItemId, replacement.id)
+  assert.ok(document.config.pool.items.some((item) => item.id === 'pool-email'))
+
+  const beforeFailedReplacement = structuredClone(document)
+  await assert.rejects(mock.ReplaceEnvironmentPoolItem({
+    revision: document.revision,
+    id: 'pool-name',
+    adapter: 'git',
+    field: 'user.name',
+    value: 'Grace Hopper',
+    name: 'Alternate identity',
+    description: '',
+    presetIds: [],
+    deleteSource: true,
+  }), /pool_item_in_use/)
+  assert.deepEqual(await mock.GetEnvironmentDocument(), beforeFailedReplacement)
+})
+
+test('mock pool save reactivates an ignored identity without leaving overlap', async () => {
+  let document = await mock.GetEnvironmentDocument()
+  document = await mock.SaveEnvironmentPoolItem({
+    revision: document.revision,
+    adapter: 'git',
+    field: 'user.signingKey',
+    value: 'REACTIVATE-SIGNING-KEY',
+    name: '',
+    description: '',
+  })
+  const created = document.config.pool.items.find((item) => item.value === 'REACTIVATE-SIGNING-KEY')
+  document = await mock.IgnoreEnvironmentPoolItem({ revision: document.revision, id: created.id })
+
+  document = await mock.SaveEnvironmentPoolItem({
+    revision: document.revision,
+    adapter: 'git',
+    field: 'user.signingKey',
+    value: 'REACTIVATE-SIGNING-KEY',
+    name: 'Reactivated key',
+    description: '',
+  })
+
+  assert.equal(document.config.pool.items.filter((item) => item.value === 'REACTIVATE-SIGNING-KEY').length, 1)
+  assert.equal(document.config.pool.ignored.some((item) => item.value === 'REACTIVATE-SIGNING-KEY'), false)
+})
+
+test('mock pool replacement reactivates an ignored target identity', async () => {
+  let document = await mock.GetEnvironmentDocument()
+  document = await mock.SaveEnvironmentPoolItem({
+    revision: document.revision,
+    adapter: 'git',
+    field: 'user.signingKey',
+    value: 'REPLACEMENT-TARGET-KEY',
+    name: '',
+    description: '',
+  })
+  const target = document.config.pool.items.find((item) => item.value === 'REPLACEMENT-TARGET-KEY')
+  document = await mock.IgnoreEnvironmentPoolItem({ revision: document.revision, id: target.id })
+  document = await mock.SaveEnvironmentPoolItem({
+    revision: document.revision,
+    adapter: 'git',
+    field: 'user.signingKey',
+    value: 'REPLACEMENT-SOURCE-KEY',
+    name: '',
+    description: '',
+  })
+  const source = document.config.pool.items.find((item) => item.value === 'REPLACEMENT-SOURCE-KEY')
+
+  document = await mock.ReplaceEnvironmentPoolItem({
+    revision: document.revision,
+    id: source.id,
+    adapter: 'git',
+    field: 'user.signingKey',
+    value: 'REPLACEMENT-TARGET-KEY',
+    name: 'Replacement target',
+    description: '',
+    presetIds: [],
+    deleteSource: false,
+  })
+
+  assert.equal(document.config.pool.items.filter((item) => item.value === 'REPLACEMENT-TARGET-KEY').length, 1)
+  assert.equal(document.config.pool.ignored.some((item) => item.value === 'REPLACEMENT-TARGET-KEY'), false)
+})
+
+test('mock pool replacement rejects the source identity', async () => {
+  let document = await mock.GetEnvironmentDocument()
+  document = await mock.SaveEnvironmentPoolItem({
+    revision: document.revision,
+    adapter: 'git',
+    field: 'user.signingKey',
+    value: 'SAME-IDENTITY-KEY',
+    name: '',
+    description: '',
+  })
+  const source = document.config.pool.items.find((item) => item.value === 'SAME-IDENTITY-KEY')
+  const before = structuredClone(document)
+
+  await assert.rejects(mock.ReplaceEnvironmentPoolItem({
+    revision: document.revision,
+    id: source.id,
+    adapter: source.adapter,
+    field: source.field,
+    value: source.value,
+    name: source.name,
+    description: source.description,
+    presetIds: [],
+    deleteSource: false,
+  }), /duplicate_pool_item/)
+  assert.deepEqual(await mock.GetEnvironmentDocument(), before)
 })
 
 test('mock environment scans complete asynchronously and support cancellation', async () => {
@@ -116,6 +270,23 @@ test('mock environment scans complete asynchronously and support cancellation', 
     const pending = await mock.StartEnvironmentScan([])
     assert.equal(mock.CancelEnvironmentScan(pending), true)
     assert.equal(mock.CancelEnvironmentScan(pending), false)
+
+    const poolCompletion = new Promise((resolve) => {
+      const unsubscribe = EventsOn('projectenv:scan-complete', (payload) => {
+        unsubscribe()
+        resolve(payload)
+      })
+    })
+    const document = await mock.GetEnvironmentDocument()
+    const poolScanId = await mock.StartEnvironmentPoolScan([], document.revision)
+    const poolPayload = await poolCompletion
+    assert.equal(poolPayload.scanId, poolScanId)
+    assert.deepEqual(poolPayload.result.poolImport, {
+      addedItemIds: [],
+      existing: 0,
+      ignored: 0,
+      invalid: 0,
+    })
   } finally {
     stop()
   }

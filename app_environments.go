@@ -36,6 +36,26 @@ func (a *App) DeleteEnvironmentRule(request projectenv.DeleteRuleRequest) (proje
 	return a.envService.DeleteRule(a.environmentContext(), request)
 }
 
+func (a *App) SaveEnvironmentPoolItem(request projectenv.SavePoolItemRequest) (projectenv.Document, error) {
+	return a.envService.SavePoolItem(a.environmentContext(), request)
+}
+
+func (a *App) ReplaceEnvironmentPoolItem(request projectenv.ReplacePoolItemRequest) (projectenv.Document, error) {
+	return a.envService.ReplacePoolItem(a.environmentContext(), request)
+}
+
+func (a *App) DeleteEnvironmentPoolItem(request projectenv.DeletePoolItemRequest) (projectenv.Document, error) {
+	return a.envService.DeletePoolItem(a.environmentContext(), request)
+}
+
+func (a *App) IgnoreEnvironmentPoolItem(request projectenv.IgnorePoolItemRequest) (projectenv.Document, error) {
+	return a.envService.IgnorePoolItem(a.environmentContext(), request)
+}
+
+func (a *App) RestoreIgnoredEnvironmentPoolItem(request projectenv.RestoreIgnoredPoolItemRequest) (projectenv.Document, error) {
+	return a.envService.RestoreIgnoredPoolItem(a.environmentContext(), request)
+}
+
 func (a *App) GetEnvironmentState() (projectenv.StateDocument, error) {
 	return a.envService.State(a.environmentContext())
 }
@@ -58,6 +78,10 @@ func (a *App) DoctorEnvironments(request projectenv.DoctorRequest) ([]projectenv
 
 func (a *App) StartEnvironmentScan(ruleIDs []string) (string, error) {
 	return a.startEnvironmentScan(projectenv.ScanRequest{RuleIDs: ruleIDs})
+}
+
+func (a *App) StartEnvironmentPoolScan(ruleIDs []string, revision string) (string, error) {
+	return a.startEnvironmentScan(projectenv.ScanRequest{RuleIDs: ruleIDs, CollectPool: true, Revision: revision})
 }
 
 func (a *App) CancelEnvironmentScan(scanID string) bool {

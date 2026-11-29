@@ -35,3 +35,32 @@ test('top-level navigation stays ahead of page-specific summary content', async 
   assert.ok(tabsIndex < summaryIndex, 'page-specific summary must not move the navigation')
   assert.match(app, /\.tabs\s*\{[^}]*flex-shrink:\s*0/)
 })
+
+test('environment navigation exposes exactly five stable views in order', async () => {
+  const workspace = await readFile(new URL('./components/environments/EnvironmentWorkspace.vue', import.meta.url), 'utf8')
+  const viewBlock = workspace.match(/const views = \[([\s\S]*?)\n\]/)?.[1] || ''
+  const viewIDs = [...viewBlock.matchAll(/id: '([^']+)'/g)].map((match) => match[1])
+  assert.deepEqual(viewIDs, ['overview', 'pool', 'presets', 'rules', 'repositories'])
+  assert.match(workspace, /EnvironmentPoolManager/)
+})
+
+test('repository scans stay read-only while pool import remains explicit', async () => {
+  const workspace = await readFile(new URL('./components/environments/EnvironmentWorkspace.vue', import.meta.url), 'utf8')
+  const repositoryScan = workspace.match(/async function startScan\([\s\S]*?\n\}/)?.[0] || ''
+  const poolScan = workspace.match(/async function startPoolScan\([\s\S]*?\n\}/)?.[0] || ''
+
+  assert.match(repositoryScan, /StartEnvironmentScan\(ruleIDs\)/)
+  assert.doesNotMatch(repositoryScan, /StartEnvironmentPoolScan|CollectPool/)
+  assert.match(poolScan, /StartEnvironmentPoolScan\(ruleIDs, document\.value\.revision\)/)
+})
+
+test('preset editing uses pool references and apply forwards displayed plans unchanged', async () => {
+  const presetManager = await readFile(new URL('./components/environments/EnvironmentPresetManager.vue', import.meta.url), 'utf8')
+  const workspace = await readFile(new URL('./components/environments/EnvironmentWorkspace.vue', import.meta.url), 'utf8')
+  const apply = workspace.match(/async function applyDisplayedPlans\([\s\S]*?\n\}/)?.[0] || ''
+
+  assert.match(presetManager, /EnvironmentPresetFieldEditor/)
+  assert.doesNotMatch(presetManager, /import (?:Codex)?EnvironmentFieldEditor/)
+  assert.match(apply, /ApplyEnvironmentPlans\(displayedPlans\)/)
+  assert.doesNotMatch(apply, /PlanEnvironmentRepositories/)
+})

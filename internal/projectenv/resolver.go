@@ -15,6 +15,7 @@ func Resolve(cfg Config, repoPath string, session EnvironmentFields) (ResolvedEn
 	for _, preset := range cfg.Presets {
 		presets[preset.ID] = preset
 	}
+	poolItems := poolItemsByID(cfg)
 	result := ResolvedEnvironment{
 		RepoPath: repoPath,
 		Git:      make(map[string]ResolvedField),
@@ -32,8 +33,8 @@ func Resolve(cfg Config, repoPath string, session EnvironmentFields) (ResolvedEn
 		if presetID != "" {
 			preset := presets[presetID]
 			presetSource := Source{Kind: SourcePreset, ID: preset.ID, Name: preset.Name}
-			applyFields(result.Git, preset.Git, presetSource)
-			applyFields(result.Codex, preset.Codex, presetSource)
+			applyFields(result.Git, expandPresetFields(preset.Git, poolItems), presetSource)
+			applyFields(result.Codex, expandPresetFields(preset.Codex, poolItems), presetSource)
 		}
 		applyFields(result.Git, git, source)
 		applyFields(result.Codex, codex, source)

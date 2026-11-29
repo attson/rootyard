@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"reflect"
 	"sync"
 	"testing"
 	"time"
@@ -29,6 +30,112 @@ func TestEnvironmentAppDelegatesDocumentCRUD(t *testing.T) {
 	}
 	if len(clone.Config.Presets) != 2 {
 		t.Fatalf("clone = %+v", clone)
+	}
+}
+
+func TestEnvironmentPoolMutationsDelegateAndPropagateStaleErrors(t *testing.T) {
+	app := newTestApp(t)
+	doc, err := app.GetEnvironmentDocument()
+	if err != nil {
+		t.Fatal(err)
+	}
+	initialRevision := doc.Revision
+	adapter := projectenv.AdapterGit
+	field := "user.email"
+	value := "dev@example.com"
+	doc, err = app.SaveEnvironmentPoolItem(projectenv.SavePoolItemRequest{
+		Revision: initialRevision,
+		Adapter:  &adapter,
+		Field:    &field,
+		Value:    &value,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Config.Pool.Items) != 1 {
+		t.Fatalf("pool = %+v", doc.Config.Pool)
+	}
+	itemID := doc.Config.Pool.Items[0].ID
+	name := "Company"
+	doc, err = app.SaveEnvironmentPoolItem(projectenv.SavePoolItemRequest{
+		Revision: doc.Revision,
+		ID:       itemID,
+		Name:     &name,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if doc.Config.Pool.Items[0].Name != name {
+		t.Fatalf("item = %+v", doc.Config.Pool.Items[0])
+	}
+	doc, err = app.IgnoreEnvironmentPoolItem(projectenv.IgnorePoolItemRequest{Revision: doc.Revision, ID: itemID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Config.Pool.Items) != 0 || len(doc.Config.Pool.Ignored) != 1 {
+		t.Fatalf("pool = %+v", doc.Config.Pool)
+	}
+	doc, err = app.RestoreIgnoredEnvironmentPoolItem(projectenv.RestoreIgnoredPoolItemRequest{
+		Revision: doc.Revision,
+		Adapter:  adapter,
+		Field:    field,
+		Value:    value,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	itemID = doc.Config.Pool.Items[0].ID
+	doc, err = app.ReplaceEnvironmentPoolItem(projectenv.ReplacePoolItemRequest{
+		Revision:     doc.Revision,
+		ID:           itemID,
+		Adapter:      adapter,
+		Field:        field,
+		Value:        "replacement@example.com",
+		DeleteSource: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Config.Pool.Items) != 1 || doc.Config.Pool.Items[0].Value != "replacement@example.com" {
+		t.Fatalf("pool = %+v", doc.Config.Pool)
+	}
+	doc, err = app.DeleteEnvironmentPoolItem(projectenv.DeletePoolItemRequest{
+		Revision: doc.Revision,
+		ID:       doc.Config.Pool.Items[0].ID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Config.Pool.Items) != 0 {
+		t.Fatalf("pool = %+v", doc.Config.Pool)
+	}
+	_, err = app.SaveEnvironmentPoolItem(projectenv.SavePoolItemRequest{
+		Revision: initialRevision,
+		Adapter:  &adapter,
+		Field:    &field,
+		Value:    &value,
+	})
+	if !projectenv.IsCode(err, projectenv.ErrEnvironmentStale) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestStartEnvironmentPoolScanPassesRevisionAndCollectionFlag(t *testing.T) {
+	app := newTestApp(t)
+	app.ctx = context.Background()
+	app.environmentScanID = func() (string, error) { return "scan_pool", nil }
+	app.environmentEmit = func(string, any) {}
+	requests := make(chan projectenv.ScanRequest, 1)
+	app.environmentScan = func(_ context.Context, got projectenv.ScanRequest, _ func(projectenv.ScanProgress)) (projectenv.ScanResult, error) {
+		requests <- got
+		return projectenv.ScanResult{}, nil
+	}
+	if _, err := app.StartEnvironmentPoolScan([]string{"rule"}, "rev-1"); err != nil {
+		t.Fatal(err)
+	}
+	got := <-requests
+	if !got.CollectPool || got.Revision != "rev-1" || !reflect.DeepEqual(got.RuleIDs, []string{"rule"}) {
+		t.Fatalf("request = %+v", got)
 	}
 }
 

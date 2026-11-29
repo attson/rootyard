@@ -36,6 +36,8 @@ export function CreateProjectBranch(arg1:string,arg2:string,arg3:string):Promise
 
 export function CreateProjectFile(arg1:string,arg2:string):Promise<void>;
 
+export function DeleteEnvironmentPoolItem(arg1:projectenv.DeletePoolItemRequest):Promise<projectenv.Document>;
+
 export function DeleteEnvironmentPreset(arg1:projectenv.DeletePresetRequest):Promise<projectenv.Document>;
 
 export function DeleteEnvironmentRule(arg1:projectenv.DeleteRuleRequest):Promise<projectenv.Document>;
@@ -63,6 +65,8 @@ export function GetStatus(arg1:string):Promise<runner.Status>;
 export function GetStatuses(arg1:Array<string>):Promise<Record<string, runner.Status>>;
 
 export function GetWorkspaces():Promise<Array<string>>;
+
+export function IgnoreEnvironmentPoolItem(arg1:projectenv.IgnorePoolItemRequest):Promise<projectenv.Document>;
 
 export function ListComposeServices(arg1:string):Promise<Array<docker.ComposeService>>;
 
@@ -114,17 +118,23 @@ export function RenameProject(arg1:string,arg2:string,arg3:string):Promise<void>
 
 export function ReorderPinnedProjects(arg1:Array<string>):Promise<void>;
 
+export function ReplaceEnvironmentPoolItem(arg1:projectenv.ReplacePoolItemRequest):Promise<projectenv.Document>;
+
 export function ResetProjects():Promise<void>;
 
 export function ResolveEnvironment(arg1:projectenv.ResolveRequest):Promise<projectenv.ResolvedEnvironment>;
 
 export function RestartContainer(arg1:string):Promise<void>;
 
+export function RestoreIgnoredEnvironmentPoolItem(arg1:projectenv.RestoreIgnoredPoolItemRequest):Promise<projectenv.Document>;
+
 export function RevealProjectPath(arg1:string,arg2:string):Promise<void>;
 
 export function SaveAppSettings(arg1:main.AppSettings):Promise<main.AppSettings>;
 
 export function SaveEnvironmentDefaults(arg1:projectenv.SaveDefaultsRequest):Promise<projectenv.Document>;
+
+export function SaveEnvironmentPoolItem(arg1:projectenv.SavePoolItemRequest):Promise<projectenv.Document>;
 
 export function SaveEnvironmentPreset(arg1:projectenv.SavePresetRequest):Promise<projectenv.Document>;
 
@@ -141,6 +151,8 @@ export function SetProjectPinned(arg1:string,arg2:boolean):Promise<void>;
 export function SetWorkspaces(arg1:Array<string>):Promise<void>;
 
 export function StartContainer(arg1:string):Promise<void>;
+
+export function StartEnvironmentPoolScan(arg1:Array<string>,arg2:string):Promise<string>;
 
 export function StartEnvironmentScan(arg1:Array<string>):Promise<string>;
 

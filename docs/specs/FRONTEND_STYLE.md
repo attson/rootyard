@@ -41,7 +41,7 @@ summarizeApplyResults(results)
 | File browser | `FileBrowser.vue`, `fileExplorer/*` | Project-scoped file operations |
 | Dialogs | `*Dialog.vue` | Modal editing/confirmation flows |
 | App settings | `SettingsDialog.vue` | Language, default shell, and live log typography preferences |
-| Environments | `EnvironmentWorkspace.vue` | Overview, Presets, Directory Rules, and Repositories views |
+| Environments | `EnvironmentWorkspace.vue` | Overview, Configuration Pool, Presets, Directory Rules, and Repositories views |
 | UI primitives | `components/ui/*` | Buttons, icons, pills, theme toggle |
 
 ### Layout Constraints
@@ -181,28 +181,38 @@ Reference implementation: `frontend/src/scriptComplete.js`.
 Applicable to `EnvironmentWorkspace.vue`, `components/environments/*`, and
 `projectEnvironmentUi.js`.
 
-1. Environments is a top-level operational workspace with four stable views: Overview, Presets,
-   Directory Rules, and Repositories. It is not a settings modal or a launcher-project subview.
+1. Environments is a top-level operational workspace with five stable views in this order: Overview,
+   Configuration Pool, Presets, Directory Rules, and Repositories. It is not a settings modal or a
+   launcher-project subview. Projects / Containers / Environments top-level navigation remains ahead
+   of page-specific summary content.
 2. Vue calls generated Wails bindings for document/state access, CRUD, scans, planning, doctor, and
    apply. It may subscribe to `projectenv:scan-progress` and `projectenv:scan-complete`; it must not
    read environment files, walk directories, or invoke native environment tools.
-3. Normalization, Git/Codex field editing, validation, status filtering, canonical-target selection,
-   plan/result summaries, and stale/conflict detection stay pure in `projectEnvironmentUi.js` with
-   `node:test` coverage.
-4. Saving defaults, presets, or directory rules never implies apply. Repository selection excludes
-   blocked rows, select-all skips them, and aliases sharing a target count once.
-5. Preset, Global Defaults, and Directory Rule field areas use compact `Git` and `Codex` sub-tabs.
+3. Normalization, pool identity/filter/usage/conflict helpers, Git/Codex field editing, validation,
+   status filtering, canonical-target selection, plan/result summaries, and stale/conflict detection
+   stay pure in `projectEnvironmentUi.js` with `node:test` coverage.
+4. The Configuration Pool view provides active/ignored tabs, search and adapter/field/usage filters,
+   create/copy/edit/delete/ignore/restore controls, manual local import, live preset/directory usage,
+   multi-select add-to-preset, and in-use replacement. Conflicting selections for one adapter/field
+   cannot be submitted. Replacement requires explicit preset selection, and source deletion remains
+   disabled until every referencing preset is selected.
+5. Preset Git/Codex `set` editors select exact adapter/field pool references and can create a matching
+   item inline; Global Defaults and Directory Rules keep concrete value editors. Replacement and
+   add-to-preset saves show that repository files were not applied.
+6. Saving pool items, defaults, presets, or directory rules never implies apply. Repository selection
+   excludes blocked rows, select-all skips them, and aliases sharing a target count once.
+7. Preset, Global Defaults, and Directory Rule field areas use compact `Git` and `Codex` sub-tabs.
    Model/reasoning controls accept non-empty free-form values; fixed Codex enums use selects.
-6. Preview groups by worktree and then adapter, showing adapter, config path, exact per-key source,
+8. Preview groups by worktree and then adapter, showing adapter, config path, exact per-key source,
    current value, operation, desired value, warnings, blockers, and Codex native diff lines. Apply
    receives those displayed plans unchanged. Every apply requires the exact-change checkbox; plans
    containing `dangerous_codex_permissions` require a second high-risk checkbox.
-7. Repository status is the worst per-adapter state. Stale results require re-preview; blocked targets
+9. Repository status is the worst per-adapter state. Stale results require re-preview; blocked targets
    remain disabled.
-8. At 1440x900 the repository list and diff may use side-by-side tracks. At 1024x768 the preview stacks
+10. At 1440x900 the repository list and diff may use side-by-side tracks. At 1024x768 the preview stacks
    into bounded list/diff rows without overlap, clipped controls, or horizontal layout growth. Below the
    compact breakpoint, the environment sidebar collapses to icons while preserving tooltips/labels for
-   accessibility.
+   accessibility. Pool lists and relationship dialogs must likewise avoid overlap and horizontal growth.
 
 Reference implementation: `frontend/src/components/environments`,
 `frontend/src/projectEnvironmentUi.js`.

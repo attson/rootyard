@@ -52,6 +52,7 @@ control.Client.Call(method, params, out)
 projectenv.Store.Load(ctx) (projectenv.Document, error)
 projectenv.Store.Update(ctx, expectedRevision, mutate) (projectenv.Document, error)
 projectenv.Resolve(config, repoPath, session projectenv.EnvironmentFields) (projectenv.ResolvedEnvironment, error)
+projectenv.PoolItemUsage(config, poolItemID) (projectenv.PoolUsage, error)
 projectenv.Service.Plan(ctx, request) ([]projectenv.ChangePlan, error)
 projectenv.Service.Apply(ctx, displayedPlans) []projectenv.ApplyResult
 ```
@@ -82,7 +83,7 @@ projectenv.Service.Apply(ctx, displayedPlans) []projectenv.ApplyResult
 | Run ID compose logs | `compose:<projectID>[:<service>]` | Runner-managed `docker compose logs -f` |
 | Compose lifecycle | docker CLI detached commands | Not persisted as runner processes |
 | Control state path | `<config path>.control.json` | Runtime-only CLI/MCP discovery file |
-| Environment config path | sibling `environments.json` | Authoritative defaults, presets, and rules |
+| Environment config path | sibling `environments.json` | Authoritative strict version 2 pool, defaults, preset references, and rules |
 | Environment state path | sibling `environment-state.json` | Rebuildable version 2 per-adapter discovery and apply state |
 | Git environment target | canonical common directory | De-duplicates linked-worktree aliases |
 | Codex environment target | canonical worktree root | Owns `<worktree>/.codex/config.toml` independently |
@@ -97,8 +98,9 @@ projectenv.Service.Apply(ctx, displayedPlans) []projectenv.ApplyResult
   must fail and ask for an ID.
 - Control RPC scan/add/switch/group-management methods must delegate to `App`/`store` helpers that
   already normalize projects, commands, detection options, and group item command IDs.
-- Environment resolution orders defaults, shallow-to-deep matching rules, then session fields. Each
-  layer applies its referenced preset before its inline fields.
+- Environment resolution expands preset `poolItemId` references first, then orders defaults,
+  shallow-to-deep matching rules, and session fields. Each layer applies its referenced preset before
+  its inline concrete fields.
 - `rootyard env diff` and the desktop preview plan canonical adapter targets. Linked worktrees share one
   Git target through their common directory but retain separate Codex targets. Conflicting resolutions
   for aliases of one shared target block with `shared_target_conflict`.
@@ -247,8 +249,11 @@ Reference implementation: `control_server.go`, `cli.go`, `mcp.go`, `internal/con
 Applicable to `internal/projectenv`, `internal/projectenv/gitadapter`,
 `internal/projectenv/codexadapter`, `env_cli.go`, and `app_environments.go`.
 
-1. Load `environments.json` strictly. Reject unknown fields, trailing JSON, unsupported versions,
-   invalid field intents, missing preset references, and duplicate canonical rule paths.
+1. Load `environments.json` strictly. Version 1 is migration input only: while holding the config lock,
+   deduplicate preset concrete values into pool items and atomically persist version 2. Every absent,
+   newly created, or rewritten document is strict version 2. Reject unknown fields, trailing JSON,
+   unsupported versions, invalid field intents, missing/mismatched pool references, duplicate active or
+   ignored identities, active/ignored overlap, and duplicate canonical rule paths.
 2. Serialize config mutation with a sibling file lock. Under the lock, reload and compare the caller's
    non-empty revision; a mismatch returns `environment_stale`. Write a same-directory temporary file,
    sync it, atomically rename it, and sync the directory on Unix. Lock waits are context bounded and
@@ -257,34 +262,43 @@ Applicable to `internal/projectenv`, `internal/projectenv/gitadapter`,
    results per adapter. Lock and atomically save it separately; migrate a valid version 1 record into
    its Git adapter entry, but quarantine any other invalid state as `.corrupt-<UTC timestamp>` and
    rebuild. State never participates in resolution.
-4. Discovery is cancellable, does not follow descendant symlinks, and never writes native environment
-   configuration. Desktop scans emit `projectenv:scan-progress` and one
-   `projectenv:scan-complete`; app shutdown cancels outstanding scans.
-5. Resolve aliases independently, then identify targets through each adapter. Git uses the canonical
+4. Every pool and preset mutation is revision checked under the same config lock. Pool identity is the
+   exact `(adapter, field, value)` tuple. Usage is derived from relationships and never persisted.
+   In-use items reject delete/ignore; identity changes use atomic replacement and explicit preset
+   reference migration.
+5. Discovery is cancellable, does not follow descendant symlinks, and never writes native environment
+   configuration. Ordinary and automatic scans never mutate the Configuration Pool. Manual pool import
+   reads only supported adapter snapshot values marked `MainConfig == true`, deduplicates exact
+   identities, honors ignored identities, and reports added/existing/ignored/invalid counts. Desktop
+   scans emit `projectenv:scan-progress` and one `projectenv:scan-complete`; app shutdown cancels
+   outstanding scans.
+6. Before resolution, expand every preset `poolItemId` into a concrete intent and preserve preset source
+   provenance. Defaults, rule inline fields, and session fields remain concrete. Then resolve aliases
+   independently and identify targets through each adapter. Git uses the canonical
    common directory and main local config path, so linked worktrees share one Git target. Codex uses
    the canonical worktree root and `<worktree>/.codex/config.toml`, so linked worktrees retain separate
    Codex targets. Included local Git origins block the affected key with `external_local_origin`.
-6. Preview produces a `ChangePlan` containing the inspected fingerprint, exact desired intents,
+7. Preview produces a `ChangePlan` containing the inspected fingerprint, exact desired intents,
    operations, sources, aliases, warnings, and blockers. A Codex plan also stores exact `TextEdit`
    operations and a managed-field-only `NativeDiff`. UI and CLI apply the exact displayed plan; they
    must not hide a re-plan between confirmation and mutation.
-7. Every apply re-identifies the target, acquires a target config lock, re-inspects, compares the
+8. Every apply re-identifies the target, acquires a target config lock, re-inspects, compares the
    fingerprint, and returns `stale_plan` without writing when native state changed. One failed target
    does not stop unrelated targets.
-8. Git apply copies the original to a same-directory temporary config, runs bounded
+9. Git apply copies the original to a same-directory temporary config, runs bounded
    `git config --file` mutations, verifies every managed result, syncs, then atomically replaces only
    the canonical main config.
-9. Codex inspect checks that `.codex` and `config.toml` are safe non-symlink paths and parses the full
+10. Codex inspect checks that `.codex` and `config.toml` are safe non-symlink paths and parses the full
    TOML document while managing only the five supported top-level assignments. Its fingerprint
    distinguishes a missing file from an empty file, so a file appearing after preview is stale. Codex
    apply replays the displayed text edits, parses and verifies the proposed TOML, creates new files with
    mode `0600`, and atomically replaces the worktree-local file while preserving unmanaged content.
-10. Doctor stays offline. Git signing checks run only when commit or tag signing resolves to true and
+11. Doctor stays offline. Git signing checks run only when commit or tag signing resolves to true and
     use configured programs or local `gpg`, `ssh-keygen`, or `gpgsm` fallbacks with timeouts. A missing
     Codex executable is a non-blocking `codex_unavailable` warning. Invalid TOML and unsafe Codex paths
     block; the `danger-full-access` plus `never` pair emits non-blocking
     `dangerous_codex_permissions` but requires a separate explicit confirmation before apply.
-11. `rootyard env` works without the desktop. Existing `rootyard cli` and `rootyard mcp` still require
+12. `rootyard env` works without the desktop. Existing `rootyard cli` and `rootyard mcp` still require
    the localhost control server for projects, processes, logs, Docker, compose, and groups.
 
 Reference implementation: `internal/projectenv`, `internal/projectenv/gitadapter`,

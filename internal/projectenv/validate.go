@@ -3,11 +3,16 @@ package projectenv
 import (
 	"fmt"
 	"strings"
+	"time"
 )
 
 func ValidateConfig(cfg Config) error {
-	if cfg.Version != 1 {
+	if cfg.Version != 2 {
 		return newError(ErrUnsupportedVersion, "unsupported project environment version", fmt.Sprintf("version %d", cfg.Version))
+	}
+	pool, err := validatePool(cfg.Pool)
+	if err != nil {
+		return err
 	}
 
 	presets := make(map[string]Preset, len(cfg.Presets))
@@ -18,10 +23,10 @@ func ValidateConfig(cfg Config) error {
 		if _, exists := presets[preset.ID]; exists {
 			return newError(ErrInvalidEnvironment, "duplicate preset ID", preset.ID)
 		}
-		if err := validateFields(preset.Git); err != nil {
+		if err := validatePresetFields(AdapterGit, preset.Git, pool); err != nil {
 			return err
 		}
-		if err := validateCodexFields(preset.Codex); err != nil {
+		if err := validatePresetFields(AdapterCodex, preset.Codex, pool); err != nil {
 			return err
 		}
 		presets[preset.ID] = preset
@@ -97,12 +102,15 @@ func validateFields(fields FieldMap) error {
 		}
 		switch intent.Mode {
 		case ModeSet:
+			if intent.PoolItemID != "" {
+				return newError(ErrInvalidEnvironment, "concrete field cannot reference a pool item", key)
+			}
 			if strings.TrimSpace(intent.Value) == "" {
 				return newError(ErrInvalidEnvironment, "set field requires a value", key)
 			}
 		case ModeInherit, ModeClear:
-			if intent.Value != "" {
-				return newError(ErrInvalidEnvironment, "inherit and clear fields cannot contain a value", key)
+			if intent.Value != "" || intent.PoolItemID != "" {
+				return newError(ErrInvalidEnvironment, "inherit and clear fields cannot contain a value or pool reference", key)
 			}
 		default:
 			return newError(ErrInvalidEnvironment, "invalid field mode", key)
@@ -135,12 +143,15 @@ func validateCodexFields(fields FieldMap) error {
 		}
 		switch intent.Mode {
 		case ModeSet:
+			if intent.PoolItemID != "" {
+				return newError(ErrInvalidEnvironment, "concrete field cannot reference a pool item", key)
+			}
 			if strings.TrimSpace(intent.Value) == "" {
 				return newError(ErrInvalidEnvironment, "set field requires a value", key)
 			}
 		case ModeInherit, ModeClear:
-			if intent.Value != "" {
-				return newError(ErrInvalidEnvironment, "inherit and clear fields cannot contain a value", key)
+			if intent.Value != "" || intent.PoolItemID != "" {
+				return newError(ErrInvalidEnvironment, "inherit and clear fields cannot contain a value or pool reference", key)
 			}
 		default:
 			return newError(ErrInvalidEnvironment, "invalid field mode", key)
@@ -162,6 +173,130 @@ func validateCodexFields(fields FieldMap) error {
 				return newError(ErrInvalidEnvironment, "unsupported Codex web search mode", intent.Value)
 			}
 		}
+	}
+	return nil
+}
+
+func validatePool(pool Pool) (map[string]PoolItem, error) {
+	byID := make(map[string]PoolItem, len(pool.Items))
+	active := make(map[string]string, len(pool.Items))
+	for _, item := range pool.Items {
+		if strings.TrimSpace(item.ID) == "" {
+			return nil, newError(ErrInvalidEnvironment, "pool item ID is required", "")
+		}
+		if _, exists := byID[item.ID]; exists {
+			return nil, newError(ErrInvalidEnvironment, "duplicate pool item ID", item.ID)
+		}
+		if err := validatePoolValue(item.Adapter, item.Field, item.Value); err != nil {
+			return nil, err
+		}
+		if err := validateUTCTimestamp(item.CreatedAt, "pool item createdAt"); err != nil {
+			return nil, err
+		}
+		if err := validateUTCTimestamp(item.UpdatedAt, "pool item updatedAt"); err != nil {
+			return nil, err
+		}
+		identity := poolIdentity(item.Adapter, item.Field, item.Value)
+		if existing, exists := active[identity]; exists {
+			return nil, newError(ErrDuplicatePoolItem, "duplicate pool item", existing+" and "+item.ID)
+		}
+		active[identity] = item.ID
+		byID[item.ID] = item
+	}
+
+	ignored := make(map[string]struct{}, len(pool.Ignored))
+	for _, item := range pool.Ignored {
+		if err := validatePoolValue(item.Adapter, item.Field, item.Value); err != nil {
+			return nil, err
+		}
+		if err := validateUTCTimestamp(item.IgnoredAt, "ignored pool item ignoredAt"); err != nil {
+			return nil, err
+		}
+		identity := poolIdentity(item.Adapter, item.Field, item.Value)
+		if _, exists := active[identity]; exists {
+			return nil, newError(ErrDuplicatePoolItem, "pool item cannot be active and ignored", item.Field)
+		}
+		if _, exists := ignored[identity]; exists {
+			return nil, newError(ErrDuplicatePoolItem, "duplicate ignored pool item", item.Field)
+		}
+		ignored[identity] = struct{}{}
+	}
+	return byID, nil
+}
+
+func validatePresetFields(adapter AdapterName, fields FieldMap, pool map[string]PoolItem) error {
+	supported := supportedKeys(adapter)
+	if supported == nil {
+		return newError(ErrInvalidEnvironment, "unsupported environment adapter", string(adapter))
+	}
+	for key, intent := range fields {
+		if _, ok := supported[key]; !ok {
+			return newError(ErrInvalidEnvironment, "unsupported "+string(adapter)+" environment field", key)
+		}
+		switch intent.Mode {
+		case ModeSet:
+			if intent.Value != "" || strings.TrimSpace(intent.PoolItemID) == "" {
+				return newError(ErrInvalidEnvironment, "preset set field requires only a pool item reference", key)
+			}
+			item, ok := pool[intent.PoolItemID]
+			if !ok {
+				return newError(ErrPoolItemNotFound, "configuration pool item not found", intent.PoolItemID)
+			}
+			if item.Adapter != adapter || item.Field != key {
+				return newError(ErrPoolReferenceMismatch, "configuration pool reference does not match preset field", intent.PoolItemID)
+			}
+		case ModeInherit, ModeClear:
+			if intent.Value != "" || intent.PoolItemID != "" {
+				return newError(ErrInvalidEnvironment, "inherit and clear fields cannot contain a value or pool reference", key)
+			}
+		default:
+			return newError(ErrInvalidEnvironment, "invalid field mode", key)
+		}
+	}
+	return nil
+}
+
+func validatePoolValue(adapter AdapterName, field, value string) error {
+	intent := FieldIntent{Mode: ModeSet, Value: value}
+	switch adapter {
+	case AdapterGit:
+		return validateFields(FieldMap{field: intent})
+	case AdapterCodex:
+		return validateCodexFields(FieldMap{field: intent})
+	default:
+		return newError(ErrInvalidEnvironment, "unsupported environment adapter", string(adapter))
+	}
+}
+
+func supportedKeys(adapter AdapterName) map[string]struct{} {
+	var keys []string
+	switch adapter {
+	case AdapterGit:
+		keys = SupportedGitKeys
+	case AdapterCodex:
+		keys = SupportedCodexKeys
+	default:
+		return nil
+	}
+	result := make(map[string]struct{}, len(keys))
+	for _, key := range keys {
+		result[key] = struct{}{}
+	}
+	return result
+}
+
+func poolIdentity(adapter AdapterName, field, value string) string {
+	return string(adapter) + "\x00" + field + "\x00" + value
+}
+
+func validateUTCTimestamp(value, field string) error {
+	parsed, err := time.Parse(time.RFC3339Nano, value)
+	if err != nil {
+		return newError(ErrInvalidEnvironment, field+" must be an RFC3339 timestamp", value)
+	}
+	_, offset := parsed.Zone()
+	if offset != 0 {
+		return newError(ErrInvalidEnvironment, field+" must be UTC", value)
 	}
 	return nil
 }

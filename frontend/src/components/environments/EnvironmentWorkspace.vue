@@ -1,9 +1,10 @@
 <script setup>
 import { useI18n } from 'vue-i18n'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { FolderTree, GitBranch, LayoutDashboard, SlidersHorizontal } from 'lucide-vue-next'
+import { FolderTree, GitBranch, LayoutDashboard, Library, SlidersHorizontal } from 'lucide-vue-next'
 import AppIcon from '../ui/AppIcon.vue'
 import EnvironmentOverview from './EnvironmentOverview.vue'
+import EnvironmentPoolManager from './EnvironmentPoolManager.vue'
 import EnvironmentPresetManager from './EnvironmentPresetManager.vue'
 import EnvironmentRuleManager from './EnvironmentRuleManager.vue'
 import EnvironmentRepositoryManager from './EnvironmentRepositoryManager.vue'
@@ -12,20 +13,26 @@ import {
   ApplyEnvironmentPlans,
   CancelEnvironmentScan,
   CloneEnvironmentPreset,
+  DeleteEnvironmentPoolItem,
   DeleteEnvironmentPreset,
   DeleteEnvironmentRule,
   GetEnvironmentDocument,
   GetEnvironmentState,
+  IgnoreEnvironmentPoolItem,
   DoctorEnvironments,
   PickDirectoryFrom,
   PlanEnvironmentRepositories,
+  ReplaceEnvironmentPoolItem,
+  RestoreIgnoredEnvironmentPoolItem,
   SaveEnvironmentDefaults,
+  SaveEnvironmentPoolItem,
   SaveEnvironmentPreset,
   SaveEnvironmentRule,
+  StartEnvironmentPoolScan,
   StartEnvironmentScan,
 } from '../../../wailsjs/go/main/App'
 import { EventsOff, EventsOn } from '../../../wailsjs/runtime/runtime'
-import { codexModelSuggestions, normalizeEnvironmentDocument } from '../../projectEnvironmentUi.js'
+import { codexModelSuggestions, isEnvironmentStaleError, normalizeEnvironmentDocument } from '../../projectEnvironmentUi.js'
 
 const { t } = useI18n()
 
@@ -36,6 +43,8 @@ const loading = ref(true)
 const error = ref('')
 const scanID = ref('')
 const scanStarting = ref(false)
+const scanKind = ref('')
+const poolScanSummary = ref(null)
 const pendingScanCompletions = new Map()
 let scanGeneration = 0
 const scanProgress = ref({})
@@ -49,6 +58,7 @@ const modelSuggestions = computed(() => codexModelSuggestions(document.value, pl
 
 const views = [
   { id: 'overview', labelKey: 'environments.views.overview', icon: LayoutDashboard },
+  { id: 'pool', labelKey: 'environments.views.pool', icon: Library },
   { id: 'presets', labelKey: 'environments.views.presets', icon: SlidersHorizontal },
   { id: 'rules', labelKey: 'environments.views.rules', icon: FolderTree },
   { id: 'repositories', labelKey: 'environments.views.repositories', icon: GitBranch },
@@ -72,6 +82,7 @@ async function startScan(ruleIDs = []) {
   if (scanStarting.value || scanID.value) return
   scanGeneration++
   scanStarting.value = true
+  scanKind.value = 'repositories'
   error.value = ''
   scanProgress.value = {}
   try {
@@ -80,6 +91,28 @@ async function startScan(ruleIDs = []) {
     if (completion) await onScanComplete(completion)
   } catch (cause) {
     error.value = String(cause)
+    scanKind.value = ''
+  } finally {
+    scanStarting.value = false
+    pendingScanCompletions.clear()
+  }
+}
+
+async function startPoolScan(ruleIDs = []) {
+  if (scanStarting.value || scanID.value) return
+  scanGeneration++
+  scanStarting.value = true
+  scanKind.value = 'pool'
+  poolScanSummary.value = null
+  error.value = ''
+  scanProgress.value = {}
+  try {
+    scanID.value = await StartEnvironmentPoolScan(ruleIDs, document.value.revision)
+    const completion = pendingScanCompletions.get(scanID.value)
+    if (completion) await onScanComplete(completion)
+  } catch (cause) {
+    error.value = String(cause)
+    scanKind.value = ''
   } finally {
     scanStarting.value = false
     pendingScanCompletions.clear()
@@ -148,6 +181,26 @@ function deleteRule(id) {
   return acceptDocumentMutation(() => DeleteEnvironmentRule({ revision: document.value.revision, id }))
 }
 
+function savePoolItem(request) {
+  return acceptDocumentMutation(() => SaveEnvironmentPoolItem({ ...request, revision: document.value.revision }))
+}
+
+function replacePoolItem(request) {
+  return acceptDocumentMutation(() => ReplaceEnvironmentPoolItem({ ...request, revision: document.value.revision }))
+}
+
+function deletePoolItem(request) {
+  return acceptDocumentMutation(() => DeleteEnvironmentPoolItem({ ...request, revision: document.value.revision }))
+}
+
+function ignorePoolItem(request) {
+  return acceptDocumentMutation(() => IgnoreEnvironmentPoolItem({ ...request, revision: document.value.revision }))
+}
+
+function restorePoolItem(request) {
+  return acceptDocumentMutation(() => RestoreIgnoredEnvironmentPoolItem({ ...request, revision: document.value.revision }))
+}
+
 function pickDirectory(path) {
   return PickDirectoryFrom(path || '')
 }
@@ -203,10 +256,17 @@ async function onScanComplete(payload) {
   }
   if (payload.scanId !== scanID.value) return
   const generation = scanGeneration
+  const completedKind = scanKind.value
   scanID.value = ''
+  scanKind.value = ''
+  if (completedKind === 'pool') poolScanSummary.value = payload.result?.poolImport || payload.result?.PoolImport || null
   await refreshEnvironmentData(generation)
   if (generation !== scanGeneration) return
-  if (payload.error && !payload.result?.canceled) error.value = payload.error
+  if (payload.error && !payload.result?.canceled) {
+    error.value = completedKind === 'pool' && isEnvironmentStaleError(payload.error)
+      ? t('environments.pool.errors.stale')
+      : payload.error
+  }
 }
 
 onMounted(async () => {
@@ -253,6 +313,19 @@ onUnmounted(() => {
         @scan="startScan"
         @open-repositories="activeView = 'repositories'"
       />
+      <EnvironmentPoolManager
+        v-else-if="activeView === 'pool'"
+        :document="document"
+        :save-item="savePoolItem"
+        :delete-item="deletePoolItem"
+        :ignore-item="ignorePoolItem"
+        :restore-item="restorePoolItem"
+        :replace-item="replacePoolItem"
+        :save-preset="savePreset"
+        :start-scan="startPoolScan"
+        :scan-summary="poolScanSummary"
+        :scanning="scanKind === 'pool' && (scanStarting || Boolean(scanID))"
+      />
       <EnvironmentPresetManager
         v-else-if="activeView === 'presets'"
         :document="document"
@@ -260,6 +333,7 @@ onUnmounted(() => {
         :save-preset="savePreset"
         :clone-preset="clonePreset"
         :delete-preset="deletePreset"
+        :save-pool-item="savePoolItem"
         :model-suggestions="modelSuggestions"
       />
       <EnvironmentRuleManager

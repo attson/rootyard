@@ -78,10 +78,11 @@ test('embedded file editor loads CodeMirror through an async component chunk', (
   assert.doesNotMatch(fileEditorSource, /import\s+CodeEditor\s+from\s+["']\.\/CodeEditor\.vue["']/)
 })
 
-test('vitepress theme bridge resyncs frontend data-theme after route changes', () => {
+test('vitepress theme bridge follows site changes without overriding the embedded app toggle', () => {
   assert.match(themeSource, /function useFrontendThemeDataAttr\(route\)/)
   assert.match(themeSource, /watch\(\s*\(\)\s*=>\s*route\.path[\s\S]*?nextTick\(sync\)/)
-  assert.match(themeSource, /attributeFilter:\s*\[\s*['"]class['"],\s*['"]data-theme['"]\s*\]/)
+  assert.match(themeSource, /attributeFilter:\s*\[\s*['"]class['"]\s*\]/)
+  assert.doesNotMatch(themeSource, /attributeFilter:\s*\[[^\]]*['"]data-theme['"]/)
 })
 
 test('pages build installs frontend dependencies used by the real app demo', () => {

@@ -21,7 +21,7 @@ function mountEnvironment(file, props, native = {}, runtime = {}) {
   for (const name of ['AppButton', 'AppIcon']) {
     dependencies[`../ui/${name}.vue`] = compileComponent(read(`ui/${name}.vue`), dependencies)
   }
-  for (const name of ['EnvironmentFieldEditor', 'CodexEnvironmentFieldEditor', 'EnvironmentDiffPanel', 'EnvironmentOverview', 'EnvironmentPresetManager', 'EnvironmentRepositoryManager', 'EnvironmentRuleManager']) {
+  for (const name of ['EnvironmentFieldEditor', 'CodexEnvironmentFieldEditor', 'EnvironmentDiffPanel', 'EnvironmentOverview', 'EnvironmentPoolItemDialog', 'EnvironmentPresetFieldEditor', 'EnvironmentPresetManager', 'EnvironmentRepositoryManager', 'EnvironmentRuleManager']) {
     dependencies[`./${name}.vue`] = compileComponent(read(`environments/${name}.vue`), dependencies)
   }
   const i18n = createI18n({ legacy: false, locale: 'en', messages: { en, 'zh-CN': zhCN } })
@@ -113,8 +113,15 @@ test('Codex controls translate labels and accessibility while enum changes round
 test('open preset delete confirmation and save feedback follow locale while backend errors stay raw', async () => {
   const preset = { id: 'p', name: raw, description: raw, git: {}, codex: {} }
   let failure
-  const document = { revision: 'rev', config: { defaults: {}, presets: [preset], rules: [] } }
-  const host = mountEnvironment('EnvironmentPresetManager.vue', { document, state: {}, savePreset: async () => { if (failure) throw failure; return document }, clonePreset() {}, deletePreset() {} })
+  const document = { revision: 'rev', config: { version: 2, pool: { items: [], ignored: [] }, defaults: {}, presets: [preset], rules: [] } }
+  const host = mountEnvironment('EnvironmentPresetManager.vue', {
+    document,
+    state: {},
+    savePreset: async () => { if (failure) throw failure; return document },
+    savePoolItem: async () => document,
+    clonePreset() {},
+    deletePreset() {},
+  })
   try {
     await host.state.remove()
     await vue.nextTick()
