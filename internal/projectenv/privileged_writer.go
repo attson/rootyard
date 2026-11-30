@@ -250,7 +250,7 @@ func validatePrivilegedRequest(ctx context.Context, roots privilegedRoots, r Pri
 
 // Creates only necessary declared destination parents and tracks them for
 // reverse-order rmdir compensation. Never recursively removes native data.
-func privilegedParents(path string, created *[]string) error {
+func privilegedParents(path string, created *[]string, mode os.FileMode) error {
 	missing := []string{}
 	for dir := filepath.Dir(path); ; dir = filepath.Dir(dir) {
 		held, err := openTransactionDir(dir, false)
@@ -269,10 +269,22 @@ func privilegedParents(path string, created *[]string) error {
 		if err != nil {
 			return err
 		}
-		err = transactionMkdir(parent, filepath.Base(dir), 0700)
+		if mode == 0755 {
+			err = makePrivilegedDirectory(parent, filepath.Base(dir), true)
+		} else {
+			err = transactionMkdir(parent, filepath.Base(dir), mode)
+		}
 		if err == nil {
 			*created = append(*created, dir)
-			err = syncTransactionDir(parent)
+			var child *os.File
+			child, err = openSkillChild(parent, filepath.Base(dir), true)
+			if err == nil {
+				err = transactionChmodDirectory(child, mode)
+				child.Close()
+			}
+			if err == nil {
+				err = syncTransactionDir(parent)
+			}
 		}
 		parent.Close()
 		if err != nil {
@@ -305,98 +317,8 @@ func privilegedRename(source, destination string, published func()) error {
 	return errors.Join(syncTransactionDir(from), syncTransactionDir(to))
 }
 
-func applyPrivilegedRequest(ctx context.Context, roots privilegedRoots, r PrivilegedRequest) (err error) {
-	if err = validatePrivilegedRequest(ctx, roots, r); err != nil {
-		return err
-	}
-	type moved struct{ source, destination, fingerprint string }
-	moves := []moved{}
-	created := []string{}
-	defer func() {
-		if err == nil {
-			return
-		}
-		for i := len(moves) - 1; i >= 0; i-- {
-			m := moves[i]
-			fingerprint, e := privilegedFingerprint(context.Background(), m.destination)
-			if e == nil && fingerprint != m.fingerprint {
-				e = newError(ErrStalePlan, "published state changed; compensation refused", m.destination)
-			}
-			if e == nil {
-				e = privilegedRename(m.destination, m.source, nil)
-			}
-			if e != nil {
-				err = errors.Join(err, fmt.Errorf("compensate declared rename: %w", e))
-			}
-		}
-		for i := len(created) - 1; i >= 0; i-- {
-			parent, e := openTransactionDir(filepath.Dir(created[i]), false)
-			if e == nil {
-				e = transactionRemove(parent, filepath.Base(created[i]), true)
-				if e == nil {
-					e = syncTransactionDir(parent)
-				}
-				parent.Close()
-			}
-			if e != nil {
-				err = errors.Join(err, e)
-			}
-		}
-	}()
-	for _, op := range r.Operations {
-		if err = ctx.Err(); err != nil {
-			return err
-		}
-		// Recheck after authorization and immediately before every rename.
-		var fp string
-		fp, err = privilegedFingerprint(ctx, op.Destination)
-		if err != nil {
-			return err
-		}
-		parentArchive := op.Destination == filepath.Dir(roots.Native)
-		if parentArchive {
-			dir, e := openTransactionDir(op.Destination, false)
-			if e != nil {
-				return e
-			}
-			entries, e := dir.ReadDir(1)
-			dir.Close()
-			if len(entries) != 0 || (e != nil && !errors.Is(e, io.EOF)) {
-				return newError(ErrStalePlan, "native parent is no longer empty", op.Destination)
-			}
-		} else if fp != op.ExpectedFingerprint {
-			return newError(ErrStalePlan, "destination changed before publication", op.Destination)
-		}
-		archiveFingerprint := fp
-		if op.Source != "" {
-			fp, err = privilegedFingerprint(ctx, op.Source)
-			if err != nil {
-				return err
-			}
-			if fp != op.SourceFingerprint {
-				return newError(ErrStalePlan, "source changed before publication", op.Source)
-			}
-		}
-		if op.Source != "" {
-			if err = privilegedParents(op.Destination, &created); err != nil {
-				return err
-			}
-		}
-		if op.ExpectedFingerprint != "missing" {
-			if err = privilegedParents(op.Archive, &created); err != nil {
-				return err
-			}
-			if err = privilegedRename(op.Destination, op.Archive, func() { moves = append(moves, moved{op.Destination, op.Archive, archiveFingerprint}) }); err != nil {
-				return err
-			}
-		}
-		if op.Source != "" {
-			if err = privilegedRename(op.Source, op.Destination, func() { moves = append(moves, moved{op.Source, op.Destination, op.SourceFingerprint}) }); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
+func applyPrivilegedRequest(ctx context.Context, roots privilegedRoots, r PrivilegedRequest) error {
+	return (&privilegedTransaction{roots: roots, request: r}).apply(ctx, nil)
 }
 
 // encoding/json rejects unknown fields but not duplicate keys. Reject both and
@@ -460,11 +382,12 @@ type privilegedEnvelope struct {
 	Request PrivilegedRequest `json:"request"`
 }
 type privilegedResult struct {
-	Nonce    string    `json:"nonce"`
-	TargetID string    `json:"targetId"`
-	ApplyID  string    `json:"applyId"`
-	Code     ErrorCode `json:"code"`
-	Message  string    `json:"message"`
+	Nonce    string            `json:"nonce"`
+	TargetID string            `json:"targetId"`
+	ApplyID  string            `json:"applyId"`
+	Code     ErrorCode         `json:"code"`
+	Message  string            `json:"message"`
+	Outcome  privilegedOutcome `json:"outcome"`
 }
 type nativePrivilegedWriter struct {
 	roots   privilegedRoots
@@ -545,7 +468,13 @@ func consumePrivateRequest(root *os.File, name string) error {
 	return syncTransactionDir(root)
 }
 
-func (w *nativePrivilegedWriter) Apply(ctx context.Context, r PrivilegedRequest) error {
+func (w *nativePrivilegedWriter) Apply(ctx context.Context, r PrivilegedRequest) (err error) {
+	launched := false
+	defer func() {
+		if err != nil && !launched {
+			err = &privilegedFailure{Err: err}
+		}
+	}()
 	if w.initErr != nil {
 		return w.initErr
 	}
@@ -567,16 +496,21 @@ func (w *nativePrivilegedWriter) Apply(ctx context.Context, r PrivilegedRequest)
 	nonce := hex.EncodeToString(nonceBytes)
 	name := nonce + ".json"
 	resultName := nonce + ".result.json"
+	cleanupProtocol := true
+	defer func() {
+		if cleanupProtocol {
+			_ = transactionRemove(root, name, false)
+			_ = transactionRemove(root, name+".consumed", false)
+			_ = transactionRemove(root, resultName, false)
+		}
+	}()
 	data, _ := json.Marshal(privilegedEnvelope{Nonce: nonce, Request: r})
 	if err := writePrivateFile(root, name, data); err != nil {
 		return err
 	}
-	defer transactionRemove(root, name, false)
-	defer transactionRemove(root, name+".consumed", false)
 	if err := writePrivateFile(root, resultName, nil); err != nil {
 		return err
 	}
-	defer transactionRemove(root, resultName, false)
 	if err := syncTransactionDir(root); err != nil {
 		return err
 	}
@@ -588,37 +522,80 @@ func (w *nativePrivilegedWriter) Apply(ctx context.Context, r PrivilegedRequest)
 	if err != nil {
 		return err
 	}
-	if err = w.launch(ctx, executable, []string{"system-helper", "--request", filepath.Join(w.roots.Requests, name), "--nonce", nonce}); err != nil {
-		return err
+	launched = true
+	launchErr := w.launch(ctx, executable, []string{"system-helper", "--request", filepath.Join(w.roots.Requests, name), "--nonce", nonce})
+	if IsCode(launchErr, ErrAuthorizationDenied) {
+		return launchErr
+	}
+	uncertain := func(cause error) error {
+		var failure *privilegedFailure
+		if errors.As(launchErr, &failure) {
+			cleanupProtocol = !failure.Outcome.PublicationStarted || failure.Outcome.CompensationComplete
+			return failure
+		}
+		outcome := privilegedOutcome{PublicationStarted: true, RecoveryPath: filepath.Join(w.roots.Requests, name+".consumed")}
+		if privilegedOriginalStateRestored(r) {
+			outcome = privilegedOutcome{CompensationComplete: true}
+		}
+		cleanupProtocol = outcome.CompensationComplete
+		return &privilegedFailure{Outcome: outcome, Err: errors.Join(launchErr, cause)}
 	}
 	data, err = readPrivateFile(root, resultName)
 	if err != nil {
-		return err
+		return uncertain(err)
 	}
 	var result privilegedResult
 	if err := strictPrivilegedJSON(data, &result); err != nil {
-		return err
+		return uncertain(err)
 	}
 	if result.Nonce != nonce || result.TargetID != r.TargetID || result.ApplyID != r.ApplyID {
-		return fmt.Errorf("helper result identity mismatch")
+		return uncertain(fmt.Errorf("helper result identity mismatch"))
 	}
 	if result.Code != "" {
-		return newError(result.Code, "system helper failed", result.Message)
+		cleanupProtocol = !result.Outcome.PublicationStarted || result.Outcome.CompensationComplete
+		return &privilegedFailure{Outcome: result.Outcome, Err: newError(result.Code, "system helper failed", result.Message)}
+	}
+	if launchErr != nil {
+		return uncertain(launchErr)
 	}
 	return nil
+}
+
+// If delivery itself is unavailable, only a complete match of every original
+// source/destination/archive can establish that cleanup is safe.
+func privilegedOriginalStateRestored(request PrivilegedRequest) bool {
+	for _, op := range request.Operations {
+		for path, expected := range map[string]string{op.Source: op.SourceFingerprint, op.Destination: op.ExpectedFingerprint, op.Archive: "missing"} {
+			if path == "" {
+				continue
+			}
+			fp, err := privilegedFingerprint(context.Background(), path)
+			if err != nil || fp != expected {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // RunSystemHelper consumes the request atomically before mutation. A second
 // invocation with the same path/nonce cannot replay it. Tests inject roots and
 // never call this entry point with platform system paths.
 func RunSystemHelper(ctx context.Context, requestPath, nonce string) error {
+	if err := requirePrivilegedIdentity(); err != nil {
+		return err
+	}
 	roots, err := SystemHelperRoots(requestPath)
 	if err != nil {
 		return err
 	}
 	return runSystemHelper(ctx, roots, requestPath, nonce)
 }
-func runSystemHelper(ctx context.Context, roots privilegedRoots, requestPath, nonce string) error {
+func runSystemHelper(ctx context.Context, roots privilegedRoots, requestPath, nonce string, resultWriters ...func(*os.File, string, []byte) error) error {
+	writeResult := rewritePrivateResult
+	if len(resultWriters) > 0 {
+		writeResult = resultWriters[0]
+	}
 	if !validNonce(nonce) || requestPath != filepath.Join(roots.Requests, nonce+".json") {
 		return fmt.Errorf("invalid request identity")
 	}
@@ -649,19 +626,28 @@ func runSystemHelper(ctx context.Context, roots privilegedRoots, requestPath, no
 	if err := consumePrivateRequest(root, name); err != nil {
 		return err
 	}
-	err = applyPrivilegedRequest(ctx, roots, envelope.Request)
 	result := privilegedResult{Nonce: nonce, TargetID: envelope.Request.TargetID, ApplyID: envelope.Request.ApplyID}
+	x := privilegedTransaction{roots: roots, request: envelope.Request}
+	err = x.apply(ctx, func() error {
+		result.Outcome = x.outcome
+		data, _ := json.Marshal(result)
+		return writeResult(root, resultName, data)
+	})
 	if err != nil {
+		var failure *privilegedFailure
+		if errors.As(err, &failure) {
+			result.Outcome = failure.Outcome
+		}
 		result.Code = ErrApplyFailed
 		result.Message = err.Error()
 		var typed *Error
 		if errors.As(err, &typed) {
 			result.Code = typed.Code
 		}
-	}
-	data, _ = json.Marshal(result)
-	if writeErr := rewritePrivateResult(root, resultName, data); writeErr != nil {
-		return errors.Join(err, writeErr)
+		data, _ = json.Marshal(result)
+		if writeErr := writeResult(root, resultName, data); writeErr != nil {
+			return errors.Join(err, writeErr)
+		}
 	}
 	// A typed operation failure is carried by the nonce-bound result file.
 	return nil

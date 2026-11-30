@@ -243,10 +243,16 @@ destination, archive and fingerprint fields plus target/apply identities. Platfo
 Security.framework argv on macOS, `pkexec` argv on Linux and ShellExecuteExW `runas` with tested Windows
 argv encoding and process wait. No shell or arbitrary command surface is available. The helper derives
 system authority independently (`/etc/codex/skills` on Unix, the Windows ProgramData known-folder API,
-never a request or environment override), revalidates paths/raw fingerprints, consumes the nonce once, and returns
-a private identity-bound result. Held no-follow parent handles and exclusive renames prevent traversal
-and accidental destination replacement. Failed multi-operation publication compensates in reverse order;
-compensation refuses changed output and keeps recovery files. Cross-filesystem rename fails safely.
+never a request or environment override), requires an elevated identity, revalidates paths/raw fingerprints,
+consumes the nonce once, and returns a private identity-bound result. It captures input and native leaves
+inside an administrator-private directory on the native filesystem before verifying the moved objects.
+Publication uses independent verified copies with administrator ownership and safe ACLs; native parents
+and fresh roots remain readable/searchable to ordinary callers. Original archived objects retain metadata.
+Held no-follow parent handles and exclusive renames prevent traversal and accidental destination replacement.
+Result delivery remains inside the compensation scope. Failed multi-operation publication compensates in
+reverse order; compensation refuses changed output and keeps recovery files. Explicit publication and
+compensation outcomes govern cleanup and permit later rollback of verified failed publications.
+Cross-filesystem capture/archive rename fails safely; private snapshot copying is never its fallback.
 
 ## 7. Engineering Constraints
 

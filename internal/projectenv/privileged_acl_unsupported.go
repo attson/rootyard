@@ -1,0 +1,14 @@
+//go:build (!darwin && !linux && !windows) || (darwin && !cgo)
+
+package projectenv
+
+import (
+	"fmt"
+	"os"
+)
+
+func clearPrivilegedACL(*os.File) error {
+	return fmt.Errorf("system ACL handling is unavailable in this build")
+}
+
+func validatePrivilegedACL(file *os.File) error { return clearPrivilegedACL(file) }

@@ -545,7 +545,13 @@ func (x *targetExecutor) rollback(ctx context.Context, request RollbackTargetReq
 	}
 	found := false
 	for _, prior := range history {
-		if prior.ApplyID == request.ApplyID && prior.Status == TargetApplySuccess && prior.Archive != "" {
+		recoverableFailure := false
+		if prior.Status == TargetApplyFailed && !prior.RolledBack {
+			for _, provider := range prior.ProviderResults {
+				recoverableFailure = recoverableFailure || provider.PublicationStarted
+			}
+		}
+		if prior.ApplyID == request.ApplyID && (prior.Status == TargetApplySuccess || recoverableFailure) && prior.Archive != "" {
 			found = true
 			break
 		}

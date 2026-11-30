@@ -325,26 +325,44 @@ Applicable to `internal/projectenv`, `internal/projectenv/gitadapter`,
     publications on failure. Never undo an outside edit or compensate a provider that never published.
     Native raw fingerprints include absence, mode, bytes and link text. Other targets remain independent.
 15. Every archive records original files/trees, modes, links, missing paths and created-parent markers.
-    Rollback validates the selected successful archive, creates a new safety archive, then restores raw
-    state without requiring valid current TOML. Neither archives nor history are automatically pruned.
-16. System preview and stage construction are unprivileged. Only final archive/rename publication and
+    Rollback validates the selected successful archive, or a verified archive from a failed publication
+    whose compensation is incomplete, creates a new safety archive, then restores raw state without
+    requiring valid current TOML. Neither archives nor history are automatically pruned.
+16. System preview and stage construction are unprivileged. Only final system publication and
     rollback call the injected PrivilegedWriter. Denial returns `authorization_denied` without native,
-    archive or history changes; private staged inputs are cleaned. Other failures retain recovery input
-    when compensation is incomplete. History persistence failure compensates via the same writer.
+    archive or history changes; private staged inputs are cleaned. Other failures explicitly report
+    whether publication started and compensation completed. Cleanup requires known no-publication or
+    complete compensation; uncertain delivery and incomplete compensation retain recovery input even
+    when the underlying error is `stale_plan`. History persistence failure compensates via the same
+    writer, accepting only the fingerprint of the publication just produced, never a later outside edit.
 17. Privileged requests contain typed explicit paths/fingerprints and exact `target_system`/apply IDs;
     never a command. Before launch and inside the helper, reject relative/unclean/out-of-root paths,
     duplicate destinations, symlink/reparse parents, missing/wrong-type sources and stale fingerprints.
     Native destination is exactly the configured system Skill root; storage is confined to Rootyard
     staging/archive/request roots. Only the platform-owned macOS `/etc` alias may be canonicalized.
     An originally absent native parent may be archived only after it becomes empty; unrelated siblings
-    cause refusal. The helper performs exclusive declared renames with durable ordering and guarded
-    reverse compensation. It never offers arbitrary copy/delete/command operations.
+    cause refusal. The elevated helper creates a private administrator-owned transaction directory on
+    the native filesystem, captures each untrusted source/native leaf with an exclusive rename, and
+    validates the actual captured object. Native publication uses an independent verified copy in that
+    protected directory, so caller-owned staged inodes and retained writable handles cannot become
+    system directory control. Native parents/new roots are readable/searchable (`0755` on Unix;
+    protected admin/SYSTEM full-control and Users read/execute DACL on Windows); staging and archives
+    remain private. Existing safe native modes are preserved, group/other-writable and set-ID payloads
+    are rejected on Unix, and inherited ACLs cannot grant native write/control rights. Windows also
+    requires the elevated token's default creation owner to be Administrators or SYSTEM and rejects
+    unsupported parent ACE layouts, so copied children are protected from their creation. Original archived
+    inodes preserve their ownership and metadata. Rename bookkeeping records identity and fingerprint
+    before subsequent durability steps. Compensation recaptures and verifies each actual output, stops
+    at the first changed object, and retains its administrator recovery directory. The protocol never
+    exposes arbitrary copy/delete/command operations.
 18. Requests/results are strict JSON (unknown/duplicate fields and trailing values rejected), nonce-bound,
     singly linked, owner-matched private files (`0600`, request root `0700`; protected owner/SYSTEM/admin
     DACLs on Windows). Requests are consumed once before mutation; results must match nonce/target/apply.
     macOS uses Security.framework argv, Linux `pkexec` argv, Windows ShellExecuteExW `runas` plus tested
     CRT quoting and exit-code wait. Cancellation cannot kill a helper midway through its transaction.
-    Cross-filesystem rename is an explicit safe failure; no privileged copy fallback exists.
+    Writing the success result is inside the compensation scope: delivery failure restores the original
+    state when safe and reports the final publication/compensation outcome. Cross-filesystem capture or
+    archive rename is an explicit safe failure; protected copying is not a cross-filesystem fallback.
 19. `rootyard env` works without the desktop. Existing `rootyard cli` and `rootyard mcp` still require
    the localhost control server for projects, processes, logs, Docker, compose, and groups.
 

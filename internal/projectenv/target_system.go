@@ -80,7 +80,7 @@ func (x *targetExecutor) prepareSystemRequest(ctx context.Context, r TargetApply
 		}
 	} else {
 		manifest.SelectedSkillIDs = append([]string{}, plan.Skills.DesiredIDs...)
-		if err := transactionMkdir(stage, "native", 0700); err != nil {
+		if err := transactionMkdir(stage, "native", 0755); err != nil {
 			return fail(err)
 		}
 		native, err := openSkillChild(stage, "native", true)
@@ -100,12 +100,14 @@ func (x *targetExecutor) prepareSystemRequest(ctx context.Context, r TargetApply
 				return fail(err)
 			}
 		}
+		mode := os.FileMode(0755)
 		if info, err := os.Lstat(roots.Native); err == nil {
-			if err := transactionChmodDirectory(native, info.Mode()); err != nil {
-				native.Close()
-				return fail(err)
-			}
+			mode = info.Mode()
 		} else if !errors.Is(err, os.ErrNotExist) {
+			native.Close()
+			return fail(err)
+		}
+		if err := transactionChmodDirectory(native, mode); err != nil {
 			native.Close()
 			return fail(err)
 		}
@@ -194,7 +196,7 @@ func (x *targetExecutor) prepareSystemRequest(ctx context.Context, r TargetApply
 	// Caller-owned archive parents let the non-elevated app read history later.
 	// Empty directories are removed on denial or any pre-publication failure.
 	created := []string{}
-	if err := privilegedParents(request.Operations[0].Archive, &created); err != nil {
+	if err := privilegedParents(request.Operations[0].Archive, &created, 0700); err != nil {
 		return fail(err)
 	}
 	oldCleanup := cleanup
@@ -235,9 +237,27 @@ func (x *targetExecutor) systemResult(ctx context.Context, r TargetApplyResult, 
 		}
 		// Keep staging for recovery if the helper reports an incomplete operation.
 		r.Issues = append(r.Issues, transactionIssue("publish system transaction", err))
-		if IsCode(err, ErrStalePlan) {
+		var failure *privilegedFailure
+		known := errors.As(err, &failure)
+		safeCleanup := known && (!failure.Outcome.PublicationStarted || failure.Outcome.CompensationComplete)
+		if IsCode(err, ErrStalePlan) && safeCleanup {
 			r.Status = TargetApplyStale
+		}
+		if safeCleanup {
+			r.RolledBack = failure.Outcome.PublicationStarted && failure.Outcome.CompensationComplete
 			cleanup()
+		} else {
+			// Unknown transport failures are conservatively treated as a possible
+			// publication. Preserve staging and expose a recoverable failed record.
+			r.ProviderResults = append(r.ProviderResults, ApplyResult{PublicationStarted: true, Target: Target{Adapter: "skills", ID: target.ID, ConfigPath: target.Path}, Status: ApplyFailed, Issues: []Issue{}})
+			if known && failure.Outcome.RecoveryPath != "" {
+				r.Issues = append(r.Issues, Issue{Code: ErrApplyFailed, Message: "administrator recovery input retained", Detail: failure.Outcome.RecoveryPath, Blocking: true})
+			}
+			if archive, recoveryErr := x.retainSystemRecoveryManifest(context.WithoutCancel(ctx), request, manifest); recoveryErr == nil {
+				r.Archive = archive
+			} else {
+				r.Issues = append(r.Issues, transactionIssue("retain system recovery manifest", recoveryErr))
+			}
 		}
 		return x.finish(r)
 	}
@@ -261,6 +281,9 @@ func (x *targetExecutor) systemResult(ctx context.Context, r TargetApplyResult, 
 	recovery := x.result(target.ID, "")
 	compensation, _, finish, err := x.prepareSystemRequest(context.WithoutCancel(ctx), recovery, target, nil, &manifest)
 	if err == nil {
+		// Recovery may only replace the publication this transaction produced.
+		// Never adopt a later external edit as a newly approved expected state.
+		compensation.Operations[0].ExpectedFingerprint = request.Operations[0].SourceFingerprint
 		err = x.s.privilegedWriter.Apply(context.WithoutCancel(ctx), compensation)
 		if err == nil {
 			finish()
@@ -272,4 +295,39 @@ func (x *targetExecutor) systemResult(ctx context.Context, r TargetApplyResult, 
 		r.Issues = append(r.Issues, transactionIssue("stage system recovery", err))
 	}
 	return x.finish(r)
+}
+
+// The service still owns the exact prepared manifest. If a later staged-manifest
+// change prevents publication, retain that trusted manifest beside the verified
+// original archive so the ordinary rollback workflow can recover a failed apply.
+func (x *targetExecutor) retainSystemRecoveryManifest(ctx context.Context, request PrivilegedRequest, manifest ArchiveManifest) (string, error) {
+	op := request.Operations[0]
+	if fp, err := privilegedFingerprint(ctx, op.Archive); err != nil || fp != op.ExpectedFingerprint {
+		return "", errors.Join(err, fmt.Errorf("original archive does not match the transaction"))
+	}
+	last := request.Operations[len(request.Operations)-1]
+	if fp, err := privilegedFingerprint(ctx, last.Destination); err != nil {
+		return "", err
+	} else if fp != "missing" {
+		if fp != last.SourceFingerprint {
+			return "", fmt.Errorf("recovery manifest was externally changed")
+		}
+	} else {
+		parent, err := openTransactionDir(filepath.Dir(last.Destination), false)
+		if err != nil {
+			return "", err
+		}
+		defer parent.Close()
+		data, err := json.MarshalIndent(manifest, "", "  ")
+		if err != nil {
+			return "", err
+		}
+		if err := writePrivateFile(parent, filepath.Base(last.Destination), append(data, '\n')); err != nil {
+			return "", err
+		}
+		if err := syncTransactionDir(parent); err != nil {
+			return "", err
+		}
+	}
+	return filepath.ToSlash(filepath.Join("archives", request.ApplyID, request.TargetID, "manifest.json")), nil
 }

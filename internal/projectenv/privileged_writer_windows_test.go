@@ -5,6 +5,7 @@ package projectenv
 import (
 	"path/filepath"
 	"testing"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -31,5 +32,39 @@ func TestPrivilegedWindowsRootIgnoresEnvironmentOverrides(t *testing.T) {
 	roots, err := SystemHelperRoots(filepath.Join(PathsForConfig(config).Resources, "requests", "unused.json"))
 	if err != nil || roots.Native != want {
 		t.Fatalf("helper trusted an environment override: %+v, %v", roots, err)
+	}
+}
+
+func TestPrivilegedWindowsACLSeparatesPublicReadFromAdministratorControl(t *testing.T) {
+	for _, public := range []bool{false, true} {
+		sd, err := privilegedWindowsSD(public, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		control, _, err := sd.Control()
+		if err != nil || control&windows.SE_DACL_PROTECTED == 0 {
+			t.Fatalf("inherited caller ACL remains enabled: %v, %v", control, err)
+		}
+		acl, _, err := sd.DACL()
+		if err != nil {
+			t.Fatal(err)
+		}
+		foundUsers := false
+		for i := uint32(0); i < uint32(acl.AceCount); i++ {
+			var ace *windows.ACCESS_ALLOWED_ACE
+			if err := windows.GetAce(acl, i, &ace); err != nil {
+				t.Fatal(err)
+			}
+			sid := (*windows.SID)(unsafe.Pointer(&ace.SidStart))
+			if sid.String() == "S-1-5-32-545" {
+				foundUsers = true
+				if ace.Mask != windows.GENERIC_READ|windows.GENERIC_EXECUTE {
+					t.Fatalf("ordinary users have publication write/control rights: %#x", ace.Mask)
+				}
+			}
+		}
+		if foundUsers != public {
+			t.Fatalf("ordinary reader access = %v, public = %v", foundUsers, public)
+		}
 	}
 }

@@ -263,8 +263,13 @@ An **ArchiveManifest** records previous native paths, bytes/trees, modes, link t
 created-parent markers, selected Skill IDs and transaction identity. Archives live at
 `environment-resources/archives/<applyId>/<targetId>/`; history retains their relative manifest paths.
 Rollback creates a new safety archive and restores the selected successful apply without consuming it.
+A failed apply is also recoverable when it records a started publication, incomplete compensation and
+a verified retained archive. A stale error alone does not imply that publication never began.
 System publication and rollback use the same result/history shape through the privileged writer.
 Authorization denial yields `authorization_denied` and changes no native/archive/history state.
+The helper result explicitly carries publication and compensation state plus a retained administrator
+recovery path when needed. History persistence recovery may replace only its own published fingerprint;
+an outside edit stays intact for explicit recovery.
 
 #### Field Intent
 
