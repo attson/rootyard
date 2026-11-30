@@ -45,7 +45,7 @@ import {
   StartEnvironmentScan,
 } from '../../../wailsjs/go/main/App'
 import { EventsOff, EventsOn } from '../../../wailsjs/runtime/runtime'
-import { codexModelSuggestions, isEnvironmentStaleError, normalizeEnvironmentDocument, canApplyTarget } from '../../projectEnvironmentUi.js'
+import { codexModelSuggestions, isEnvironmentStaleError, normalizeEnvironmentDocument, canApplyTarget, normalizeTargetView } from '../../projectEnvironmentUi.js'
 
 const { t } = useI18n()
 
@@ -65,9 +65,14 @@ const resourceScanResult = ref(null)
 const pendingScanCompletions = new Map()
 const acceptingCandidates = new Map()
 let scanGeneration = 0
+let targetReadGeneration = 0
 const scanProgress = ref({})
 const plans = shallowRef([])
 const targets = ref([])
+const plannedTargetsAvailable = computed(() => {
+  const availableIDs = new Set(targets.value.map(normalizeTargetView).filter((view) => view.capabilities.available).map((view) => view.target.id))
+  return plans.value.every((plan) => availableIDs.has((plan.target || plan.Target).id || (plan.target || plan.Target).ID))
+})
 const targetError = ref('')
 const targetErrorMessage = computed(() => isEnvironmentStaleError(targetError.value) ? t('environments.pool.errors.stale') : String(targetError.value?.message || targetError.value || ''))
 const applyResults = ref([])
@@ -196,6 +201,7 @@ function openSkillArtifact(request) {
 }
 
 async function acceptDocumentMutation(operation) {
+  targetReadGeneration++
   try {
     const next = await operation()
     document.value = normalizeEnvironmentDocument(next)
@@ -299,7 +305,13 @@ function pickPoolScanRoot() {
 }
 
 async function refreshTargets() {
-  targets.value = await GetEnvironmentTargets() || []
+  const generation = ++targetReadGeneration
+  try {
+    const next = await GetEnvironmentTargets()
+    if (generation === targetReadGeneration) targets.value = next || []
+  } catch (cause) {
+    if (generation === targetReadGeneration) throw cause
+  }
 }
 
 watch(activeView, async (view) => {
@@ -341,6 +353,7 @@ function loadTargetHistory(targetId) {
 }
 
 async function rollbackTarget(request) {
+  targetReadGeneration++
   const result = await RollbackEnvironmentTarget(request)
   const targetId = result.targetId || result.TargetID
   applyResults.value = [...applyResults.value.filter((item) => (item.targetId || item.TargetID) !== targetId), result]
@@ -364,8 +377,9 @@ async function previewTargets(targetIds) {
 }
 
 async function applyDisplayedPlans(displayedPlans) {
-  if (applying.value || planning.value || displayedPlans !== plans.value || !displayedPlans.length || !displayedPlans.every(canApplyTarget) || applyResults.value.length) return
+  if (applying.value || planning.value || !plannedTargetsAvailable.value || displayedPlans !== plans.value || !displayedPlans.length || !displayedPlans.every(canApplyTarget) || applyResults.value.length) return
   applying.value = true
+  targetReadGeneration++
   targetError.value = ''
   try {
     applyResults.value = await ApplyEnvironmentTargetPlans(displayedPlans) || []
@@ -514,6 +528,7 @@ onUnmounted(() => {
           :plans="plans"
           :results="applyResults"
           :applying="applying"
+          :targets-available="plannedTargetsAvailable"
           @apply="applyDisplayedPlans"
           @close="plans = []; applyResults = []"
           @repreview="repreviewStale"

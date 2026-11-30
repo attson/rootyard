@@ -217,3 +217,98 @@ test('stale registration keeps the draft, localizes its error and retries with t
     assert.deepEqual(requests, [{ revision: 'rev-1', path: '/new/ordinary-folder', name: 'Ordinary' }, { revision: 'rev-refreshed', path: '/new/ordinary-folder', name: 'Ordinary' }])
   } finally { host.unmount() }
 })
+
+// Production break: an older rescan overwrites a mutation's newer target views and makes the next save restore the removed binding.
+test('superseded rescan cannot restore a binding after an authoritative unbind refresh', async () => {
+  let resolveOldRead
+  const oldRead = new Promise((resolve) => { resolveOldRead = resolve })
+  const oldViews = structuredClone(targets)
+  let currentViews = structuredClone(targets), reads = 0
+  const requests = []
+  const { host } = await workspace({
+    GetEnvironmentTargets: async () => ++reads === 2 ? oldRead : structuredClone(currentViews),
+    UpdateEnvironmentTarget: async (request) => {
+      requests.push(request)
+      currentViews = currentViews.map((view) => view.target.id !== 'notes' ? view : {
+        ...view, target: { ...view.target, name: request.name, presetId: request.presetId },
+        effectivePresetId: '', effectiveSource: {},
+      })
+      return { ...structuredClone(document), revision: requests.length === 1 ? 'rev-unbound' : 'rev-renamed' }
+    },
+  })
+  try {
+    await click(host, 'Targets'); await click(host, 'Rescan targets'); assert.equal(reads, 2)
+    await click(host, 'Open Notes')
+    input(host, 'Preset binding').props['onUpdate:modelValue'](''); await flush(); await click(host, 'Save')
+    assert.equal(reads, 3); assert.equal(host.state.document.revision, 'rev-unbound')
+    assert.match(text(host.find((e) => e.props['data-target-id'] === 'notes')), /Unbound/)
+    resolveOldRead(oldViews); await flush()
+    const row = text(host.find((e) => e.props['data-target-id'] === 'notes'))
+    assert.match(row, /Unbound/); assert.doesNotMatch(row, /Manual binding/)
+    await click(host, 'Close target'); await click(host, 'Open Notes')
+    input(host, 'Target name').props['onUpdate:modelValue']('Renamed'); await flush(); await click(host, 'Save')
+    assert.deepEqual(requests, [
+      { revision: 'rev-1', id: 'notes', name: 'Notes', presetId: '' },
+      { revision: 'rev-unbound', id: 'notes', name: 'Renamed', presetId: '' },
+    ])
+  } finally { resolveOldRead(oldViews); host.unmount() }
+})
+
+// Production break: a target that becomes unavailable after preview remains eligible through the button or direct apply handler.
+test('current availability disables Apply without replacing displayed plans and re-availability permits the same plans', async () => {
+  let currentViews = structuredClone(targets), planCalls = 0
+  const exact = [targetPlan(), { ...targetPlan(), id: 'plan-z', target: { id: 'z', kind: 'directory', path: '/z' } }]
+  const snapshot = structuredClone(exact)
+  const { host, calls } = await workspace({
+    GetEnvironmentTargets: async () => structuredClone(currentViews),
+    PlanEnvironmentTargets: async () => { planCalls++; return exact },
+  })
+  try {
+    await click(host, 'Targets'); await click(host, 'Preview Notes')
+    input(host, 'I reviewed these exact native environment changes').props['onUpdate:modelValue'](true); await flush()
+    assert.equal(button(host, 'Apply changes').props.disabled, false)
+    currentViews.find((view) => view.target.id === 'z').capabilities.available = false
+    await click(host, 'Rescan targets')
+    assert.match(text(host.find((e) => e.props['data-target-id'] === 'z')), /Blocked/)
+    assert.equal(button(host, 'Apply changes').props.disabled, true)
+    assert.ok(input(host, 'I reviewed these exact native environment changes'))
+    assert.equal(host.state.plans, exact); assert.deepEqual(exact, snapshot)
+    await host.state.applyDisplayedPlans(exact); await flush()
+    assert.equal(calls.applies.length, 0)
+    currentViews.find((view) => view.target.id === 'z').capabilities.available = true
+    await click(host, 'Rescan targets')
+    assert.equal(button(host, 'Apply changes').props.disabled, false)
+    await click(host, 'Apply changes')
+    assert.equal(calls.applies.length, 1); assert.equal(calls.applies[0], exact)
+    assert.equal(calls.applies[0][0], exact[0]); assert.equal(calls.applies[0][1], exact[1])
+    assert.deepEqual(exact, snapshot); assert.equal(planCalls, 1)
+  } finally { host.unmount() }
+})
+
+// Production break: request sequencing only at refresh time still lets a pre-mutation read publish while the write is pending.
+test('starting a target mutation invalidates earlier reads before its refresh begins', async () => {
+  let resolveOldRead, resolveMutation, reads = 0
+  const oldRead = new Promise((resolve) => { resolveOldRead = resolve })
+  const mutation = new Promise((resolve) => { resolveMutation = resolve })
+  const staleViews = structuredClone(targets)
+  staleViews.find((view) => view.target.id === 'notes').target.name = 'Obsolete Notes'
+  const nextViews = structuredClone(targets)
+  const unbound = nextViews.find((view) => view.target.id === 'notes')
+  unbound.target.presetId = ''; unbound.effectivePresetId = ''; unbound.effectiveSource = {}
+  const saved = { ...structuredClone(document), revision: 'rev-unbound' }
+  const requests = []
+  const { host } = await workspace({
+    GetEnvironmentTargets: async () => ++reads === 2 ? oldRead : structuredClone(reads > 2 ? nextViews : targets),
+    UpdateEnvironmentTarget: (request) => { requests.push(request); return mutation },
+  })
+  try {
+    await click(host, 'Targets'); await click(host, 'Rescan targets'); await click(host, 'Open Notes')
+    input(host, 'Preset binding').props['onUpdate:modelValue'](''); await flush(); await click(host, 'Save')
+    assert.equal(requests.length, 1); assert.equal(reads, 2)
+    resolveOldRead(staleViews); await flush()
+    assert.match(text(host.find((e) => e.props['data-target-id'] === 'notes')), /^Notes\/notes/)
+    resolveMutation(saved); await flush()
+    assert.equal(reads, 3); assert.equal(host.state.document.revision, 'rev-unbound')
+    assert.match(text(host.find((e) => e.props['data-target-id'] === 'notes')), /Unbound/)
+  } finally { resolveOldRead(staleViews); resolveMutation(saved); await flush(); host.unmount() }
+})

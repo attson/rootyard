@@ -12,6 +12,7 @@ const props = defineProps({
   plans: { type: Array, required: true },
   results: { type: Array, default: () => [] },
   applying: { type: Boolean, default: false },
+  targetsAvailable: { type: Boolean, default: true },
 })
 const emit = defineEmits(['apply', 'close', 'repreview'])
 const confirmed = ref(false)
@@ -21,7 +22,7 @@ const changes = computed(() => props.plans.reduce((count, plan) => count + (isTa
 const highRisk = computed(() => plansHaveIssueCode(props.plans.flatMap((plan) => [plan, ...(plan.settingPlans || plan.SettingPlans || [])]), 'dangerous_codex_permissions'))
 const blockers = computed(() => props.plans.flatMap((plan) => isTargetPlan(plan) ? targetPlanSummary(plan).blockers : plan.blockers || plan.Blockers || []))
 const authorizationRequired = computed(() => props.plans.some((plan) => plan.authorizationRequired || plan.AuthorizationRequired))
-const targetApplyDisabled = computed(() => props.plans.some((plan) => isTargetPlan(plan) && !canApplyTarget(plan)) || (props.plans.some(isTargetPlan) && props.results.length > 0))
+const targetApplyDisabled = computed(() => !props.targetsAvailable || props.plans.some((plan) => isTargetPlan(plan) && !canApplyTarget(plan)) || (props.plans.some(isTargetPlan) && props.results.length > 0))
 const summary = computed(() => summarizeApplyResults(props.results))
 const groups = computed(() => {
   const grouped = new Map()
