@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -292,5 +293,115 @@ func TestSkillPlanBlocksSpecialFilesWithoutOpeningThem(t *testing.T) {
 	plan := runSkillPlan(t, paths, target, nil, nil, true)
 	if !hasIssueCode(plan.Blockers, ErrSkillArchiveFailed) {
 		t.Fatalf("special file accepted: %+v", plan)
+	}
+}
+
+// Break: the trusted macOS /etc alias blocks an otherwise empty built-in scope.
+func TestSkillPlanDarwinSystemAliasMissingLeafIsEmpty(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("macOS platform alias regression")
+	}
+	info, err := os.Lstat("/etc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode()&os.ModeSymlink == 0 {
+		t.Skip("host has no /etc platform alias")
+	}
+	missing := filepath.Join("/etc", ".rootyard-skill-plan-"+filepath.Base(filepath.Dir(t.TempDir())), "skills")
+	if _, err := os.Lstat(filepath.Dir(missing)); !os.IsNotExist(err) {
+		t.Fatalf("fixture must remain absent: %v", err)
+	}
+	target := ManagedTarget{ID: SystemTargetID, Kind: TargetSystem, Path: missing}
+	plan := runSkillPlan(t, PathsForConfig(filepath.Join(t.TempDir(), "config.json")), target, nil, nil, true)
+	if len(plan.Blockers) != 0 || len(plan.Changes) != 0 {
+		t.Fatalf("missing system leaf through /etc alias = %+v", plan)
+	}
+}
+
+// Break: Windows casing is folded for one operand only, blocking or replacing
+// a valid direct immutable-artifact link. These comparisons run on every OS.
+func TestSkillPlanArtifactPathComparisonUsesConsistentCasing(t *testing.T) {
+	for _, test := range []struct {
+		name, root, actual, desired string
+		foldCase, allowed, equal    bool
+	}{
+		{"windows mixed case", "C:/Users/Alice/Environment-Resources/Skills", "c:/users/alice/environment-resources/skills/Skill_ABC", "C:/Users/Alice/Environment-Resources/Skills/skill_abc", true, true, true},
+		{"windows reversed case", "c:/users/alice/environment-resources/skills", "C:/Users/Alice/Environment-Resources/Skills/skill_abc", "c:/users/alice/environment-resources/skills/SKILL_ABC", true, true, true},
+		{"windows sibling outside root", "C:/Users/Alice/Resources/Skills", "c:/users/alice/resources/skills-other/skill_abc", "C:/Users/Alice/Resources/Skills/skill_abc", true, false, false},
+		{"windows nested outside direct artifact", "C:/Users/Alice/Resources/Skills", "c:/users/alice/resources/skills/nested/skill_abc", "C:/Users/Alice/Resources/Skills/skill_abc", true, false, false},
+		{"unix case sensitive", "/tmp/Resources/Skills", "/tmp/resources/skills/skill_abc", "/tmp/Resources/Skills/skill_abc", false, false, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := skillPlanArtifactLinkAllowed(test.root, test.actual, test.foldCase); got != test.allowed {
+				t.Errorf("artifact containment = %v; want %v", got, test.allowed)
+			}
+			if got := sameSkillPlanPath(test.actual, test.desired, test.foldCase); got != test.equal {
+				t.Fatalf("artifact identity = %v; want %v", got, test.equal)
+			}
+		})
+	}
+}
+
+// Break: fixing a trusted platform alias accidentally follows arbitrary
+// built-in ancestors or the native .agents/skills directory components.
+func TestSkillPlanBuiltInsRejectUntrustedDirectoryLinks(t *testing.T) {
+	for _, kind := range []TargetKind{TargetUser, TargetSystem} {
+		for _, component := range []string{"ancestor", ".agents", "skills"} {
+			t.Run(string(kind)+"/"+component, func(t *testing.T) {
+				paths, target, _ := skillPlanFixture(t)
+				native := filepath.Join(target.Path, ".agents", "skills")
+				switch component {
+				case "ancestor":
+					alias := filepath.Join(filepath.Dir(target.Path), "alias")
+					if err := os.Symlink(target.Path, alias); err != nil {
+						t.Fatal(err)
+					}
+					native = filepath.Join(alias, ".agents", "skills")
+				case ".agents":
+					if err := os.RemoveAll(filepath.Dir(native)); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.Symlink(targetTestDirectory(t), filepath.Dir(native)); err != nil {
+						t.Fatal(err)
+					}
+				case "skills":
+					if err := os.Remove(native); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.Symlink(targetTestDirectory(t), native); err != nil {
+						t.Fatal(err)
+					}
+				}
+				target.Kind = kind
+				target.Path = native
+				plan := runSkillPlan(t, paths, target, nil, nil, true)
+				if !hasIssueCode(plan.Blockers, ErrSkillLinkUnsafe) {
+					t.Fatalf("untrusted built-in component followed: %+v", plan)
+				}
+			})
+		}
+	}
+}
+
+// Break: case normalization changes or drops the native raw-link fingerprint.
+func TestSkillPlanRawLinkCasingRemainsInFingerprint(t *testing.T) {
+	paths, target, resource := skillPlanFixture(t)
+	native := filepath.Join(target.Path, ".agents", "skills")
+	actual := filepath.Join(paths.Skills, resource.ID)
+	link := filepath.Join(native, "review")
+	if err := os.Symlink(actual, link); err != nil {
+		t.Fatal(err)
+	}
+	before := runSkillPlan(t, paths, target, []SkillResource{resource}, []string{resource.ID}, true)
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(paths.Skills, strings.ToUpper(resource.ID)), link); err != nil {
+		t.Fatal(err)
+	}
+	after := runSkillPlan(t, paths, target, []SkillResource{resource}, []string{resource.ID}, true)
+	if before.Fingerprint == after.Fingerprint {
+		t.Fatal("raw link case change did not invalidate native fingerprint")
 	}
 }

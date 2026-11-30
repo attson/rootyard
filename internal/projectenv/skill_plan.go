@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 )
@@ -99,7 +100,7 @@ func planSkills(ctx context.Context, paths Paths, target ManagedTarget, resource
 			}
 			if entry.name == name {
 				operation = SkillReplaceLink
-				if entry.linkTarget == linkTarget {
+				if sameSkillPlanPath(entry.linkTarget, linkTarget, runtime.GOOS == "windows") {
 					operation = SkillUnchanged
 				}
 			}
@@ -179,7 +180,22 @@ func inspectNativeSkills(ctx context.Context, paths Paths, target ManagedTarget,
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	root, err := openSkillAbsoluteDir(target.Path)
+	inspectionPath := target.Path
+	// macOS owns /etc -> /private/etc. Trust only that platform prefix for
+	// the built-in system scope; native suffixes still use no-follow opens.
+	// Durable directory roots and user .agents/skills are never canonicalized.
+	if runtime.GOOS == "darwin" && target.Kind == TargetSystem && PathContains("/etc", inspectionPath) {
+		prefix, err := filepath.EvalSymlinks("/etc")
+		if err != nil {
+			return nil, err
+		}
+		suffix, err := filepath.Rel("/etc", inspectionPath)
+		if err != nil {
+			return nil, err
+		}
+		inspectionPath = filepath.Join(prefix, suffix)
+	}
+	root, err := openSkillAbsoluteDir(inspectionPath)
 	if target.Kind == TargetDirectory && err != nil {
 		plan.Blockers = append(plan.Blockers, skillPlanIssue(ErrTargetUnavailable, target.Path, err))
 		fingerprintPart(h, []string{"target-unavailable", err.Error()})
@@ -225,7 +241,7 @@ func inspectNativeSkills(ctx context.Context, paths Paths, target ManagedTarget,
 			plan.Blockers = append(plan.Blockers, Issue{Code: ErrSkillNameConflict, Message: "native Skill names collide on the filesystem", Path: filepath.Join(plan.NativePath, name), Detail: previous, Blocking: true})
 		}
 		seen[skillLinkName(name)] = name
-		link, err := fingerprintSkillEntry(ctx, paths, root, entry, name, filepath.Join(plan.NativePath, name), true, plan, h)
+		link, err := fingerprintSkillEntry(ctx, paths, root, entry, name, filepath.Join(root.Name(), name), true, plan, h)
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
@@ -272,7 +288,7 @@ func fingerprintSkillEntry(ctx context.Context, paths Paths, parent *os.File, en
 			if err != nil {
 				return "", err
 			}
-			allowed = filepath.Dir(resolved) == artifactRoot || PathContains(parent.Name(), resolved)
+			allowed = skillPlanArtifactLinkAllowed(artifactRoot, resolved, runtime.GOOS == "windows") || PathContains(parent.Name(), resolved)
 		}
 		if !allowed {
 			return "", newError(ErrSkillLinkUnsafe, "native Skill link escapes allowed roots", raw)
@@ -378,6 +394,17 @@ func inspectNativeSkillLink(parent, raw string) (os.FileInfo, error) {
 }
 
 func fingerprintPart(h hash.Hash, value any) { _ = json.NewEncoder(h).Encode(value) }
+
+func sameSkillPlanPath(left, right string, foldCase bool) bool {
+	if foldCase {
+		left, right = strings.ToLower(left), strings.ToLower(right)
+	}
+	return filepath.Clean(left) == filepath.Clean(right)
+}
+
+func skillPlanArtifactLinkAllowed(root, target string, foldCase bool) bool {
+	return sameSkillPlanPath(filepath.Dir(target), root, foldCase)
+}
 
 func skillPlanIssue(code ErrorCode, path string, err error) Issue {
 	issue := Issue{Code: code, Message: "unable to inspect native Skill state", Path: path, Detail: err.Error(), Blocking: true}
