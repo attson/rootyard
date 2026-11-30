@@ -200,7 +200,6 @@ func TestSkillArtifactRejectsMissingOrMalformedSkillMarkdown(t *testing.T) {
 		{"no-frontmatter", "# No frontmatter"},
 		{"non-leading", "text\n" + artifactMarkdown},
 		{"malformed-yaml", "---\nname: [broken\n---\n"},
-		{"missing-description", "---\nname: review\n---\n"},
 		{"duplicate-key", "---\nname: review\nname: duplicate\ndescription: x\n---\n"},
 		{"numeric-name", "---\nname: 42\ndescription: x\n---\n"},
 		{"non-string-description", "---\nname: review\ndescription: []\n---\n"},
@@ -445,6 +444,92 @@ func TestSkillArtifactRejectsHiddenDirectoryAndReentrantLinks(t *testing.T) {
 			_, err = readSkillFile(context.Background(), root, "SKILL.md.link", 1024, true)
 			if !IsCode(err, ErrSkillLinkUnsafe) {
 				t.Fatalf("hidden link: %v", err)
+			}
+		})
+	}
+}
+
+// Break: requiring an optional description rejects valid name-only Skills.
+func TestSkillArtifactAcceptsOptionalDescription(t *testing.T) {
+	for _, description := range []string{"", "description: ''\n", "description: '   '\n"} {
+		t.Run(description, func(t *testing.T) {
+			root := t.TempDir()
+			artifactWrite(t, root, "SKILL.md", "---\nname: review\n"+description+"---\n# Review\n", 0644)
+			got, err := artifactStore(t).Inspect(context.Background(), root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Name != "review" || got.Description != "" {
+				t.Fatalf("metadata: %+v", got)
+			}
+		})
+	}
+}
+
+// Break: cleaning a link target fabricates a valid file through a missing or
+// non-directory component that native filesystem traversal would reject.
+func TestSkillArtifactPreservesLinkTargetTraversal(t *testing.T) {
+	for _, tc := range []struct {
+		target string
+		valid  bool
+	}{
+		{"missing/../SKILL.md", false},
+		{"SKILL.md/../SKILL.md", false},
+		{"SKILL.md/", false},
+		{"real/../SKILL.md", true},
+		{"real/./../SKILL.md", true},
+		{"./SKILL.md", true},
+	} {
+		t.Run(tc.target, func(t *testing.T) {
+			root := artifactFixture(t)
+			if err := os.Mkdir(filepath.Join(root, "real"), 0755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(tc.target, filepath.Join(root, "alias")); err != nil {
+				t.Fatal(err)
+			}
+			_, nativeErr := os.Stat(filepath.Join(root, "alias"))
+			if (nativeErr == nil) != tc.valid {
+				t.Fatalf("bad native fixture: %v", nativeErr)
+			}
+			_, err := artifactStore(t).Inspect(context.Background(), root)
+			if tc.valid && err != nil {
+				t.Fatal(err)
+			}
+			if !tc.valid && !IsCode(err, ErrSkillLinkUnsafe) {
+				t.Fatalf("broken link accepted: %v", err)
+			}
+		})
+	}
+}
+
+// Break: a symlink replacing either artifact parent redirects allowlisted reads
+// to an outside tree even when the resource ID and filename are unchanged.
+func TestSkillArtifactReadFileRejectsReplacedArtifactParents(t *testing.T) {
+	for _, parent := range []string{"resources", "skills"} {
+		t.Run(parent, func(t *testing.T) {
+			s := artifactStore(t)
+			resource, _, err := s.Import(context.Background(), artifactFixture(t), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			outside := t.TempDir()
+			replaced := s.paths.Skills
+			outsideSkill := filepath.Join(outside, resource.ID)
+			if parent == "resources" {
+				replaced = s.paths.Resources
+				outsideSkill = filepath.Join(outside, "skills", resource.ID)
+			}
+			artifactWrite(t, outsideSkill, "SKILL.md", "outside secret", 0644)
+			if err := os.Rename(replaced, replaced+"-original"); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(outside, replaced); err != nil {
+				t.Fatal(err)
+			}
+			data, err := s.ReadFile(resource, "SKILL.md")
+			if !IsCode(err, ErrSkillLinkUnsafe) {
+				t.Fatalf("replacement read: %q %v", data, err)
 			}
 		})
 	}

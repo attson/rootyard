@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -196,13 +197,9 @@ func readSkillFileAtDepth(ctx context.Context, root, name string, limit int64, a
 			if err != nil {
 				return skillFile{}, skillError(ErrSkillLinkUnsafe, "resolve Skill file link", err)
 			}
-			resolved := target
-			if !filepath.IsAbs(resolved) {
-				resolved = filepath.Join(filepath.Dir(path), resolved)
-			}
-			resolved = filepath.Clean(resolved)
-			if !PathContains(root, resolved) {
-				return skillFile{}, newError(ErrSkillLinkUnsafe, "Skill link escapes its directory", name)
+			resolved, err := resolveSkillLinkTarget(root, filepath.Dir(path), target)
+			if err != nil {
+				return skillFile{}, err
 			}
 			// Resolve one hop at a time: EvalSymlinks would hide external hops and
 			// directory links behind a final target that happens to be inside root.
@@ -292,9 +289,10 @@ func parseSkillMarkdown(data []byte) (string, string, error) {
 		return "", "", skillError(ErrInvalidSkill, "parse Skill metadata", err)
 	}
 	name, nameOK := metadata["name"].(string)
-	description, descriptionOK := metadata["description"].(string)
-	if !nameOK || !descriptionOK || strings.TrimSpace(name) == "" || strings.TrimSpace(description) == "" {
-		return "", "", newError(ErrInvalidSkill, "Skill name and description must be non-empty strings", "")
+	descriptionValue, descriptionPresent := metadata["description"]
+	description, descriptionOK := descriptionValue.(string)
+	if !nameOK || strings.TrimSpace(name) == "" || (descriptionPresent && !descriptionOK) {
+		return "", "", newError(ErrInvalidSkill, "Skill name must be a non-empty string and description must be a string when present", "")
 	}
 	return strings.TrimSpace(name), strings.TrimSpace(description), nil
 }
@@ -412,24 +410,65 @@ func (s *SkillArtifactStore) ReadFile(resource SkillResource, name string) ([]by
 	if !listed {
 		return nil, newError(ErrInvalidSkill, "Skill file is not listed", name)
 	}
-	root := filepath.Join(s.paths.Skills, resource.ID)
-	info, err := os.Lstat(root)
-	if err != nil {
-		return nil, skillError(ErrSkillArtifactUnavailable, "open Skill artifact", err)
-	}
-	if info.Mode()&os.ModeSymlink != 0 {
-		return nil, newError(ErrSkillLinkUnsafe, "Skill artifact must not be a link", resource.Artifact)
-	}
-	if !info.IsDir() {
-		return nil, newError(ErrSkillArtifactUnavailable, "Skill artifact is not a directory", resource.Artifact)
-	}
-	file, err := readSkillFile(context.Background(), root, name, s.byteLimit(), false)
+	root, err := openSkillReadRoot(s.paths)
 	if err != nil {
 		return nil, err
 	}
-	return file.data, nil
+	defer root.Close()
+	return readSkillArtifact(root, resource.ID+"/"+name, s.byteLimit())
 }
 
 func skillError(code ErrorCode, message string, cause error) error {
 	return &Error{Code: code, Message: message, Detail: cause.Error(), Cause: cause}
+}
+
+// Validate each native component before reducing . or ..; cleaning first can
+// turn a broken target such as missing/../SKILL.md into an existing file.
+func resolveSkillLinkTarget(root, parent, target string) (string, error) {
+	current := parent
+	raw := filepath.ToSlash(target)
+	if filepath.IsAbs(target) {
+		rootSlash := filepath.ToSlash(root)
+		compareRoot, compareTarget := rootSlash, raw
+		if runtime.GOOS == "windows" {
+			compareRoot = strings.ToLower(compareRoot)
+			compareTarget = strings.ToLower(compareTarget)
+		}
+		if compareTarget == compareRoot {
+			return root, nil
+		}
+		if !strings.HasPrefix(compareTarget, compareRoot+"/") {
+			return "", newError(ErrSkillLinkUnsafe, "Skill link escapes its directory", target)
+		}
+		current = root
+		raw = raw[len(rootSlash)+1:]
+	}
+	if strings.HasSuffix(raw, "/") {
+		return "", newError(ErrSkillLinkUnsafe, "Skill file link requires a regular target", target)
+	}
+	parts := strings.Split(raw, "/")
+	for i, part := range parts {
+		switch part {
+		case "", ".":
+			continue
+		case "..":
+			if normalizePath(current) == normalizePath(root) {
+				return "", newError(ErrSkillLinkUnsafe, "Skill link escapes its directory", target)
+			}
+			current = filepath.Dir(current)
+		default:
+			current = filepath.Join(current, part)
+			info, err := os.Lstat(current)
+			if err != nil {
+				return "", skillError(ErrSkillLinkUnsafe, "resolve Skill link component", err)
+			}
+			if i < len(parts)-1 && (!info.IsDir() || info.Mode()&os.ModeSymlink != 0) {
+				return "", newError(ErrSkillLinkUnsafe, "Skill link traverses a non-directory or linked directory", target)
+			}
+		}
+	}
+	if !PathContains(root, current) {
+		return "", newError(ErrSkillLinkUnsafe, "Skill link escapes its directory", target)
+	}
+	return current, nil
 }
