@@ -504,3 +504,31 @@ test('groups same-name skill versions', () => {
   const groups = resourceUi.groupSkillVersions(skillFixture().config.resources.skills)
   assert.deepEqual(groups.map((g) => [g.name, g.versions.map((s) => s.id)]), [['Build', ['s3']], ['Review', ['s1', 's2']]])
 })
+
+// Production break: replacing a version can drop unrelated or unresolved exact IDs, or mutate the draft.
+test('selecting a skill version replaces only same-name versions immutably', () => {
+  const skills = skillFixture().config.resources.skills
+  const selected = Object.freeze(['s1', 's3', 'missing'])
+  assert.equal(typeof resourceUi.selectSkillVersion, 'function')
+  assert.deepEqual(resourceUi.selectSkillVersion(selected, 's2', skills), ['missing', 's2', 's3'])
+  assert.deepEqual(selected, ['s1', 's3', 'missing'])
+  assert.deepEqual(resourceUi.selectSkillVersion(['s1', 's2'], 's2', skills), ['s2'])
+  assert.deepEqual(resourceUi.selectSkillVersion(selected, 'unknown', skills), ['missing', 's1', 's3'])
+})
+
+// Production break: row counts can count inherited fields or omit Codex/clear intents and unresolved Skills.
+test('preset resource counts report managed settings and exact skill selections', () => {
+  assert.equal(typeof resourceUi.presetResourceCounts, 'function')
+  assert.deepEqual(resourceUi.presetResourceCounts({ git: {
+    'user.name': { mode: 'set', poolItemId: 'name' },
+    'user.email': { mode: 'inherit' }, 'tag.gpgSign': { mode: 'clear' },
+  }, codex: { model: { mode: 'set', poolItemId: 'model' } }, skillIds: ['s1', 'missing'] }), { settings: 3, skills: 2 })
+  assert.deepEqual(resourceUi.presetResourceCounts({}), { settings: 0, skills: 0 })
+})
+
+// Production break: a missing selected resource can be saved without a diagnostic validation error.
+test('preset validation blocks missing skill IDs while allowing an explicit empty selection', () => {
+  const draft = { name: 'Work', skillIds: ['missing'], git: {}, codex: {} }
+  assert.equal(validatePresetDraft(draft, skillFixture().config.resources.skills).valid, false)
+  assert.deepEqual(validatePresetDraft({ ...draft, skillIds: [] }, []).valid, true)
+})

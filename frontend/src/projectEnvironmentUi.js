@@ -271,6 +271,21 @@ export function groupSkillVersions(skills = []) {
   }))
 }
 
+export function selectSkillVersion(skillIds = [], selectedId, skills = []) {
+  const selected = skills.find((skill) => skill.id === selectedId)
+  if (!selected) return [...skillIds].sort()
+  const sameNameIDs = new Set(skills.filter((skill) => skill.name === selected.name).map((skill) => skill.id))
+  return [...skillIds.filter((id) => !sameNameIDs.has(id)), selectedId].sort()
+}
+
+export function presetResourceCounts(preset = {}) {
+  return {
+    settings: [preset.git, preset.codex].flatMap((fields) => Object.values(fields || {}))
+      .filter((intent) => intent?.mode === 'set' || intent?.mode === 'clear').length,
+    skills: (preset.skillIds || []).length,
+  }
+}
+
 export function skillResourceUsage(document, skillID) {
   const { resources, presets, targets, rules } = normalizeEnvironmentDocument(document).config
   if (!resources.skills.some((skill) => skill.id === skillID)) return { presets: [], targets: [] }
@@ -599,11 +614,14 @@ function validatePresetFields(fields, errors) {
   }
 }
 
-export function validatePresetDraft(draft = {}) {
+export function validatePresetDraft(draft = {}, skills) {
   const errors = {}
   if (!String(draft.name || '').trim()) errors.name = 'Name is required'
   validatePresetFields(draft.git, errors)
   validatePresetFields(draft.codex, errors)
+  if (skills && (draft.skillIds || []).some((id) => !skills.some((skill) => skill.id === id))) {
+    errors.skillIds = 'A selected Skill is unavailable'
+  }
   return { valid: Object.keys(errors).length === 0, errors }
 }
 

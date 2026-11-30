@@ -6,6 +6,7 @@ import AppButton from '../ui/AppButton.vue'
 import AppIcon from '../ui/AppIcon.vue'
 import EnvironmentPoolItemDialog from './EnvironmentPoolItemDialog.vue'
 import EnvironmentPresetFieldEditor from './EnvironmentPresetFieldEditor.vue'
+import EnvironmentPresetSkills from './EnvironmentPresetSkills.vue'
 import {
   codexFieldRows,
   environmentCodexKeys,
@@ -13,6 +14,7 @@ import {
   isEnvironmentStaleError,
   poolIdentity,
   presetUsage,
+  presetResourceCounts,
   validatePresetDraft,
 } from '../../projectEnvironmentUi.js'
 
@@ -45,10 +47,12 @@ const inlineRequest = ref(null)
 
 const presets = computed(() => props.document.config.presets || [])
 const poolItems = computed(() => props.document.config.pool.items || [])
+const skills = computed(() => props.document.config.resources?.skills || [])
+const missingSkillIDs = computed(() => (draft.value?.skillIds || []).filter((id) => !skills.value.some((skill) => skill.id === id)))
 const codexMetadata = Object.fromEntries(codexFieldRows({}).map((row) => [row.key, row]))
 const filtered = computed(() => presets.value.filter((preset) => preset.name.toLowerCase().includes(search.value.toLowerCase())))
 const usage = computed(() => draft.value ? presetUsage(props.document, props.state, draft.value.id) : { defaults: false, rules: [], repositories: [], total: 0 })
-const validation = computed(() => validatePresetDraft(draft.value || {}))
+const validation = computed(() => validatePresetDraft(draft.value || {}, skills.value))
 
 function selectPreset(preset) {
   selectedID.value = preset.id
@@ -61,7 +65,7 @@ function selectPreset(preset) {
 
 function createPreset() {
   selectedID.value = ''
-  draft.value = { id: '', name: '', description: '', git: {}, codex: {} }
+  draft.value = { id: '', name: '', description: '', git: {}, codex: {}, skillIds: [] }
   tab.value = 'fields'
   saveSucceeded.value = false
   message.value = ''
@@ -159,7 +163,8 @@ watch(presets, (next) => {
         </AppButton>
       </div>
       <button v-for="preset in filtered" :key="preset.id" type="button" class="manager-list-row" :class="{ active: selectedID === preset.id }" @click="selectPreset(preset)">
-        <span>{{ preset.name }}</span>
+        <span class="preset-row-name" :title="preset.name">{{ preset.name }}</span>
+        <span class="preset-row-counts">{{ t('environments.presets.settingCount', { count: presetResourceCounts(preset).settings }) }} · {{ t('environments.presets.skillCount', { count: presetResourceCounts(preset).skills }) }}</span>
       </button>
     </aside>
 
@@ -183,9 +188,11 @@ watch(presets, (next) => {
 
       <div v-if="conflict" class="conflict-banner">{{ t('environments.conflict') }}</div>
       <div v-else-if="message || saveSucceeded" class="manager-message">{{ saveSucceeded ? t('environments.saved') : message }}</div>
+      <div v-if="missingSkillIDs.length" class="conflict-banner" role="alert">{{ t('environments.presets.unavailableSkillCount', { count: missingSkillIDs.length }) }}</div>
       <textarea v-model="draft.description" rows="2" :placeholder="t('environments.presets.description')"></textarea>
       <div class="manager-tabs">
         <button type="button" :class="{ active: tab === 'fields' }" @click="tab = 'fields'">{{ t('environments.presets.fields') }}</button>
+        <button type="button" :class="{ active: tab === 'skills' }" @click="tab = 'skills'">{{ t('environments.resources.kinds.skill') }}</button>
         <button type="button" :class="{ active: tab === 'usage' }" @click="tab = 'usage'">{{ t('environments.presets.usage') }} <span>{{ usage.total }}</span></button>
       </div>
       <div v-if="tab === 'fields'" class="field-section">
@@ -211,6 +218,7 @@ watch(presets, (next) => {
           @create-item="openInlineCreate"
         />
       </div>
+      <EnvironmentPresetSkills v-else-if="tab === 'skills'" v-model="draft.skillIds" :skills="skills" />
       <div v-else class="usage-list">
         <div><span>{{ t('environments.globalDefaults') }}</span><strong>{{ usage.defaults ? t('environments.presets.referenced') : t('environments.presets.notReferenced') }}</strong></div>
         <div><span>{{ t('environments.directoryRules') }}</span><strong>{{ usage.rules.length }}</strong></div>
@@ -228,7 +236,9 @@ watch(presets, (next) => {
 .manager-list-tools { display: grid; grid-template-columns: minmax(0, 1fr) 32px; gap: var(--space-4); margin-bottom: var(--space-5); }
 .search-box { height: 30px; display: flex; align-items: center; gap: var(--space-3); padding: 0 var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--text-muted); }
 .search-box input { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text); }
-.manager-list-row { width: 100%; height: 34px; padding: 0 var(--space-5); border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--text-secondary); font: inherit; text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.manager-list-row { width: 100%; min-height: 46px; display: flex; flex-direction: column; justify-content: center; gap: var(--space-1); padding: var(--space-3) var(--space-5); border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--text-secondary); font: inherit; text-align: left; cursor: pointer; overflow: hidden; }
+.preset-row-name, .preset-row-counts { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.preset-row-counts { color: var(--text-muted); font-size: var(--fs-xs); }
 .manager-list-row.active { background: var(--elevated); color: var(--text); border-color: var(--border); }
 .manager-editor { min-width: 0; padding: var(--space-8) var(--space-9); overflow: auto; }
 .manager-heading { display: flex; align-items: center; gap: var(--space-7); }
