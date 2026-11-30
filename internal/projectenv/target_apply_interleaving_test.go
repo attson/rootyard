@@ -178,7 +178,7 @@ func TestTargetTransactionLockFailurePreservesCompetingGitCommit(t *testing.T) {
 	held = false
 	select {
 	case r := <-done:
-		if r.Status != projectenv.TargetApplyFailed {
+		if (r.Status != projectenv.TargetApplyFailed && r.Status != projectenv.TargetApplyStale) || len(r.ProviderResults) != 0 {
 			t.Fatalf("target = %+v", r)
 		}
 	case <-time.After(5 * time.Second):

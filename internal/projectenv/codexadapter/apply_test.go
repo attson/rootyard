@@ -53,6 +53,9 @@ func TestApplyPublicationBoundary(t *testing.T) {
 	if err != nil || current.Fingerprint != r.Fingerprint {
 		t.Fatalf("expected published state = %q; current = %+v, %v", r.Fingerprint, current, err)
 	}
+	if want := projectenv.NativeFileStateFingerprint(true, 0600, []byte("model = \"published\"\n")); r.NativeFingerprint != want {
+		t.Fatalf("expected raw publication fingerprint = %q; got %q", want, r.NativeFingerprint)
+	}
 }
 
 func TestApplyCreatesMissingCodexConfigOnlyAfterPlanConfirmation(t *testing.T) {

@@ -24,6 +24,8 @@ type ArchiveEntry struct {
 }
 
 type ArchiveManifest struct {
+	// Optional semantic metadata from earlier archives. Recovery derives guards
+	// from the stored native bytes so every archive version remains recoverable.
 	ProviderFingerprints map[string]string `json:"providerFingerprints"`
 	ApplyID              string            `json:"applyId"`
 	TargetID             string            `json:"targetId"`

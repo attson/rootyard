@@ -202,4 +202,12 @@ func TestApplyPublicationBoundary(t *testing.T) {
 	if r.Status != projectenv.ApplySuccess || !r.PublicationStarted || r.Fingerprint == "" {
 		t.Fatalf("publication not reported: %+v", r)
 	}
+	b, err := os.ReadFile(plan.Target.ConfigPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(plan.Target.ConfigPath)
+	if err != nil || r.NativeFingerprint != projectenv.NativeFileStateFingerprint(true, info.Mode(), b) {
+		t.Fatalf("raw publication fingerprint not reported: %+v, %v", r, err)
+	}
 }

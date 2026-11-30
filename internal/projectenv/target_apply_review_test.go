@@ -2,9 +2,12 @@ package projectenv
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -163,5 +166,83 @@ func TestApplyTargetHoldsAdapterLocksThroughHistory(t *testing.T) {
 	r := s.ApplyTargetPlans(context.Background(), []TargetPlan{oneTargetPlan(t, s, target.ID)})[0]
 	if r.Status != TargetApplySuccess || !checked {
 		t.Fatalf("result = %+v, checked history = %v", r, checked)
+	}
+}
+
+// Break: archives predating provider fingerprint metadata cannot compensate a
+// failed rollback after Codex has been restored to the chosen archive state.
+func TestRollbackLegacyArchiveCompensatesAfterCodexRestore(t *testing.T) {
+	for _, existed := range []bool{false, true} {
+		t.Run(map[bool]string{false: "absent", true: "present"}[existed], func(t *testing.T) {
+			s, target, _ := applyFixture(t)
+			if !existed {
+				if err := os.RemoveAll(filepath.Join(target.Path, ".codex")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			applied := s.ApplyTargetPlans(context.Background(), []TargetPlan{oneTargetPlan(t, s, target.ID)})[0]
+			if applied.Status != TargetApplySuccess {
+				t.Fatalf("apply = %+v", applied)
+			}
+			path := filepath.Join(s.store.paths.Resources, filepath.FromSlash(applied.Archive))
+			b, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var manifest map[string]json.RawMessage
+			if err := json.Unmarshal(b, &manifest); err != nil {
+				t.Fatal(err)
+			}
+			delete(manifest, "providerFingerprints")
+			b, err = json.Marshal(manifest)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, b, 0600); err != nil {
+				t.Fatal(err)
+			}
+			before := filesystemSnapshot(t, target.Path)
+			x := targetExecutor{s: s, afterStage: func(stage string) error {
+				if stage == "codex" {
+					return errors.New("injected failure after legacy Codex restore")
+				}
+				return nil
+			}}
+			r := x.rollback(context.Background(), RollbackTargetRequest{TargetID: target.ID, ApplyID: applied.ApplyID})
+			if r.Status != TargetApplyFailed || !r.RolledBack || !reflect.DeepEqual(before, filesystemSnapshot(t, target.Path)) {
+				t.Fatalf("legacy rollback did not restore safety state: %+v\nbefore: %v\nafter: %v", r, before, filesystemSnapshot(t, target.Path))
+			}
+		})
+	}
+}
+
+// Break: byte-identical states with different permissions are mistaken for an
+// already-restored safety state, leaving the rollback's published mode behind.
+func TestRollbackCompensatesCodexModeWithIdenticalBytes(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix permission bits")
+	}
+	s, target, _ := applyFixture(t)
+	applied := s.ApplyTargetPlans(context.Background(), []TargetPlan{oneTargetPlan(t, s, target.ID)})[0]
+	if applied.Status != TargetApplySuccess {
+		t.Fatalf("apply = %+v", applied)
+	}
+	path := filepath.Join(target.Path, ".codex/config.toml")
+	if err := os.WriteFile(path, []byte("original codex\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0600); err != nil {
+		t.Fatal(err)
+	}
+	before := filesystemSnapshot(t, target.Path)
+	x := targetExecutor{s: s, afterStage: func(stage string) error {
+		if stage == "codex" {
+			return errors.New("injected failure after Codex mode restore")
+		}
+		return nil
+	}}
+	r := x.rollback(context.Background(), RollbackTargetRequest{TargetID: target.ID, ApplyID: applied.ApplyID})
+	if r.Status != TargetApplyFailed || !r.RolledBack || !reflect.DeepEqual(before, filesystemSnapshot(t, target.Path)) {
+		t.Fatalf("Codex safety mode not restored: %+v\nbefore: %v\nafter: %v", r, before, filesystemSnapshot(t, target.Path))
 	}
 }

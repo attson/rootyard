@@ -109,6 +109,7 @@ func (a *Adapter) Apply(ctx context.Context, plan projectenv.ChangePlan) project
 	secure.beforePublish = func() {
 		result.PublicationStarted = true
 		result.Fingerprint = configFingerprint(true, proposed)
+		result.NativeFingerprint = projectenv.NativeFileStateFingerprint(true, mode.Perm(), proposed)
 	}
 	if err := a.writeConfig(secure, proposed, mode); err != nil {
 		return failedResult(result, projectenv.ErrApplyFailed, "write Codex project configuration", err.Error())

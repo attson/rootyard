@@ -342,20 +342,24 @@ func (x *targetExecutor) compensate(result *TargetApplyResult, manifest ArchiveM
 						break
 					}
 				}
-				current, err := x.s.adapterByName["codex"].Inspect(ctx, native)
+				current, err := nativeFileStateFingerprint(ctx, native.ConfigPath)
 				if err != nil {
 					return err
 				}
-				if current.Fingerprint == manifest.ProviderFingerprints["codex"] {
+				original, err := archivedNativeFileStateFingerprint(ctx, x.s.store.paths, manifest, native)
+				if err != nil {
+					return err
+				}
+				if current == original {
 					return cleanupArchiveParents(x.s.store.paths, manifest, "codex")
 				}
 				expected := ""
 				for _, provider := range result.ProviderResults {
 					if provider.Target.Adapter == "codex" && provider.PublicationStarted {
-						expected = provider.Fingerprint
+						expected = provider.NativeFingerprint
 					}
 				}
-				if expected == "" || current.Fingerprint != expected {
+				if expected == "" || current != expected {
 					return newError(ErrStalePlan, "Codex changed after transaction publication; restore codex refused", native.ConfigPath)
 				}
 			}
@@ -568,18 +572,18 @@ func (x *targetExecutor) rollback(ctx context.Context, request RollbackTargetReq
 		return x.finish(r)
 	}
 	defer unlockNative()
-	before := map[string]string{}
+	expectedNative := map[string]string{}
 	for _, native := range targets {
 		if native.Adapter == "codex" {
-			snapshot, err := x.s.adapterByName["codex"].Inspect(ctx, native)
+			fingerprint, err := archivedNativeFileStateFingerprint(ctx, x.s.store.paths, manifest, native)
 			if err != nil {
-				r.Issues = append(r.Issues, transactionIssue("inspect rollback safety state", err))
+				r.Issues = append(r.Issues, transactionIssue("read rollback archive native state", err))
 				return x.finish(r)
 			}
-			before["codex"] = snapshot.Fingerprint
+			expectedNative["codex"] = fingerprint
 		}
 	}
-	safety, err := captureArchive(ctx, x.s.store.paths, ArchiveManifest{ApplyID: r.ApplyID, TargetID: r.TargetID, CreatedAt: r.CreatedAt, Target: target, SelectedSkillIDs: []string{}, Entries: append([]ArchiveEntry{}, manifest.Entries...), ProviderFingerprints: before})
+	safety, err := captureArchive(ctx, x.s.store.paths, ArchiveManifest{ApplyID: r.ApplyID, TargetID: r.TargetID, CreatedAt: r.CreatedAt, Target: target, SelectedSkillIDs: []string{}, Entries: append([]ArchiveEntry{}, manifest.Entries...)})
 	if err != nil {
 		r.Issues = append(r.Issues, transactionIssue("archive current target before rollback", err))
 		return x.finish(r)
@@ -606,7 +610,7 @@ func (x *targetExecutor) rollback(ctx context.Context, request RollbackTargetReq
 		if !present {
 			continue
 		}
-		r.ProviderResults = append(r.ProviderResults, ApplyResult{Fingerprint: manifest.ProviderFingerprints[provider], Target: Target{Adapter: provider, ID: target.ID}, Status: ApplyFailed, Changes: []Change{}, Issues: []Issue{}})
+		r.ProviderResults = append(r.ProviderResults, ApplyResult{NativeFingerprint: expectedNative[provider], Fingerprint: manifest.ProviderFingerprints[provider], Target: Target{Adapter: provider, ID: target.ID}, Status: ApplyFailed, Changes: []Change{}, Issues: []Issue{}})
 		index := len(r.ProviderResults) - 1
 		beforePublish := func() {
 			if !r.ProviderResults[index].PublicationStarted {

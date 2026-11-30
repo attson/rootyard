@@ -90,10 +90,13 @@ const (
 type ApplyResult struct {
 	// PublicationStarted becomes true immediately before publishing native state.
 	// It stays true when a failure may have happened after the native rename.
-	PublicationStarted bool        `json:"publicationStarted"`
-	Target             Target      `json:"target"`
-	Status             ApplyStatus `json:"status"`
-	Fingerprint        string      `json:"fingerprint,omitempty"`
-	Changes            []Change    `json:"changes,omitempty"`
-	Issues             []Issue     `json:"issues,omitempty"`
+	PublicationStarted bool `json:"publicationStarted"`
+	// NativeFingerprint identifies the file mode and bytes expected after publication,
+	// including ambiguous failures. Recovery does not require semantic inspection.
+	NativeFingerprint string      `json:"nativeFingerprint,omitempty"`
+	Target            Target      `json:"target"`
+	Status            ApplyStatus `json:"status"`
+	Fingerprint       string      `json:"fingerprint,omitempty"`
+	Changes           []Change    `json:"changes,omitempty"`
+	Issues            []Issue     `json:"issues,omitempty"`
 }

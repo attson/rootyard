@@ -125,8 +125,13 @@ func (a *Adapter) Apply(ctx context.Context, plan projectenv.ChangePlan) project
 	if err != nil {
 		return failedApplyResult(result, projectenv.ErrApplyFailed, "read temporary Git configuration", err.Error())
 	}
+	finalInfo, err := os.Stat(tempPath)
+	if err != nil {
+		return failedApplyResult(result, projectenv.ErrApplyFailed, "inspect temporary Git configuration", err.Error())
+	}
 	result.PublicationStarted = true
 	result.Fingerprint = fingerprintBytes(finalBytes)
+	result.NativeFingerprint = projectenv.NativeFileStateFingerprint(true, finalInfo.Mode(), finalBytes)
 	if err := replaceConfigFile(tempPath, currentTarget.ConfigPath); err != nil {
 		return failedApplyResult(result, projectenv.ErrApplyFailed, "replace Git configuration", err.Error())
 	}

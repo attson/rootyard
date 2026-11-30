@@ -62,7 +62,8 @@ func (a *transactionAdapter) Apply(_ context.Context, p ChangePlan) ApplyResult 
 		status = ApplyFailed
 	}
 	snapshot, _ := a.Inspect(context.Background(), p.Target)
-	return ApplyResult{PublicationStarted: true, Fingerprint: snapshot.Fingerprint, Target: p.Target, Status: status, Issues: []Issue{}, Changes: p.Changes}
+	native, _ := nativeFileStateFingerprint(context.Background(), p.Target.ConfigPath)
+	return ApplyResult{PublicationStarted: true, NativeFingerprint: native, Fingerprint: snapshot.Fingerprint, Target: p.Target, Status: status, Issues: []Issue{}, Changes: p.Changes}
 }
 func (a *transactionAdapter) Doctor(context.Context, Target, ResolvedEnvironment) []Issue { return nil }
 

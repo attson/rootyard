@@ -109,3 +109,99 @@ func TestApplyTargetWithRealAdaptersAndRollback(t *testing.T) {
 		t.Fatalf("native Git lock leaked: %v", err)
 	}
 }
+
+// Break: semantic Codex inspection prevents rollback from repairing malformed
+// native TOML, or prevents restoring malformed bytes from the safety archive.
+func TestRollbackRecoversMalformedCodexWithRealAdapters(t *testing.T) {
+	for _, failAfterCodex := range []bool{false, true} {
+		t.Run(map[bool]string{false: "restore_prior", true: "restore_malformed_safety"}[failAfterCodex], func(t *testing.T) {
+			s, plan, repo := interleavingTarget(t, gitadapter.New())
+			codexPath := filepath.Join(repo, ".codex", "config.toml")
+			if err := os.Mkdir(filepath.Dir(codexPath), 0700); err != nil {
+				t.Fatal(err)
+			}
+			const original = "model = \"before-model\"\n"
+			if err := os.WriteFile(codexPath, []byte(original), 0640); err != nil {
+				t.Fatal(err)
+			}
+			skills := filepath.Join(repo, ".agents", "skills")
+			if err := os.MkdirAll(skills, 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(skills, "original"), []byte("original skill"), 0644); err != nil {
+				t.Fatal(err)
+			}
+			plans, err := s.PlanTargets(context.Background(), projectenv.TargetPlanRequest{TargetIDs: []string{plan.Target.ID}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			applied := s.ApplyTargetPlans(context.Background(), plans)[0]
+			if applied.Status != projectenv.TargetApplySuccess {
+				t.Fatalf("apply = %+v", applied)
+			}
+			const malformed = "model = [broken\n"
+			if err := os.WriteFile(codexPath, []byte(malformed), 0640); err != nil {
+				t.Fatal(err)
+			}
+			gitSafety, err := os.ReadFile(filepath.Join(repo, ".git", "config"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if failAfterCodex {
+				paths := projectenv.PathsForConfig(filepath.Join(filepath.Dir(repo), "data", "config.json"))
+				b, err := os.ReadFile(filepath.Join(paths.Resources, filepath.FromSlash(applied.Archive)))
+				if err != nil {
+					t.Fatal(err)
+				}
+				var manifest projectenv.ArchiveManifest
+				if err := json.Unmarshal(b, &manifest); err != nil {
+					t.Fatal(err)
+				}
+				for _, entry := range manifest.Entries {
+					if entry.Provider == "skills" && entry.StoredPath != "" {
+						if err := os.RemoveAll(filepath.Join(paths.Resources, filepath.FromSlash(entry.StoredPath))); err != nil {
+							t.Fatal(err)
+						}
+					}
+				}
+			}
+			r := s.RollbackTarget(context.Background(), projectenv.RollbackTargetRequest{TargetID: plan.Target.ID, ApplyID: applied.ApplyID})
+			want, status := original, projectenv.TargetApplyRolledBack
+			if failAfterCodex {
+				want, status = malformed, projectenv.TargetApplyFailed
+			}
+			b, err := os.ReadFile(codexPath)
+			if r.Status != status || !r.RolledBack || err != nil || string(b) != want {
+				t.Fatalf("rollback = %+v; Codex = %q, %v; want %q", r, b, err, want)
+			}
+			if failAfterCodex {
+				gitAfter, err := os.ReadFile(filepath.Join(repo, ".git", "config"))
+				if err != nil || string(gitAfter) != string(gitSafety) {
+					t.Fatalf("Git safety state not restored: %q, %v", gitAfter, err)
+				}
+			}
+			paths := projectenv.PathsForConfig(filepath.Join(filepath.Dir(repo), "data", "config.json"))
+			b, err = os.ReadFile(filepath.Join(paths.Resources, filepath.FromSlash(r.Archive)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var safety projectenv.ArchiveManifest
+			if err := json.Unmarshal(b, &safety); err != nil {
+				t.Fatal(err)
+			}
+			found := false
+			for _, entry := range safety.Entries {
+				if entry.Provider == "codex" && entry.NativePath == codexPath {
+					b, err := os.ReadFile(filepath.Join(paths.Resources, filepath.FromSlash(entry.StoredPath)))
+					if err != nil || string(b) != malformed {
+						t.Fatalf("malformed safety archive = %q, %v", b, err)
+					}
+					found = true
+				}
+			}
+			if !found {
+				t.Fatal("malformed current Codex state missing from safety archive")
+			}
+		})
+	}
+}
