@@ -2,8 +2,6 @@ package projectenv
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 )
 
@@ -12,16 +10,17 @@ type TargetPlanRequest struct {
 }
 
 type TargetPlan struct {
-	ID                    string        `json:"id"`
-	Revision              string        `json:"revision"`
-	Fingerprint           string        `json:"fingerprint"`
-	Target                ManagedTarget `json:"target"`
-	EffectivePresetID     string        `json:"effectivePresetId"`
-	SettingPlans          []ChangePlan  `json:"settingPlans"`
-	Skills                SkillPlan     `json:"skills"`
-	Warnings              []Issue       `json:"warnings"`
-	Blockers              []Issue       `json:"blockers"`
-	AuthorizationRequired bool          `json:"authorizationRequired"`
+	ID                          string            `json:"id"`
+	Revision                    string            `json:"revision"`
+	Fingerprint                 string            `json:"fingerprint"`
+	Target                      ManagedTarget     `json:"target"`
+	EffectivePresetID           string            `json:"effectivePresetId"`
+	SettingPlans                []ChangePlan      `json:"settingPlans"`
+	ObservedSettingFingerprints map[string]string `json:"observedSettingFingerprints"`
+	Skills                      SkillPlan         `json:"skills"`
+	Warnings                    []Issue           `json:"warnings"`
+	Blockers                    []Issue           `json:"blockers"`
+	AuthorizationRequired       bool              `json:"authorizationRequired"`
 }
 
 func (s *Service) PlanTargets(ctx context.Context, request TargetPlanRequest) ([]TargetPlan, error) {
@@ -57,7 +56,7 @@ func (s *Service) PlanTargets(ctx context.Context, request TargetPlanRequest) ([
 		if err != nil {
 			return nil, err
 		}
-		plan := TargetPlan{ID: id, Revision: doc.Revision, Target: target, EffectivePresetID: preset.ID, SettingPlans: []ChangePlan{}, Warnings: []Issue{}, Blockers: []Issue{}}
+		plan := TargetPlan{ID: id, Revision: doc.Revision, Target: target, EffectivePresetID: preset.ID, SettingPlans: []ChangePlan{}, ObservedSettingFingerprints: map[string]string{}, Warnings: []Issue{}, Blockers: []Issue{}}
 		resolved := ResolvedEnvironment{RepoPath: target.Path, Git: map[string]ResolvedField{}, Codex: map[string]ResolvedField{}}
 		if managed && target.Kind == TargetDirectory {
 			if target.PresetID != "" {
@@ -82,11 +81,6 @@ func (s *Service) PlanTargets(ctx context.Context, request TargetPlanRequest) ([
 				}
 			}
 		}
-		h := sha256.New()
-		fingerprintPart(h, doc.Revision)
-		fingerprintPart(h, target)
-		fingerprintPart(h, preset.ID)
-		fingerprintPart(h, preset.SkillIDs)
 		plan.Skills, err = planSkills(ctx, s.store.paths, target, doc.Config.Resources.Skills, preset.SkillIDs, managed)
 		if err != nil {
 			return nil, err
@@ -107,20 +101,16 @@ func (s *Service) PlanTargets(ctx context.Context, request TargetPlanRequest) ([
 				if err != nil {
 					return nil, err
 				}
-				fingerprintPart(h, []string{name, setting.Snapshot.Fingerprint, setting.Fingerprint})
 				if managed {
 					plan.SettingPlans = append(plan.SettingPlans, setting)
-					fingerprintPart(h, setting)
 				}
+				plan.ObservedSettingFingerprints[name] = setting.Snapshot.Fingerprint
 				plan.Warnings = append(plan.Warnings, setting.Warnings...)
 				plan.Blockers = append(plan.Blockers, setting.Blockers...)
 			}
 		}
 		plan.Warnings = append(plan.Warnings, plan.Skills.Warnings...)
 		plan.Blockers = append(plan.Blockers, plan.Skills.Blockers...)
-		fingerprintPart(h, "skills")
-		fingerprintPart(h, plan.Skills)
-		plan.Fingerprint = hex.EncodeToString(h.Sum(nil))
 		if target.Kind == TargetSystem {
 			for _, change := range plan.Skills.Changes {
 				if change.Operation != SkillUnchanged {
@@ -129,6 +119,7 @@ func (s *Service) PlanTargets(ctx context.Context, request TargetPlanRequest) ([
 				}
 			}
 		}
+		plan.Fingerprint = targetPlanFingerprint(plan)
 		plans = append(plans, plan)
 	}
 	if err := ctx.Err(); err != nil {

@@ -2,6 +2,7 @@ package projectenv
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -140,5 +141,39 @@ func TestStateStoreConcurrentUpdatesPreserveBothMutations(t *testing.T) {
 	}
 	if len(state.RuleScans) != 2 || !seen["one"] || !seen["two"] {
 		t.Fatalf("state = %+v", state)
+	}
+}
+
+// Break: old state versions cannot load with history, null slices reach clients,
+// or normalization sorts records instead of retaining transaction order.
+func TestStateStoreNormalizesTargetHistoryAndMigratesOldState(t *testing.T) {
+	for _, version := range []int{1, 2} {
+		t.Run(fmt.Sprint(version), func(t *testing.T) {
+			store := NewStateStore(filepath.Join(t.TempDir(), "config.json"))
+			if err := os.WriteFile(store.paths.State, []byte(fmt.Sprintf(`{"version":%d,"ruleScans":[],"repositories":[]}`, version)), 0600); err != nil {
+				t.Fatal(err)
+			}
+			state, err := store.Load(context.Background())
+			if err != nil || state.TargetHistory == nil {
+				t.Fatalf("state = %+v, %v", state, err)
+			}
+			state.TargetHistory["empty"] = nil
+			state.TargetHistory["target"] = []TargetApplyResult{{ApplyID: "second-lexically", Status: TargetApplyFailed}, {ApplyID: "first-lexically", Status: TargetApplySuccess, ProviderResults: []ApplyResult{{Status: ApplySuccess}}}}
+			if err := store.Save(context.Background(), state); err != nil {
+				t.Fatal(err)
+			}
+			state, err = store.Load(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if state.TargetHistory["empty"] == nil || len(state.TargetHistory["target"]) != 2 || state.TargetHistory["target"][0].ApplyID != "second-lexically" {
+				t.Fatalf("history = %+v", state.TargetHistory)
+			}
+			for _, r := range state.TargetHistory["target"] {
+				if r.Issues == nil || r.ProviderResults == nil {
+					t.Fatalf("null result collections: %+v", r)
+				}
+			}
+		})
 	}
 }
