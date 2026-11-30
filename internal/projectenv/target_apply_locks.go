@@ -138,7 +138,7 @@ func (x *targetExecutor) manifestTargets(ctx context.Context, manifest ArchiveMa
 		if a == nil {
 			return nil, newError(ErrApplyFailed, "rollback provider unavailable", provider)
 		}
-		native, err := a.Identify(ctx, manifest.Target.Path)
+		native, err := identifyManagedTarget(ctx, a, manifest.Target)
 		if err != nil {
 			return nil, err
 		}

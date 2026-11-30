@@ -83,12 +83,13 @@ type DoctorRequest struct {
 }
 
 type Service struct {
-	store         *Store
-	state         *StateStore
-	adapters      []Adapter
-	adapterByName map[string]Adapter
-	idGenerator   func(string) (string, error)
-	now           func() time.Time
+	privilegedWriter PrivilegedWriter
+	store            *Store
+	state            *StateStore
+	adapters         []Adapter
+	adapterByName    map[string]Adapter
+	idGenerator      func(string) (string, error)
+	now              func() time.Time
 
 	pendingCandidatesMu sync.Mutex
 	pendingCandidates   map[string]PendingTargetCandidate

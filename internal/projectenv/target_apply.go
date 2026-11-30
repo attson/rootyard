@@ -185,7 +185,7 @@ func (x *targetExecutor) apply(ctx context.Context, plan TargetPlan) TargetApply
 		r.Issues = append(r.Issues, Issue{Code: ErrStalePlan, Message: "target resources changed after preview", Blocking: true})
 		return x.finish(r)
 	}
-	if plan.Target.Kind == TargetSystem {
+	if plan.Target.Kind == TargetSystem && x.s.privilegedWriter == nil {
 		return x.authorizationBlocked(r)
 	}
 	if len(plan.Blockers) > 0 {
@@ -208,6 +208,9 @@ func (x *targetExecutor) apply(ctx context.Context, plan TargetPlan) TargetApply
 	if len(entries) == 0 {
 		r.Status = TargetApplyUnchanged
 		return x.finish(r)
+	}
+	if plan.Target.Kind == TargetSystem {
+		return x.systemResult(ctx, r, plan.Target, &plan, nil)
 	}
 	before := map[string]string{}
 	for _, setting := range plan.SettingPlans {
@@ -532,7 +535,7 @@ func (x *targetExecutor) rollback(ctx context.Context, request RollbackTargetReq
 		r.Issues = append(r.Issues, Issue{Code: ErrTargetNotFound, Message: "managed target not found", Blocking: true})
 		return x.finish(r)
 	}
-	if target.Kind == TargetSystem {
+	if target.Kind == TargetSystem && x.s.privilegedWriter == nil {
 		return x.authorizationBlocked(r)
 	}
 	history, err := x.s.TargetHistory(ctx, request.TargetID)
@@ -572,6 +575,9 @@ func (x *targetExecutor) rollback(ctx context.Context, request RollbackTargetReq
 		return x.finish(r)
 	}
 	defer unlockNative()
+	if target.Kind == TargetSystem {
+		return x.systemResult(ctx, r, target, nil, &manifest)
+	}
 	expectedNative := map[string]string{}
 	for _, native := range targets {
 		if native.Adapter == "codex" {
@@ -664,7 +670,7 @@ func (x *targetExecutor) validateManifest(ctx context.Context, target ManagedTar
 			if a == nil {
 				return fmt.Errorf("rollback provider unavailable: %s", provider)
 			}
-			native, err := a.Identify(ctx, target.Path)
+			native, err := identifyManagedTarget(ctx, a, target)
 			if err != nil {
 				return err
 			}
@@ -699,7 +705,7 @@ func (x *targetExecutor) validateManifest(ctx context.Context, target ManagedTar
 				root = filepath.Join(root, ".agents", "skills")
 			}
 		} else {
-			native, err := x.s.adapterByName[entry.Provider].Identify(ctx, target.Path)
+			native, err := identifyManagedTarget(ctx, x.s.adapterByName[entry.Provider], target)
 			if err != nil {
 				return err
 			}

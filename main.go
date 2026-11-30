@@ -70,6 +70,8 @@ func dispatchTopLevel(args []string, stdin io.Reader, stdout, stderr io.Writer) 
 		return false, 0
 	}
 	switch args[1] {
+	case "system-helper":
+		return true, runSystemHelper(args[2:], stdout, stderr)
 	case "env":
 		return true, runEnvCLI(args[2:], stdin, stdout, stderr)
 	case "cli":

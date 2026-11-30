@@ -35,6 +35,7 @@ const appButton = compileComponent(read('./components/ui/AppButton.vue'), { vue 
 const appIcon = compileComponent(read('./components/ui/AppIcon.vue'), { vue })
 const scanDialog = compileComponent(read('./components/environments/EnvironmentPoolScanDialog.vue'), {
   vue,
+  '../../projectEnvironmentUi.js': projectEnvironmentUi,
   'vue-i18n': { useI18n },
   'lucide-vue-next': icons,
   '../ui/AppButton.vue': appButton,

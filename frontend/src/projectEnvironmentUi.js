@@ -1,3 +1,4 @@
+export { activateDialogFocus } from './dialogFocus.js'
 export const environmentGitKeys = [
   'user.name',
   'user.email',
@@ -527,7 +528,7 @@ export function codexModelSuggestions(document, plans = []) {
     addCodexModelSuggestion(suggestions, seen, item ? { mode: 'set', value: item.value } : intent)
   }
   for (const rule of normalized.config.rules) addCodexModelSuggestion(suggestions, seen, rule.codex.model)
-  for (const plan of plans || []) {
+  for (const plan of (plans || []).flatMap((plan) => valueFor(plan, 'settingPlans', 'SettingPlans', null) || [plan])) {
     const adapter = valueFor(plan, 'adapter', 'Adapter', '')
     if (adapter && adapter !== 'codex') continue
     const desired = valueFor(plan, 'desired', 'Desired', {}) || {}
@@ -678,7 +679,7 @@ export function planChangeCount(plans) {
 
 export function adapterChangeCounts(plans) {
   const counts = {}
-  for (const plan of plans || []) {
+  for (const plan of (plans || []).flatMap((plan) => valueFor(plan, 'settingPlans', 'SettingPlans', null) || [plan])) {
     const adapter = valueFor(plan, 'adapter', 'Adapter', 'unknown')
     counts[adapter] = (counts[adapter] || 0) + planChangeCount([plan])
   }

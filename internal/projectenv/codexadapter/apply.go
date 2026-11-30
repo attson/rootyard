@@ -16,7 +16,7 @@ func (a *Adapter) Apply(ctx context.Context, plan projectenv.ChangePlan) project
 		result.Issues = append(result.Issues, plan.Blockers...)
 		return result
 	}
-	currentTarget, err := a.Identify(ctx, plan.Target.WorktreePath)
+	currentTarget, err := a.IdentifyDirectory(ctx, plan.Target.WorktreePath)
 	if err != nil {
 		return failedResult(result, projectenv.ErrApplyFailed, "re-identify Codex project", err.Error())
 	}

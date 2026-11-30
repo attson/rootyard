@@ -21,7 +21,7 @@ Wails desktop process
   frontend: Vue 3 + Vite + custom CSS/theme tokens
     App.vue
     ProjectList / ProjectDetail / GroupDetail / ComposeDetail / ContainerPanel
-    EnvironmentWorkspace: overview / configuration pool / presets / directory rules / repositories
+    EnvironmentWorkspace: overview / resource pool / presets / directory rules / targets
     FileBrowser and fileExplorer preview/editor components
       calls Wails bindings and subscribes to runtime events
 
@@ -94,25 +94,38 @@ Project environments use a separate data flow and do not require a launcher `Pro
 ```text
 environments.json
   -> projectenv.Store -> expand preset poolItemId references -> Resolver -> Discovery / Service
-  -> registered adapters Identify + Inspect -> immutable ChangePlan values
-  -> explicit confirmation -> adapter Apply
+  -> durable ManagedTargets + immutable Skill artifacts
+  -> registered adapters Identify + Inspect -> immutable TargetPlan (Settings + strict Skill set)
+  -> explicit confirmation -> target transaction -> native adapters / privileged system writer
   -> environment-state.json (rebuildable discovery/apply status)
 
 consumers: rootyard env (offline) | app_environments.go -> generated Wails bindings -> Vue workspace
 adapters: Git common-dir target | Codex worktree target
 ```
 
-Configuration Pool and preset mutations update only `environments.json`. Discovery, resolution,
+Setting Resource and Preset mutations update only `environments.json`; Skill imports also copy immutable
+artifacts into `environment-resources/skills`. Discovery, resolution,
 doctor, planning, and ordinary scans are read-only toward both the pool and native environment
-configuration. A manual pool scan may import supported values from adapter snapshots whose
-`MainConfig` flag is true; only an explicit apply may write an adapter's canonical project-local config.
+configuration. A manual pool scan receives explicit workspace roots from the UI, discovers repositories
+under those roots without consulting directory rules, imports supported Git and Codex global values once,
+and then imports supported repository-local values from adapter snapshots whose `MainConfig` flag is true.
+Exact pool identities are deduplicated across both sources. It does not update directory-rule discovery
+state. The UI persists pool-scan root records and their selected state in `config.json`, merges them with
+the current Workspace list, and excludes currently unavailable directories from the scan request while
+retaining those records for later recovery. Only an explicit apply may write an adapter's canonical
+project-local config.
 
 ## 4. Wails Binding Surface
 
 `app.go` exposes project, filetree, git, workspace, group, runtime, Docker, and compose methods.
 `app_environments.go` adds project-environment methods for document/state access, Configuration Pool,
-preset and rule CRUD, explicit pool import, resolution, cancellable scans, planning, doctor, and
-exact-plan application. `updater.go` adds update methods. Changing exported method names, parameters,
+Preset/rule CRUD, explicit Resource scans, Target CRUD/candidate acceptance, Skill reads/opening,
+resolution, planning, doctor, exact TargetPlan application, target history and rollback.
+`GetEnvironmentTargets`, `AddEnvironmentTarget`, `UpdateEnvironmentTarget`, `DeleteEnvironmentTarget`,
+`AcceptEnvironmentTargetCandidate`, `StartEnvironmentResourceScan`, `PlanEnvironmentTargets`,
+`ApplyEnvironmentTargetPlans`, `GetEnvironmentTargetHistory`, `RollbackEnvironmentTarget`,
+`ReadEnvironmentSkillFile`, `OpenEnvironmentSkillArtifact` and `PickEnvironmentTargetDirectory` form
+the v3 surface. Existing adapter-plan and PoolItem APIs remain compatibility entry points. `updater.go` adds update methods. Changing exported method names, parameters,
 or return types requires regenerating bindings:
 
 ```bash
@@ -193,12 +206,14 @@ The config file shape is:
   "version": 1,
   "workspaces": [],
   "projects": [],
-  "groups": []
+  "groups": [],
+  "environmentPoolScanRoots": []
 }
 ```
 
 All writes use temporary file plus rename. `store.NormalizeProjectCommands` keeps old config files
-compatible with the multi-command model.
+compatible with the multi-command model. Each optional `environmentPoolScanRoots` entry contains only
+`path` and `selected`; workspace membership and current directory availability are derived when read.
 
 The adjacent `<config>.control.json` file is runtime-only discovery state. It is written with `0600`
 permissions by the desktop process and removed on shutdown. It must not be treated as persisted
@@ -208,14 +223,30 @@ Project-environment files are siblings of the resolved `config.json` path:
 
 | File | Authority | Contents |
 |------|-----------|----------|
-| `environments.json` | Authoritative | Strict version 2 Configuration Pool, ignored identities, Global Defaults, preset references, and directory rules |
-| `environment-state.json` | Rebuildable | Version 2 scan records, aliases, and per-adapter fingerprints, blockers, status, and apply results |
+| `environments.json` | Authoritative | Strict version 3 Setting/Skill Resources, ignored identities, Defaults, Presets, rules, durable Targets |
+| `environment-state.json` | Derived | Version 2 scan records, per-adapter state and retained target apply/rollback history |
+| `environment-resources/skills/<id>/` | Authoritative artifact | Immutable imported Skill files |
+| `environment-resources/archives/<applyId>/<targetId>/` | Recovery | Native snapshots and manifest; no automatic pruning |
+| `environment-resources/staging/` | Transaction input | Prepared system publication/recovery inputs |
+| `environment-resources/requests/` | Ephemeral private protocol | Single-use nonce-bound helper request/result files |
 
 `ROOTYARD_CONFIG` and `--config` relocate the sibling files with `config.json`; the launcher schema is
-unchanged. A valid version 1 environment document migrates under the file lock to strict version 2,
-deduplicating preset values into pool items before atomic replacement. All new environment documents
-and rewrites are version 2. Config updates are strict, revision checked, lock protected, and atomically
+unchanged. Valid version 1/2 environment documents migrate under the file lock to strict version 3 with a
+versioned backup, preserved references and fixed built-in Targets. All new environment documents
+and rewrites are version 3. Config updates are strict, revision checked, lock protected, and atomically
 replaced. Invalid derived state is quarantined and rebuilt rather than influencing resolution.
+
+System preview and staging run as the ordinary user. `PrivilegedWriter` is injected into Service by the
+application/CLI assembly and is used only for final system archive/swap and recovery publication.
+The helper mode is dispatched before Wails startup. Its typed request contains only explicit source,
+destination, archive and fingerprint fields plus target/apply identities. Platform launchers use
+Security.framework argv on macOS, `pkexec` argv on Linux and ShellExecuteExW `runas` with tested Windows
+argv encoding and process wait. No shell or arbitrary command surface is available. The helper derives
+system authority independently (`/etc/codex/skills` on Unix, the Windows ProgramData known-folder API,
+never a request or environment override), revalidates paths/raw fingerprints, consumes the nonce once, and returns
+a private identity-bound result. Held no-follow parent handles and exclusive renames prevent traversal
+and accidental destination replacement. Failed multi-operation publication compensates in reverse order;
+compensation refuses changed output and keeps recovery files. Cross-filesystem rename fails safely.
 
 ## 7. Engineering Constraints
 

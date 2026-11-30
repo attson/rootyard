@@ -41,7 +41,7 @@ summarizeApplyResults(results)
 | File browser | `FileBrowser.vue`, `fileExplorer/*` | Project-scoped file operations |
 | Dialogs | `*Dialog.vue` | Modal editing/confirmation flows |
 | App settings | `SettingsDialog.vue` | Language, default shell, and live log typography preferences |
-| Environments | `EnvironmentWorkspace.vue` | Overview, Configuration Pool, Presets, Directory Rules, and Repositories views |
+| Environments | `EnvironmentWorkspace.vue` | Overview, Resource Pool, Presets, Directory Rules, and Targets views |
 | UI primitives | `components/ui/*` | Buttons, icons, pills, theme toggle |
 
 ### Layout Constraints
@@ -182,7 +182,7 @@ Applicable to `EnvironmentWorkspace.vue`, `components/environments/*`, and
 `projectEnvironmentUi.js`.
 
 1. Environments is a top-level operational workspace with five stable views in this order: Overview,
-   Configuration Pool, Presets, Directory Rules, and Repositories. It is not a settings modal or a
+   Resource Pool, Presets, Directory Rules, and Targets. It is not a settings modal or a
    launcher-project subview. Projects / Containers / Environments top-level navigation remains ahead
    of page-specific summary content.
 2. Vue calls generated Wails bindings for document/state access, CRUD, scans, planning, doctor, and
@@ -191,31 +191,54 @@ Applicable to `EnvironmentWorkspace.vue`, `components/environments/*`, and
 3. Normalization, pool identity/filter/usage/conflict helpers, Git/Codex field editing, validation,
    status filtering, canonical-target selection, plan/result summaries, and stale/conflict detection
    stay pure in `projectEnvironmentUi.js` with `node:test` coverage.
-4. The Configuration Pool view provides active/ignored tabs, search and adapter/field/usage filters,
+4. The Resource Pool has a keyboard-accessible Settings/Skills kind filter. Settings provide active/ignored
+   tabs, search and adapter/field/usage filters,
    create/copy/edit/delete/ignore/restore controls, manual local import, live preset/directory usage,
    multi-select add-to-preset, and in-use replacement. Conflicting selections for one adapter/field
-   cannot be submitted. Replacement requires explicit preset selection, and source deletion remains
-   disabled until every referencing preset is selected.
+   cannot be submitted. Its primary surface is a full-width information list: each row keeps adapter,
+   field, value, display metadata, preset-reference count/names, and directory-reference count/path
+   scannable without opening details. Clicking a row opens a right-side detail drawer containing the
+   complete relationship lists and item actions; the drawer overlays rather than permanently consuming
+   list width. Replacement requires explicit preset selection, and source deletion remains disabled
+   until every referencing preset is selected.
 5. Preset Git/Codex `set` editors select exact adapter/field pool references and can create a matching
    item inline; Global Defaults and Directory Rules keep concrete value editors. Replacement and
    add-to-preset saves show that repository files were not applied.
-6. Saving pool items, defaults, presets, or directory rules never implies apply. Repository selection
-   excludes blocked rows, select-all skips them, and aliases sharing a target count once.
+6. Saving Resources, Defaults, Presets, rules or Target bindings never implies apply. Targets are ordered
+   user, system, then directories. Unavailable/blocked targets cannot apply. The drawer shows effective
+   binding/source, capabilities, resources and history; newly completed results merge while it is open.
 7. Preset, Global Defaults, and Directory Rule field areas use compact `Git` and `Codex` sub-tabs.
    Model/reasoning controls accept non-empty free-form values; fixed Codex enums use selects.
-8. Preview groups by worktree and then adapter, showing adapter, config path, exact per-key source,
+8. Preview groups by Target and then Settings/Skills, showing provider, native path, exact per-key source,
    current value, operation, desired value, warnings, blockers, and Codex native diff lines. Apply
-   receives those displayed plans unchanged. Every apply requires the exact-change checkbox; plans
+   receives those displayed TargetPlans unchanged, including Skill add/replace/archive/unchanged rows.
+   System plans explicitly show the authorization requirement. Every apply requires the exact-change checkbox; plans
    containing `dangerous_codex_permissions` require a second high-risk checkbox.
 9. Repository status is the worst per-adapter state. Stale results require re-preview; blocked targets
    remain disabled.
 10. At 1440x900 the repository list and diff may use side-by-side tracks. At 1024x768 the preview stacks
    into bounded list/diff rows without overlap, clipped controls, or horizontal layout growth. Below the
    compact breakpoint, the environment sidebar collapses to icons while preserving tooltips/labels for
-   accessibility. Pool lists and relationship dialogs must likewise avoid overlap and horizontal growth.
+   accessibility. Pool lists and relationship dialogs must likewise avoid overlap and horizontal growth;
+   compact pool rows may hide secondary names and paths but retain preset and directory reference counts,
+   while the detail drawer expands to the available content width. Above 680px, pool data columns use
+   draggable, keyboard-accessible separators; resizing transfers space between adjacent columns, persists
+   locally, and resets to the default proportions on double-click. At 680px and below, the fixed compact
+   grid replaces saved proportions and hides the resize controls.
+
+11. Skills show name/description, hash, inventory and live Preset/Target usage. The detail drawer renders
+    raw SKILL.md as text (never executable HTML), grouped files and an explicit artifact-open action.
+    Presets select an exact Skill set; adding/removing choices is a config-only save. Scan dialogs expose
+    user/system/registered scopes, one-time folders and bounded depth, followed by explicit candidate
+    registration/Skill selection. Dialog/Skill/Target drawers trap keyboard focus, close with Escape,
+    and restore focus to the activating control. Controls have translated accessible names.
+12. Git/Codex segmented controls, inherit/set/clear selectors, and Skill version radios expose their
+    selected state and support keyboard selection. Codex model suggestions include nested TargetPlan.settingPlans. Both locales
+    (`zh-CN`, `en`) and light/dark themes must be checked at 1440x900, 1024x768 and 640x800 with no
+    overlap or horizontal document growth. `<html lang>` follows the effective locale.
 
 Reference implementation: `frontend/src/components/environments`,
-`frontend/src/projectEnvironmentUi.js`.
+`frontend/src/projectEnvironmentUi.js`, `frontend/src/dialogFocus.js`.
 
 ### 3.8 Localization Pattern
 

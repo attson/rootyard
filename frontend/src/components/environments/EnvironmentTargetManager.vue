@@ -5,7 +5,7 @@ import { FolderOpen, History, Plus, RefreshCw, Search, Workflow } from 'lucide-v
 import AppIcon from '../ui/AppIcon.vue'
 import AppButton from '../ui/AppButton.vue'
 import EnvironmentTargetDrawer from './EnvironmentTargetDrawer.vue'
-import { normalizeTargetView, targetStatus, isEnvironmentStaleError } from '../../projectEnvironmentUi.js'
+import { normalizeTargetView, targetStatus, isEnvironmentStaleError, mergeTargetHistory } from '../../projectEnvironmentUi.js'
 const props = defineProps({
   targets: { type: Array, default: () => [] }, document: { type: Object, required: true }, plans: { type: Array, default: () => [] }, results: { type: Array, default: () => [] }, planning: Boolean,
   pickDirectory: { type: Function, required: true }, addTarget: { type: Function, required: true }, saveTarget: { type: Function, required: true }, removeTarget: { type: Function, required: true }, refreshTargets: { type: Function, required: true }, loadHistory: { type: Function, required: true }, rollback: { type: Function, required: true },
@@ -23,6 +23,7 @@ const rows = computed(() => props.targets.map(normalizeTargetView).sort((a, b) =
 const visible = computed(() => rows.value.filter((row) => [label(row), row.target.path].some((value) => value.toLowerCase().includes(search.value.trim().toLowerCase()))))
 const selected = computed(() => rows.value.find((row) => row.target.id === selectedId.value))
 const planFor = (id) => props.plans.find((plan) => (plan.target || plan.Target)?.id === id || (plan.target || plan.Target)?.ID === id)
+const visibleHistory = computed(() => mergeTargetHistory(history.value, props.results.filter((result) => (result.targetId || result.TargetID) === selectedId.value)))
 const resultFor = (id) => props.results.find((result) => (result.targetId || result.TargetID) === id)
 const status = (row) => targetStatus(row, planFor(row.target.id), resultFor(row.target.id))
 const source = (row) => {
@@ -84,7 +85,7 @@ function preview(row) {
       </div>
       <div v-if="!visible.length" class="target-empty">{{ t('environments.targets.empty') }}</div>
     </div>
-    <EnvironmentTargetDrawer v-if="selected" :view="selected" :document="document" :plan="planFor(selectedId)" :result="resultFor(selectedId)" :history="history" :history-error="historyErrorMessage" :save="saveTarget" :remove="removeTarget" :rollback="rollback" @close="selectedId = ''" />
+    <EnvironmentTargetDrawer v-if="selected" :view="selected" :document="document" :plan="planFor(selectedId)" :result="resultFor(selectedId)" :history="visibleHistory" :history-error="historyErrorMessage" :save="saveTarget" :remove="removeTarget" :rollback="rollback" @close="selectedId = ''" />
     <div v-if="pendingPath" class="add-target-mask">
       <form class="add-target-dialog" role="dialog" :aria-label="t('environments.targets.add')" @submit.prevent="confirmAdd">
         <strong>{{ t('environments.targets.add') }}</strong><code :title="pendingPath">{{ pendingPath }}</code>

@@ -574,3 +574,9 @@ test('target history merges apply identity and deterministically orders records 
 test('workspace plan change count includes target Settings and Skills while preserving adapter plans', () => {
   assert.equal(planChangeCount([{ settingPlans: [{ changes: [{ operation: 'clear' }, { operation: 'unchanged' }] }], skills: { changes: [{ operation: 'add_link' }, { operation: 'replace_link' }, { operation: 'archive_entry' }] } }]), 4)
 })
+
+// Break: model suggestions ignore Codex settings inside displayed TargetPlans.
+test('Codex model suggestions traverse target setting plans and deduplicate values', () => {
+  const plans = [{ settingPlans: [{ adapter: 'codex', desired: { model: { mode: 'set', value: 'target-model' } }, snapshot: { values: { model: [{ value: 'native-model' }] } } }, { adapter: 'git', desired: { model: { mode: 'set', value: 'not-codex' } } }] }, { SettingPlans: [{ Adapter: 'codex', Desired: { model: { Mode: 'set', Value: 'target-model' } } }] }]
+  assert.deepEqual(codexModelSuggestions({}, plans), ['target-model', 'native-model'])
+})

@@ -127,6 +127,7 @@ func NewAppWithConfig(cfgPath string) *App {
 		environmentScans: make(map[string]context.CancelFunc),
 	}
 	app.envService = projectenv.NewService(cfgPath, gitadapter.New(), codexadapter.New())
+	app.envService.SetPrivilegedWriter(projectenv.NewPrivilegedWriter(cfgPath))
 	app.environmentOpen = openInSystem
 	app.environmentDirectoryDialog = runtime.OpenDirectoryDialog
 	app.environmentScan = app.envService.Scan

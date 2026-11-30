@@ -11,6 +11,19 @@ type Adapter interface {
 	Doctor(context.Context, Target, ResolvedEnvironment) []Issue
 }
 
+// DirectoryTargetIdentifier resolves a managed directory exactly, without
+// repository discovery changing its boundary. Legacy scans still use Identify.
+type DirectoryTargetIdentifier interface {
+	IdentifyDirectory(context.Context, string) (Target, error)
+}
+
+func identifyManagedTarget(ctx context.Context, adapter Adapter, target ManagedTarget) (Target, error) {
+	if directory, ok := adapter.(DirectoryTargetIdentifier); ok && target.Kind == TargetDirectory {
+		return directory.IdentifyDirectory(ctx, target.Path)
+	}
+	return adapter.Identify(ctx, target.Path)
+}
+
 type PoolDefaultsInspector interface {
 	InspectPoolDefaults(context.Context) (Snapshot, error)
 }

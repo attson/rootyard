@@ -76,7 +76,7 @@ app_environments.go     Wails environment bindings and cancellable scan lifecycl
 
 ### Domain Terms
 
-- Use these terms consistently: `Project`, `LaunchCommand`, `LaunchGroup`, `Workspace`, `RunID`, `ComposeService`, `ContainerState`, `FileEntry`, `EditorTab`, `Branch`, `EnvironmentPreset`, `DirectoryRule`, `ResolvedEnvironment`, `ChangePlan`.
+- Use these terms consistently: `Project`, `LaunchCommand`, `LaunchGroup`, `Workspace`, `RunID`, `ComposeService`, `ContainerState`, `FileEntry`, `EditorTab`, `Branch`, `Resource`, `Setting`, `Skill`, `Preset`, `ManagedTarget`, `DirectoryRule`, `ResolvedEnvironment`, `ChangePlan`, `TargetPlan`.
 - Do not call a `LaunchCommand` a "script" in persisted models; "command" means structured `command + args + cwd + env`.
 
 ### Runtime Boundaries
@@ -88,8 +88,8 @@ app_environments.go     Wails environment bindings and cancellable scan lifecycl
 - Unix process launch uses the system account's login interactive shell (with `$SHELL` only as a fallback) and process group cleanup. Preserve `-l -i -c` and `setsid` unless replacing the full contract.
 - File browser APIs must resolve all relative paths inside project root and reject path traversal. Copy/move take two project IDs and resolve each side against its own root; they never overwrite (auto-rename via `filetree.UniqueName`).
 - `internal/git` shells out to the system `git` for local operations only. No `fetch`/`pull`/`push`, every command has a timeout, branch names are validated before reaching git, and git's own stderr is surfaced verbatim.
-- `internal/projectenv` owns `environments.json` and rebuildable `environment-state.json`; neither belongs in launcher `config.json`. Resolution, discovery, diff, and doctor are read-only toward native Git and Codex configuration.
-- Project-environment writes require an explicit preview plus manual apply. Apply uses the displayed `ChangePlan`, checks its fingerprint, verifies the proposed native result, and atomically replaces only the adapter's canonical project-local configuration.
+- `internal/projectenv` owns `environments.json` schema v3, immutable Skill artifacts, retained transaction archives, and derived `environment-state.json`; neither belongs in launcher `config.json`. Resolution, discovery, diff, and doctor are read-only toward native Git and Codex configuration.
+- Managed Target writes require an exact TargetPlan preview plus manual apply; system publication/rollback use the narrow PrivilegedWriter. Project-environment writes require an explicit preview plus manual apply. Apply uses the displayed `ChangePlan`, checks its fingerprint, verifies the proposed native result, and atomically replaces only the adapter's canonical project-local configuration.
 - `rootyard env` is the deliberate offline CLI exception: it creates its own project-environment service and works without the desktop process. Existing `rootyard cli` and `rootyard mcp` operations must continue through the desktop control server.
 
 ### Frontend Rules

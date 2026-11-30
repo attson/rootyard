@@ -1,7 +1,8 @@
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { onBeforeUnmount, computed, ref, watch } from 'vue'
 import { FolderPlus, Radar, Trash2, TriangleAlert, X } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
+import { activateDialogFocus } from '../../projectEnvironmentUi.js'
 import AppButton from '../ui/AppButton.vue'
 import AppIcon from '../ui/AppIcon.vue'
 
@@ -18,6 +19,7 @@ const props = defineProps({
   pickDirectory: { type: Function, required: true },
 })
 const emit = defineEmits(['scan', 'close'])
+const dialogRef = ref(null)
 
 const roots = ref([])
 const includeUser = ref(true)
@@ -147,11 +149,15 @@ async function submit() {
 }
 
 watch(() => props.open, load, { immediate: true })
+
+let releaseFocus = () => {}
+watch(dialogRef, (element) => { releaseFocus(); releaseFocus = activateDialogFocus(element, () => { if (!props.scanning && !submitting.value) emit('close') }) }, { flush: 'post' })
+onBeforeUnmount(() => releaseFocus())
 </script>
 
 <template>
   <div v-if="open" class="pool-scan-backdrop" @click.self="emit('close')">
-    <section class="pool-scan-dialog" role="dialog" aria-modal="true" :aria-label="t('environments.pool.scanDialog.title')">
+    <section ref="dialogRef" tabindex="-1" class="pool-scan-dialog" role="dialog" aria-modal="true" :aria-label="t('environments.pool.scanDialog.title')">
       <header>
         <h2>{{ t('environments.pool.scanDialog.title') }}</h2>
         <AppButton icon-only size="sm" :disabled="scanning" :title="t('environments.pool.scanDialog.close')" :aria-label="t('environments.pool.scanDialog.close')" @click="emit('close')">

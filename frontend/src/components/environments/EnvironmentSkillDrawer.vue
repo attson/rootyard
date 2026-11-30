@@ -1,7 +1,8 @@
 <script setup>
-import { computed, nextTick, ref, watch } from 'vue'
+import { onBeforeUnmount, computed, nextTick, ref, watch } from 'vue'
 import { FolderOpen, X } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
+import { activateDialogFocus } from '../../projectEnvironmentUi.js'
 import AppButton from '../ui/AppButton.vue'
 import AppIcon from '../ui/AppIcon.vue'
 
@@ -32,7 +33,6 @@ watch(() => props.skill.id, async () => {
   rawMarkdown.value = ''
   error.value = ''
   await nextTick()
-  drawerRef.value?.focus?.()
   try {
     const content = await props.readSkillFile({ skillId: props.skill.id, path: 'SKILL.md' })
     if (current === generation) rawMarkdown.value = content
@@ -48,11 +48,15 @@ async function openArtifact() {
   try { await props.openSkillArtifact({ skillId: props.skill.id }) }
   catch (cause) { error.value = String(cause?.message || cause) }
 }
+
+let releaseFocus = () => {}
+watch(drawerRef, (element) => { releaseFocus(); releaseFocus = activateDialogFocus(element, () => emit('close')) }, { flush: 'post' })
+onBeforeUnmount(() => releaseFocus())
 </script>
 
 <template>
   <div class="skill-backdrop" @click.self="emit('close')">
-    <section ref="drawerRef" class="skill-drawer" tabindex="-1" role="dialog" aria-modal="true" :aria-label="t('environments.resources.skillDetails')" @keydown.esc="emit('close')">
+    <section ref="drawerRef" class="skill-drawer" tabindex="-1" role="dialog" aria-modal="true" :aria-label="t('environments.resources.skillDetails')">
       <header>
         <h2>{{ skill.name }}</h2>
         <AppButton icon-only size="sm" :title="t('environments.resources.openArtifact')" :aria-label="t('environments.resources.openArtifact')" @click="openArtifact">

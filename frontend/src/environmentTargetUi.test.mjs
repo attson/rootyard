@@ -312,3 +312,16 @@ test('starting a target mutation invalidates earlier reads before its refresh be
     assert.match(text(host.find((e) => e.props['data-target-id'] === 'notes')), /Unbound/)
   } finally { resolveOldRead(staleViews); resolveMutation(saved); await flush(); host.unmount() }
 })
+
+// Break: a drawer already open when apply completes keeps its stale history.
+test('open target drawer merges a newly completed apply into visible history', async () => {
+  const result = { targetId: 'notes', applyId: 'apply-new', status: 'success', createdAt: '2026-12-01', archive: 'archives/new', issues: [] }
+  const { host } = await workspace({ ApplyEnvironmentTargetPlans: async () => [result] })
+  try {
+    await click(host, 'Targets'); await click(host, 'Open Notes'); await click(host, 'Preview Notes')
+    input(host, 'I reviewed these exact native environment changes').props['onUpdate:modelValue'](true); await flush()
+    await click(host, 'Apply changes')
+    const history = host.find((e) => e.type === 'section' && e.props['aria-label'] === 'History')
+    assert.ok(history); assert.match(text(history), /apply-new/)
+  } finally { host.unmount() }
+})

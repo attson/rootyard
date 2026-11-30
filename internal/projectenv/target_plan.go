@@ -129,7 +129,7 @@ func (s *Service) PlanTargets(ctx context.Context, request TargetPlanRequest) ([
 }
 
 func planTargetSetting(ctx context.Context, adapter Adapter, target ManagedTarget, resolved ResolvedEnvironment, managed bool) (ChangePlan, error) {
-	native, err := adapter.Identify(ctx, target.Path)
+	native, err := identifyManagedTarget(ctx, adapter, target)
 	if err != nil {
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			return ChangePlan{}, err

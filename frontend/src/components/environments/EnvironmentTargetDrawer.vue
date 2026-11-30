@@ -1,14 +1,15 @@
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { onBeforeUnmount, computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Trash2, X } from 'lucide-vue-next'
 import AppIcon from '../ui/AppIcon.vue'
 import AppButton from '../ui/AppButton.vue'
 import ConfirmDialog from '../ConfirmDialog.vue'
 import EnvironmentTargetHistory from './EnvironmentTargetHistory.vue'
-import { normalizeTargetView, targetPlanSummary, isEnvironmentStaleError } from '../../projectEnvironmentUi.js'
+import { normalizeTargetView, targetPlanSummary, isEnvironmentStaleError, activateDialogFocus } from '../../projectEnvironmentUi.js'
 const props = defineProps({ view: { type: Object, required: true }, document: { type: Object, required: true }, plan: { type: Object, default: null }, result: { type: Object, default: null }, history: { type: Array, default: () => [] }, save: { type: Function, required: true }, remove: { type: Function, required: true }, rollback: { type: Function, required: true }, historyError: { type: String, default: '' } })
 const emit = defineEmits(['close'])
+const drawerRef = ref(null)
 const { t } = useI18n()
 const view = computed(() => normalizeTargetView(props.view))
 const name = ref(''), presetId = ref(''), busy = ref(false), removing = ref(false), error = ref('')
@@ -36,10 +37,14 @@ async function remove() {
   catch (cause) { error.value = cause }
   finally { busy.value = false }
 }
+
+let releaseFocus = () => {}
+watch(drawerRef, (element) => { releaseFocus(); releaseFocus = activateDialogFocus(element, () => emit('close')) }, { flush: 'post' })
+onBeforeUnmount(() => releaseFocus())
 </script>
 <template>
   <div class="target-drawer-mask" @click.self="emit('close')">
-    <aside class="target-drawer" role="dialog" :aria-label="t('environments.targets.details')">
+    <aside ref="drawerRef" tabindex="-1" class="target-drawer" role="dialog" aria-modal="true" :aria-label="t('environments.targets.details')">
       <header><strong>{{ t('environments.targets.details') }}</strong><AppButton icon-only size="sm" :title="t('environments.targets.close')" :aria-label="t('environments.targets.close')" @click="emit('close')"><template #icon><AppIcon :icon="X" :size="15" /></template></AppButton></header>
       <div class="drawer-body">
         <code :title="view.target.path">{{ view.target.path }}</code>
