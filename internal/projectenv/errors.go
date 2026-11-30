@@ -8,6 +8,11 @@ import (
 type ErrorCode string
 
 const (
+	ErrResourceNotFound          ErrorCode = "resource_not_found"
+	ErrSkillNotFound             ErrorCode = "skill_not_found"
+	ErrSkillInUse                ErrorCode = "skill_in_use"
+	ErrDuplicateSkill            ErrorCode = "duplicate_skill"
+	ErrSkillNameConflict         ErrorCode = "skill_name_conflict"
 	ErrInvalidSkill              ErrorCode = "invalid_skill"
 	ErrSkillLinkUnsafe           ErrorCode = "skill_link_unsafe"
 	ErrSkillArtifactUnavailable  ErrorCode = "skill_artifact_unavailable"

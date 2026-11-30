@@ -373,15 +373,15 @@ func validatePresetSkills(ids []string, skills map[string]SkillResource) error {
 	names := make(map[string]struct{}, len(ids))
 	for _, id := range ids {
 		if _, ok := seen[id]; ok {
-			return newError(ErrInvalidEnvironment, "duplicate preset Skill ID", id)
+			return newError(ErrDuplicateSkill, "duplicate preset Skill ID", id)
 		}
 		seen[id] = struct{}{}
 		skill, ok := skills[id]
 		if !ok {
-			return newError(ErrInvalidEnvironment, "preset Skill not found", id)
+			return newError(ErrSkillNotFound, "preset Skill not found", id)
 		}
 		if _, ok := names[skill.Name]; ok {
-			return newError(ErrInvalidEnvironment, "conflicting preset Skill versions", skill.Name)
+			return newError(ErrSkillNameConflict, "conflicting preset Skill versions", skill.Name)
 		}
 		names[skill.Name] = struct{}{}
 	}

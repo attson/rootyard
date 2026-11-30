@@ -19,12 +19,13 @@ type SaveDefaultsRequest struct {
 }
 
 type SavePresetRequest struct {
-	Revision    string   `json:"revision"`
-	ID          string   `json:"id,omitempty"`
-	Name        *string  `json:"name,omitempty"`
-	Description *string  `json:"description,omitempty"`
-	Git         FieldMap `json:"git,omitempty"`
-	Codex       FieldMap `json:"codex,omitempty"`
+	Revision    string    `json:"revision"`
+	ID          string    `json:"id,omitempty"`
+	Name        *string   `json:"name,omitempty"`
+	Description *string   `json:"description,omitempty"`
+	Git         FieldMap  `json:"git,omitempty"`
+	Codex       FieldMap  `json:"codex,omitempty"`
+	SkillIDs    *[]string `json:"skillIds,omitempty"`
 }
 
 type ClonePresetRequest struct {
@@ -165,6 +166,7 @@ func (s *Service) ClonePreset(ctx context.Context, request ClonePresetRequest) (
 			clone.Name = request.Name
 			clone.Git = cloneFieldMap(preset.Git)
 			clone.Codex = cloneFieldMap(preset.Codex)
+			clone.SkillIDs = append([]string{}, preset.SkillIDs...)
 			cfg.Presets = append(cfg.Presets, clone)
 			return nil
 		}
@@ -425,6 +427,9 @@ func (s *Service) Doctor(ctx context.Context, request DoctorRequest) ([]Issue, e
 }
 
 func applyPresetRequest(preset *Preset, request SavePresetRequest) {
+	if request.SkillIDs != nil {
+		preset.SkillIDs = append([]string{}, (*request.SkillIDs)...)
+	}
 	if request.Name != nil {
 		preset.Name = *request.Name
 	}
