@@ -519,3 +519,86 @@ func TestResourceScanRechecksNativeDirectoryBeforeImport(t *testing.T) {
 	}
 	noScanArtifacts(t, s)
 }
+
+// Break: resolving fixed native-root components before Lstat must not turn linked locations into outside scan roots.
+func TestResourceScanDirectNativeRootRejectsDirectoryLinks(t *testing.T) {
+	for _, component := range []string{".agents", "skills"} {
+		for _, known := range []bool{false, true} {
+			name := component + "-unknown"
+			if known {
+				name = component + "-known"
+			}
+			t.Run(name, func(t *testing.T) {
+				s, doc := targetTestService(t)
+				root, outside := targetTestDirectory(t), targetTestDirectory(t)
+				scanSkill(t, filepath.Join(outside, ".agents", "skills"), "outside", "outside")
+				source, destination := filepath.Join(outside, ".agents"), filepath.Join(root, ".agents")
+				if component == "skills" {
+					if err := os.Mkdir(destination, 0755); err != nil {
+						t.Fatal(err)
+					}
+					source, destination = filepath.Join(source, "skills"), filepath.Join(destination, "skills")
+				}
+				if err := os.Symlink(source, destination); err != nil {
+					t.Fatal(err)
+				}
+				if known {
+					var err error
+					doc, err = s.AddTarget(context.Background(), AddTargetRequest{Revision: doc.Revision, Path: outside})
+					if err != nil {
+						t.Fatal(err)
+					}
+				}
+				got := scanResources(t, s, ResourceScanRequest{Revision: doc.Revision, Roots: []string{filepath.Join(root, ".agents", "skills")}})
+				if len(got.Candidates) != 0 || len(got.Imported) != 0 || len(got.Existing) != 0 || len(got.Warnings) != 1 || got.Warnings[0].Code != ErrSkillLinkUnsafe {
+					t.Fatalf("direct linked native root: %+v", got)
+				}
+				after, err := s.GetDocument(context.Background())
+				if err != nil || !reflect.DeepEqual(doc, after) {
+					t.Fatalf("linked root changed metadata: %+v %v", after, err)
+				}
+				noScanArtifacts(t, s)
+			})
+		}
+	}
+}
+
+// Break: rejecting native-root links must still normalize a legitimately selected containing target-root alias once.
+func TestResourceScanDirectNativeRootNormalizesTargetRootAlias(t *testing.T) {
+	for _, known := range []bool{false, true} {
+		name := "unknown"
+		if known {
+			name = "known"
+		}
+		t.Run(name, func(t *testing.T) {
+			s, doc := targetTestService(t)
+			root := targetTestDirectory(t)
+			skill := scanSkill(t, filepath.Join(root, ".agents", "skills"), "one", "one")
+			alias := filepath.Join(targetTestDirectory(t), "target-alias")
+			if err := os.Symlink(root, alias); err != nil {
+				t.Fatal(err)
+			}
+			if known {
+				var err error
+				doc, err = s.AddTarget(context.Background(), AddTargetRequest{Revision: doc.Revision, Path: alias})
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			got := scanResources(t, s, ResourceScanRequest{Revision: doc.Revision, Roots: []string{filepath.Join(alias, ".agents", "skills")}})
+			if len(got.Warnings) != 0 {
+				t.Fatalf("target alias warning: %+v", got)
+			}
+			if known {
+				if len(got.Imported) != 1 || len(got.Candidates) != 0 {
+					t.Fatalf("known target alias: %+v", got)
+				}
+			} else {
+				if len(got.Imported) != 0 || len(got.Candidates) != 1 || got.Candidates[0].Path != root || got.Candidates[0].Skills[0].Path != skill {
+					t.Fatalf("target alias candidate: %+v", got)
+				}
+				noScanArtifacts(t, s)
+			}
+		})
+	}
+}

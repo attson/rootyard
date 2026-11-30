@@ -188,16 +188,30 @@ func (s *Service) ScanResources(ctx context.Context, request ResourceScanRequest
 		if err := ctx.Err(); err != nil {
 			return fail(err)
 		}
-		root, err := CanonicalRulePath(raw)
+		selected, err := canonicalPathWithoutIO(raw)
 		if err != nil {
 			warn(raw, err)
 			progress(raw, false)
 			continue
 		}
-		if filepath.Base(root) == "skills" && filepath.Base(filepath.Dir(root)) == ".agents" {
-			if err := scan(root, filepath.Dir(filepath.Dir(root))); err != nil {
+		// Detect fixed native components before resolving links. Only the selected
+		// containing target root may be resolved, as with target registration.
+		if filepath.Base(selected) == "skills" && filepath.Base(filepath.Dir(selected)) == ".agents" {
+			root, err := CanonicalRulePath(filepath.Dir(filepath.Dir(selected)))
+			if err != nil {
+				warn(raw, err)
+				progress(raw, false)
+				continue
+			}
+			if err := scan(filepath.Join(root, ".agents", "skills"), root); err != nil {
 				return fail(err)
 			}
+			continue
+		}
+		root, err := CanonicalRulePath(raw)
+		if err != nil {
+			warn(raw, err)
+			progress(raw, false)
 			continue
 		}
 		err = filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
