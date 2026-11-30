@@ -1,0 +1,79 @@
+<script setup>
+import { computed, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { Trash2, X } from 'lucide-vue-next'
+import AppIcon from '../ui/AppIcon.vue'
+import AppButton from '../ui/AppButton.vue'
+import ConfirmDialog from '../ConfirmDialog.vue'
+import EnvironmentTargetHistory from './EnvironmentTargetHistory.vue'
+import { normalizeTargetView, targetPlanSummary, isEnvironmentStaleError } from '../../projectEnvironmentUi.js'
+const props = defineProps({ view: { type: Object, required: true }, document: { type: Object, required: true }, plan: { type: Object, default: null }, result: { type: Object, default: null }, history: { type: Array, default: () => [] }, save: { type: Function, required: true }, remove: { type: Function, required: true }, rollback: { type: Function, required: true }, historyError: { type: String, default: '' } })
+const emit = defineEmits(['close'])
+const { t } = useI18n()
+const view = computed(() => normalizeTargetView(props.view))
+const name = ref(''), presetId = ref(''), busy = ref(false), removing = ref(false), error = ref('')
+const errorMessage = computed(() => isEnvironmentStaleError(error.value) ? t('environments.pool.errors.stale') : String(error.value?.message || error.value || ''))
+watch(() => view.value.target.id, () => { name.value = view.value.target.name; presetId.value = view.value.target.presetId; error.value = ''; removing.value = false }, { immediate: true })
+const draftName = computed({ get: () => view.value.target.kind === 'directory' ? name.value : t(`environments.targets.${view.value.target.kind}`), set: (value) => { if (view.value.target.kind === 'directory') name.value = value } })
+const source = computed(() => view.value.effectiveSource)
+const sourceRule = computed(() => props.document.config.rules.find((rule) => rule.id === source.value.id))
+const sourceText = computed(() => source.value.kind === 'target' ? t('environments.targets.manual') : source.value.kind === 'rule' ? [t('environments.targets.rule'), source.value.name || source.value.id, sourceRule.value?.path].filter(Boolean).join(' · ') : t('environments.targets.unbound'))
+const preset = computed(() => props.document.config.presets.find((item) => item.id === view.value.effectivePresetId))
+const settings = computed(() => ['git', 'codex'].filter((adapter) => view.value.capabilities[adapter]).flatMap((adapter) => Object.entries(preset.value?.[adapter] || {}).filter(([, intent]) => intent.mode !== 'inherit').map(([key]) => `${adapter} · ${key}`)))
+const skills = computed(() => (preset.value?.skillIds || []).map((id) => props.document.config.resources.skills.find((item) => item.id === id) || { id, name: id, contentHash: '' }))
+const issues = computed(() => [...(props.plan ? targetPlanSummary(props.plan).blockers : []), ...(props.plan?.warnings || props.plan?.Warnings || []), ...(props.result?.issues || props.result?.Issues || [])])
+async function save() {
+  if (busy.value) return
+  busy.value = true; error.value = ''
+  try { await props.save({ id: view.value.target.id, ...(view.value.target.kind === 'directory' ? { name: name.value } : {}), presetId: presetId.value }) }
+  catch (cause) { error.value = cause }
+  finally { busy.value = false }
+}
+async function remove() {
+  if (!removing.value || busy.value || view.value.target.kind !== 'directory') return
+  removing.value = false; busy.value = true; error.value = ''
+  try { await props.remove(view.value.target.id); emit('close') }
+  catch (cause) { error.value = cause }
+  finally { busy.value = false }
+}
+</script>
+<template>
+  <div class="target-drawer-mask" @click.self="emit('close')">
+    <aside class="target-drawer" role="dialog" :aria-label="t('environments.targets.details')">
+      <header><strong>{{ t('environments.targets.details') }}</strong><AppButton icon-only size="sm" :title="t('environments.targets.close')" :aria-label="t('environments.targets.close')" @click="emit('close')"><template #icon><AppIcon :icon="X" :size="15" /></template></AppButton></header>
+      <div class="drawer-body">
+        <code :title="view.target.path">{{ view.target.path }}</code>
+        <label>{{ t('common.name') }}<input v-model="draftName" :disabled="view.target.kind !== 'directory' || busy" :aria-label="t('environments.targets.name')"></label>
+        <label>{{ t('environments.targets.binding') }}<select v-model="presetId" :disabled="busy" :aria-label="t('environments.targets.binding')"><option value="">{{ t('environments.targets.unbound') }}</option><option v-for="item in document.config.presets" :key="item.id" :value="item.id">{{ item.name }}</option></select></label>
+        <div class="detail-line"><span>{{ t('environments.targets.source') }}</span><span :title="sourceText">{{ sourceText }}</span></div>
+        <div class="detail-line"><span>{{ t('environments.targets.capabilities') }}</span><span><span v-if="view.capabilities.git">{{ t('environments.targets.git') }} · </span><span v-if="view.capabilities.codex">{{ t('environments.targets.codex') }} · </span><span v-if="view.capabilities.skills">{{ t('environments.targets.skills') }}</span></span></div>
+        <h3>{{ t('environments.targets.resources') }}</h3>
+        <div v-for="setting in settings" :key="setting" class="resource-row" :title="setting">{{ setting }}</div>
+        <div v-for="skill in skills" :key="skill.id" class="resource-row"><span :title="skill.name">{{ skill.name }}</span><code :title="skill.contentHash">{{ skill.contentHash.slice(0, 12) }}</code></div>
+        <div v-if="!settings.length && !skills.length" class="muted">{{ t('environments.targets.noResources') }}</div>
+        <h3>{{ t('environments.targets.issues') }}</h3>
+        <div v-if="!view.capabilities.available" class="issue">{{ t('environments.targets.unavailable') }}</div>
+        <div v-for="(issue, index) in issues" :key="index" class="issue"><strong>{{ issue.code || issue.Code }}</strong> {{ issue.message || issue.Message }}</div>
+        <div v-if="!issues.length && view.capabilities.available" class="muted">{{ t('environments.targets.noIssues') }}</div>
+        <div v-if="errorMessage || historyError" role="alert">{{ errorMessage || historyError }}</div>
+        <EnvironmentTargetHistory :target-id="view.target.id" :history="history" :rollback="rollback" />
+      </div>
+      <footer><AppButton v-if="view.target.kind === 'directory'" icon-only size="sm" variant="danger" :disabled="busy" :title="t('environments.targets.remove')" :aria-label="t('environments.targets.remove')" @click="removing = true"><template #icon><AppIcon :icon="Trash2" :size="14" /></template></AppButton><AppButton size="sm" variant="primary" :disabled="busy" @click="save">{{ t('common.save') }}</AppButton></footer>
+      <ConfirmDialog :show="removing" :title="t('environments.targets.remove')" :message="t('environments.targets.removeConfirm', { path: view.target.path })" :confirm-text="t('environments.targets.confirmRemoval')" danger @close="removing = false" @confirm="remove" />
+    </aside>
+  </div>
+</template>
+<style scoped>
+.target-drawer-mask { position: absolute; inset: 0; z-index: var(--z-modal); background: var(--overlay); }
+.target-drawer { box-sizing: border-box; position: absolute; inset: 0 0 0 auto; width: min(440px, 100%); min-width: 0; display: flex; flex-direction: column; background: var(--surface); border-left: 1px solid var(--border); box-shadow: var(--shadow-lg); }
+header, footer { display: flex; justify-content: space-between; align-items: center; gap: var(--space-4); padding: var(--space-5) var(--space-6); border-bottom: 1px solid var(--border); }
+footer { border-top: 1px solid var(--border); border-bottom: 0; }
+.drawer-body { min-height: 0; min-width: 0; padding: var(--space-6); overflow: auto; display: flex; flex-direction: column; gap: var(--space-5); }
+code, .detail-line > span:last-child, .resource-row > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+label { display: grid; gap: var(--space-3); color: var(--text-secondary); font-size: var(--fs-sm); }
+input, select { box-sizing: border-box; width: 100%; min-width: 0; height: 30px; padding: 0 var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--elevated); color: var(--text); }
+.detail-line, .resource-row { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: var(--space-4); font-size: var(--fs-xs); }
+h3 { font-size: var(--fs-sm); margin: var(--space-3) 0 0; }
+.muted { color: var(--text-muted); font-size: var(--fs-xs); }
+.issue, [role='alert'] { color: var(--danger); overflow-wrap: anywhere; font-size: var(--fs-xs); }
+</style>

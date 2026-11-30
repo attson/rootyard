@@ -40,7 +40,7 @@ test('environment navigation exposes exactly five stable views in order', async 
   const workspace = await readFile(new URL('./components/environments/EnvironmentWorkspace.vue', import.meta.url), 'utf8')
   const viewBlock = workspace.match(/const views = \[([\s\S]*?)\n\]/)?.[1] || ''
   const viewIDs = [...viewBlock.matchAll(/id: '([^']+)'/g)].map((match) => match[1])
-  assert.deepEqual(viewIDs, ['overview', 'pool', 'presets', 'rules', 'repositories'])
+  assert.deepEqual(viewIDs, ['overview', 'pool', 'presets', 'rules', 'targets'])
   assert.match(workspace, /EnvironmentResourcePoolManager/)
 })
 
@@ -68,7 +68,7 @@ test('preset editing uses pool references and apply forwards displayed plans unc
 
   assert.match(presetManager, /EnvironmentPresetFieldEditor/)
   assert.doesNotMatch(presetManager, /import (?:Codex)?EnvironmentFieldEditor/)
-  assert.match(apply, /ApplyEnvironmentPlans\(displayedPlans\)/)
+  assert.match(apply, /ApplyEnvironmentTargetPlans\(displayedPlans\)/)
   assert.doesNotMatch(apply, /PlanEnvironmentRepositories/)
 })
 
@@ -93,7 +93,7 @@ async function mountResourceWorkspace(overrides = {}, { realResourcePool = false
   const deps = { vue, 'vue-i18n': { useI18n }, 'lucide-vue-next': icons,
     '../../../wailsjs/go/main/App': wails, '../../../wailsjs/runtime/runtime': { EventsOn: (key, fn) => events.set(key, fn), EventsOff: (key) => events.delete(key) },
     '../../projectEnvironmentUi.js': ui, '../ui/AppIcon.vue': child }
-  for (const name of ['EnvironmentOverview', 'EnvironmentPoolManager', 'EnvironmentResourcePoolManager', 'EnvironmentPresetManager', 'EnvironmentRuleManager', 'EnvironmentRepositoryManager', 'EnvironmentDiffPanel']) deps[`./${name}.vue`] = child
+  for (const name of ['EnvironmentOverview', 'EnvironmentPoolManager', 'EnvironmentResourcePoolManager', 'EnvironmentPresetManager', 'EnvironmentRuleManager', 'EnvironmentTargetManager', 'EnvironmentDiffPanel']) deps[`./${name}.vue`] = child
   if (realResourcePool) {
     const cache = new Map()
     async function compileActual(url) {

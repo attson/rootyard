@@ -669,8 +669,11 @@ export function dedupedTargetCount(repositories) {
 }
 
 export function planChangeCount(plans) {
-  return (plans || []).flatMap((plan) => valueFor(plan, 'changes', 'Changes', []) || [])
-    .filter((change) => !['unchanged', 'unmanaged'].includes(valueFor(change, 'operation', 'Operation', ''))).length
+  return (plans || []).reduce((count, plan) => {
+    if (Object.hasOwn(plan, 'settingPlans') || Object.hasOwn(plan, 'SettingPlans')) return count + targetPlanSummary(plan).total
+    return count + (valueFor(plan, 'changes', 'Changes', []) || [])
+      .filter((change) => !['unchanged', 'unmanaged'].includes(valueFor(change, 'operation', 'Operation', ''))).length
+  }, 0)
 }
 
 export function adapterChangeCounts(plans) {
@@ -712,4 +715,80 @@ export function sharedTargetConflict(plan) {
     target: valueFor(blocker, 'detail', 'Detail', ''),
     paths: (valueFor(plan, 'aliases', 'Aliases', []) || []).map((alias) => valueFor(alias, 'path', 'Path', '')).filter(Boolean),
   }
+}
+
+export function normalizeTargetView(value = {}) {
+  const target = normalizeTarget(valueFor(value, 'target', 'Target', value))
+  const capabilities = valueFor(value, 'capabilities', 'Capabilities', {}) || {}
+  const source = valueFor(value, 'effectiveSource', 'EffectiveSource', {}) || {}
+  let effectivePresetId = valueFor(value, 'effectivePresetId', 'EffectivePresetID', '')
+  let effectiveSource = {
+    kind: valueFor(source, 'kind', 'Kind', ''),
+    id: valueFor(source, 'id', 'ID', ''),
+    name: valueFor(source, 'name', 'Name', ''),
+  }
+  if (target.presetId) {
+    effectivePresetId = target.presetId
+    effectiveSource = { kind: 'target', id: target.id, name: '' }
+  } else if (target.kind !== 'directory' || !effectivePresetId) {
+    effectivePresetId = ''
+    effectiveSource = { kind: '', id: '', name: '' }
+  }
+  return {
+    target,
+    capabilities: {
+      git: Boolean(valueFor(capabilities, 'git', 'Git', false)),
+      codex: Boolean(valueFor(capabilities, 'codex', 'Codex', false)),
+      skills: Boolean(valueFor(capabilities, 'skills', 'Skills', false)),
+      available: Boolean(valueFor(capabilities, 'available', 'Available', false)),
+    },
+    effectivePresetId, effectiveSource,
+  }
+}
+
+export function targetPlanSummary(plan) {
+  const settings = valueFor(plan, 'settingPlans', 'SettingPlans', []) || []
+  const skills = valueFor(plan, 'skills', 'Skills', {}) || {}
+  const settingCount = planChangeCount(settings)
+  const skillCount = (valueFor(skills, 'changes', 'Changes', []) || [])
+    .filter((change) => !['unchanged', 'unmanaged'].includes(valueFor(change, 'operation', 'Operation', ''))).length
+  const issues = [
+    ...(valueFor(plan, 'blockers', 'Blockers', []) || []),
+    ...settings.flatMap((setting) => valueFor(setting, 'blockers', 'Blockers', []) || []),
+    ...(valueFor(skills, 'blockers', 'Blockers', []) || []),
+  ]
+  const seen = new Set()
+  const blockers = issues.filter((issue) => {
+    const key = JSON.stringify(issue)
+    if (seen.has(key)) return false
+    seen.add(key); return true
+  })
+  return { settings: settingCount, skills: skillCount, total: settingCount + skillCount, blockers,
+    authorizationRequired: Boolean(valueFor(plan, 'authorizationRequired', 'AuthorizationRequired', false)) }
+}
+
+export function canApplyTarget(plan) {
+  return Boolean(plan) && targetPlanSummary(plan).blockers.length === 0
+}
+
+export function targetStatus(target, plan, result) {
+  const status = valueFor(result, 'status', 'Status', '')
+  if (status === 'failed') return 'failed'
+  if (!normalizeTargetView(target).capabilities.available || (plan && !canApplyTarget(plan))) return 'blocked'
+  if (['blocked', 'stale', 'rolled_back'].includes(status)) return status
+  if (['success', 'unchanged'].includes(status)) return 'consistent'
+  if (!plan) return 'pending'
+  return targetPlanSummary(plan).total > 0 ? 'drifted' : 'consistent'
+}
+
+export function mergeTargetHistory(history = [], result) {
+  const records = new Map()
+  for (const record of [...(history || []), ...(Array.isArray(result) ? result : result ? [result] : [])]) {
+    const id = valueFor(record, 'applyId', 'ApplyID', '')
+    if (id) records.set(id, record)
+  }
+  return [...records.values()].sort((a, b) => {
+    const date = String(valueFor(b, 'createdAt', 'CreatedAt', '')).localeCompare(String(valueFor(a, 'createdAt', 'CreatedAt', '')))
+    return date || String(valueFor(a, 'applyId', 'ApplyID', '')).localeCompare(String(valueFor(b, 'applyId', 'ApplyID', '')))
+  })
 }

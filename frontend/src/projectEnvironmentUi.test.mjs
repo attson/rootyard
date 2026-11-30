@@ -532,3 +532,45 @@ test('preset validation blocks missing skill IDs while allowing an explicit empt
   assert.equal(validatePresetDraft(draft, skillFixture().config.resources.skills).valid, false)
   assert.deepEqual(validatePresetDraft({ ...draft, skillIds: [] }, []).valid, true)
 })
+
+// Production break: target views lose case-normalized capability/source metadata or use rule fallback for built-ins/manual bindings.
+test('target normalization preserves capabilities and stable binding source without deriving rule fallback', () => {
+  assert.equal(typeof resourceUi.normalizeTargetView, 'function')
+  const manual = resourceUi.normalizeTargetView({ Target: { ID: 'notes', Kind: 'directory', Path: '/notes', PresetID: 'work' }, Capabilities: { Git: false, Codex: true, Skills: true, Available: true }, EffectivePresetID: 'work', EffectiveSource: { Kind: 'target', ID: 'notes' } })
+  assert.deepEqual(manual.capabilities, { git: false, codex: true, skills: true, available: true })
+  assert.deepEqual(manual.effectiveSource, { kind: 'target', id: 'notes', name: '' })
+  const system = resourceUi.normalizeTargetView({ target: { id: 'system', kind: 'system' }, effectivePresetId: 'rule-work', effectiveSource: { kind: 'rule', id: 'rule' } })
+  assert.deepEqual(system.effectiveSource, { kind: '', id: '', name: '' }); assert.equal(system.effectivePresetId, '')
+  assert.deepEqual(resourceUi.normalizeTargetView({ target: { id: 'dir', kind: 'directory' }, effectivePresetId: 'work', effectiveSource: { kind: 'rule', id: 'deep', name: 'Raw rule' } }).effectiveSource, { kind: 'rule', id: 'deep', name: 'Raw rule' })
+})
+
+// Production break: only adapter settings count, nested blockers are ignored, or stale results become consistent.
+test('target summaries include Settings and Skills and enforce worst blocker/result semantics', () => {
+  assert.equal(typeof resourceUi.targetPlanSummary, 'function')
+  const plan = { settingPlans: [{ changes: [{ operation: 'set' }, { operation: 'unchanged' }], blockers: [] }], skills: { changes: [{ operation: 'add_link' }, { operation: 'archive_entry' }, { operation: 'unchanged' }], blockers: [] }, blockers: [], authorizationRequired: true }
+  assert.deepEqual(resourceUi.targetPlanSummary(plan), { settings: 1, skills: 2, total: 3, blockers: [], authorizationRequired: true })
+  assert.equal(resourceUi.canApplyTarget(plan), true)
+  assert.equal(resourceUi.canApplyTarget(null), false)
+  const target = { target: { id: 'dir', kind: 'directory' }, capabilities: { available: true } }
+  assert.equal(resourceUi.targetStatus(target, plan), 'drifted')
+  assert.equal(resourceUi.targetStatus(target, plan, { status: 'stale' }), 'stale')
+  assert.equal(resourceUi.targetStatus(target, plan, { status: 'failed' }), 'failed')
+  assert.equal(resourceUi.targetStatus({ ...target, capabilities: { available: false } }, plan), 'blocked')
+  plan.skills.blockers.push({ code: 'broken_link', message: 'Blocked' })
+  assert.equal(resourceUi.canApplyTarget(plan), false); assert.equal(resourceUi.targetStatus(target, plan), 'blocked')
+  assert.equal(resourceUi.targetStatus(target, plan, { status: 'failed' }), 'failed')
+})
+
+// Production break: a repeated apply result duplicates history or a rollback result destroys prior records.
+test('target history merges apply identity and deterministically orders records without mutation', () => {
+  assert.equal(typeof resourceUi.mergeTargetHistory, 'function')
+  const before = [{ applyId: 'a', status: 'success', createdAt: '2026-11-29' }]
+  assert.deepEqual(resourceUi.mergeTargetHistory(before, { applyId: 'b', status: 'rolled_back', rollbackOf: 'a', createdAt: '2026-11-30' }).map((r) => r.applyId), ['b', 'a'])
+  assert.deepEqual(resourceUi.mergeTargetHistory(before, { applyId: 'a', status: 'failed', createdAt: '2026-11-29' }), [{ applyId: 'a', status: 'failed', createdAt: '2026-11-29' }])
+  assert.equal(before[0].status, 'success')
+})
+
+// Production break: overview totals ignore target envelopes and count only old repository adapter plans.
+test('workspace plan change count includes target Settings and Skills while preserving adapter plans', () => {
+  assert.equal(planChangeCount([{ settingPlans: [{ changes: [{ operation: 'clear' }, { operation: 'unchanged' }] }], skills: { changes: [{ operation: 'add_link' }, { operation: 'replace_link' }, { operation: 'archive_entry' }] } }]), 4)
+})

@@ -1,17 +1,25 @@
 <script setup>
 import { useI18n } from 'vue-i18n'
-import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { FolderTree, GitBranch, LayoutDashboard, Library, SlidersHorizontal } from 'lucide-vue-next'
+import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { FolderTree, FolderOpen, LayoutDashboard, Library, SlidersHorizontal } from 'lucide-vue-next'
 import AppIcon from '../ui/AppIcon.vue'
 import EnvironmentOverview from './EnvironmentOverview.vue'
 import EnvironmentResourcePoolManager from './EnvironmentResourcePoolManager.vue'
 import EnvironmentPresetManager from './EnvironmentPresetManager.vue'
 import EnvironmentRuleManager from './EnvironmentRuleManager.vue'
-import EnvironmentRepositoryManager from './EnvironmentRepositoryManager.vue'
+import EnvironmentTargetManager from './EnvironmentTargetManager.vue'
 import EnvironmentDiffPanel from './EnvironmentDiffPanel.vue'
 import {
   AcceptEnvironmentTargetCandidate,
-  ApplyEnvironmentPlans,
+  AddEnvironmentTarget,
+  ApplyEnvironmentTargetPlans,
+  DeleteEnvironmentTarget,
+  GetEnvironmentTargetHistory,
+  GetEnvironmentTargets,
+  PickEnvironmentTargetDirectory,
+  PlanEnvironmentTargets,
+  RollbackEnvironmentTarget,
+  UpdateEnvironmentTarget,
   CancelEnvironmentScan,
   CloneEnvironmentPreset,
   DeleteEnvironmentPoolItem,
@@ -24,9 +32,7 @@ import {
   IgnoreEnvironmentPoolItem,
   OpenEnvironmentSkillArtifact,
   ReadEnvironmentSkillFile,
-  DoctorEnvironments,
   PickDirectoryFrom,
-  PlanEnvironmentRepositories,
   ReplaceEnvironmentPoolItem,
   RestoreIgnoredEnvironmentPoolItem,
   SaveEnvironmentDefaults,
@@ -39,7 +45,7 @@ import {
   StartEnvironmentScan,
 } from '../../../wailsjs/go/main/App'
 import { EventsOff, EventsOn } from '../../../wailsjs/runtime/runtime'
-import { codexModelSuggestions, isEnvironmentStaleError, normalizeEnvironmentDocument } from '../../projectEnvironmentUi.js'
+import { codexModelSuggestions, isEnvironmentStaleError, normalizeEnvironmentDocument, canApplyTarget } from '../../projectEnvironmentUi.js'
 
 const { t } = useI18n()
 
@@ -60,12 +66,13 @@ const pendingScanCompletions = new Map()
 const acceptingCandidates = new Map()
 let scanGeneration = 0
 const scanProgress = ref({})
-const plans = ref([])
-const selectedRepositories = ref(new Set())
+const plans = shallowRef([])
+const targets = ref([])
+const targetError = ref('')
+const targetErrorMessage = computed(() => isEnvironmentStaleError(targetError.value) ? t('environments.pool.errors.stale') : String(targetError.value?.message || targetError.value || ''))
 const applyResults = ref([])
 const planning = ref(false)
 const applying = ref(false)
-const doctorIssues = ref([])
 const modelSuggestions = computed(() => codexModelSuggestions(document.value, plans.value))
 
 const views = [
@@ -73,7 +80,7 @@ const views = [
   { id: 'pool', labelKey: 'environments.views.pool', icon: Library },
   { id: 'presets', labelKey: 'environments.views.presets', icon: SlidersHorizontal },
   { id: 'rules', labelKey: 'environments.views.rules', icon: FolderTree },
-  { id: 'repositories', labelKey: 'environments.views.repositories', icon: GitBranch },
+  { id: 'targets', labelKey: 'environments.views.targets', icon: FolderOpen },
 ]
 
 async function refreshEnvironmentData(generation = scanGeneration) {
@@ -291,42 +298,89 @@ function pickPoolScanRoot() {
   return PickDirectoryFrom('')
 }
 
-async function previewRepositories(paths) {
-  planning.value = true
-  error.value = ''
-  applyResults.value = []
+async function refreshTargets() {
+  targets.value = await GetEnvironmentTargets() || []
+}
+
+watch(activeView, async (view) => {
+  if (view !== 'targets') return
+  targetError.value = ''
+  try { await refreshTargets() } catch (cause) { targetError.value = cause }
+})
+
+async function refreshTargetsAfterMutation() {
+  try { await refreshTargets() } catch (cause) { targetError.value = cause }
+}
+
+async function mutateTarget(operation) {
+  let saved
   try {
-    plans.value = await PlanEnvironmentRepositories({ repositoryPaths: paths, ruleIds: [], session: {} }) || []
+    saved = await acceptDocumentMutation(operation)
   } catch (cause) {
-    error.value = String(cause)
+    if (isEnvironmentStaleError(cause)) await refreshTargetsAfterMutation()
+    throw cause
+  }
+  await refreshTargetsAfterMutation()
+  return saved
+}
+
+function addTarget(draft) {
+  return mutateTarget(() => AddEnvironmentTarget({ ...draft, revision: document.value.revision }))
+}
+
+function saveTarget(draft) {
+  return mutateTarget(() => UpdateEnvironmentTarget({ ...draft, revision: document.value.revision }))
+}
+
+function removeTarget(id) {
+  return mutateTarget(() => DeleteEnvironmentTarget({ revision: document.value.revision, id }))
+}
+
+function loadTargetHistory(targetId) {
+  return GetEnvironmentTargetHistory({ targetId })
+}
+
+async function rollbackTarget(request) {
+  const result = await RollbackEnvironmentTarget(request)
+  const targetId = result.targetId || result.TargetID
+  applyResults.value = [...applyResults.value.filter((item) => (item.targetId || item.TargetID) !== targetId), result]
+  await refreshTargetsAfterMutation()
+  return result
+}
+
+async function previewTargets(targetIds) {
+  if (planning.value || applying.value) return
+  planning.value = true
+  targetError.value = ''
+  try {
+    const next = await PlanEnvironmentTargets({ targetIds }) || []
+    plans.value = next
+    applyResults.value = []
+  } catch (cause) {
+    targetError.value = cause
   } finally {
     planning.value = false
   }
 }
 
 async function applyDisplayedPlans(displayedPlans) {
+  if (applying.value || planning.value || displayedPlans !== plans.value || !displayedPlans.length || !displayedPlans.every(canApplyTarget) || applyResults.value.length) return
   applying.value = true
+  targetError.value = ''
   try {
-    applyResults.value = await ApplyEnvironmentPlans(displayedPlans) || []
-    await refreshEnvironmentData()
+    applyResults.value = await ApplyEnvironmentTargetPlans(displayedPlans) || []
+    await refreshTargets()
   } catch (cause) {
-    error.value = String(cause)
+    targetError.value = cause
   } finally {
     applying.value = false
   }
 }
 
-async function doctorRepositories() {
-  try {
-    doctorIssues.value = await DoctorEnvironments({ repositoryPaths: [], ruleIds: [], session: {} }) || []
-  } catch (cause) {
-    error.value = String(cause)
-  }
-}
-
 function repreviewStale() {
-  const paths = plans.value.flatMap((plan) => (plan.aliases || plan.Aliases || []).map((alias) => alias.path || alias.Path)).filter(Boolean)
-  previewRepositories(paths)
+  const staleIDs = new Set(applyResults.value.filter((result) => (result.status || result.Status) === 'stale').map((result) => result.targetId || result.TargetID))
+  const ids = plans.value.map((plan) => (plan.target || plan.Target).id || (plan.target || plan.Target).ID).filter((id) => staleIDs.has(id))
+  if (ids.length) return previewTargets(ids)
 }
 
 function onScanProgress(payload) {
@@ -397,7 +451,7 @@ onUnmounted(() => {
         :scanning="scanStarting || Boolean(scanID)"
         :progress="scanProgress"
         @scan="startScan"
-        @open-repositories="activeView = 'repositories'"
+        @open-repositories="activeView = 'targets'"
       />
       <EnvironmentResourcePoolManager
         v-else-if="activeView === 'pool'"
@@ -445,17 +499,16 @@ onUnmounted(() => {
         :scan-rule="(id) => startScan([id])"
         :model-suggestions="modelSuggestions"
       />
-      <div v-else-if="activeView === 'repositories'" class="repository-flow" :class="{ previewing: plans.length }">
-        <EnvironmentRepositoryManager
-          :state="state"
-          :rules="document.config.rules"
-          :selection="selectedRepositories"
-          :planning="planning"
-          :doctor-issues="doctorIssues"
-          @update:selection="selectedRepositories = $event"
-          @preview="previewRepositories"
-          @doctor="doctorRepositories"
-        />
+      <div v-else-if="activeView === 'targets'" class="repository-flow" :class="{ previewing: plans.length }">
+        <div class="target-list-flow">
+          <div v-if="targetErrorMessage" class="target-error" role="alert">{{ targetErrorMessage }}</div>
+          <EnvironmentTargetManager
+            :targets="targets" :document="document" :plans="plans" :results="applyResults" :planning="planning || applying"
+            :pick-directory="PickEnvironmentTargetDirectory" :add-target="addTarget" :save-target="saveTarget" :remove-target="removeTarget"
+            :refresh-targets="refreshTargets" :load-history="loadTargetHistory" :rollback="rollbackTarget"
+            @preview="previewTargets"
+          />
+        </div>
         <EnvironmentDiffPanel
           v-if="plans.length"
           :plans="plans"
@@ -479,6 +532,8 @@ onUnmounted(() => {
 .environment-content { min-width: 0; min-height: 0; display: flex; overflow: hidden; }
 .environment-state-message { margin: auto; color: var(--text-muted); }
 .environment-state-message.error { color: var(--danger); }
+.target-list-flow { min-width: 0; min-height: 0; display: flex; flex-direction: column; position: relative; }
+.target-error { color: var(--danger); padding: var(--space-5); overflow-wrap: anywhere; }
 .repository-flow { width: 100%; min-width: 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
 .repository-flow.previewing { grid-template-columns: minmax(420px, 1fr) minmax(400px, .9fr); }
 @media (max-width: 1100px) { .repository-flow.previewing { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(220px, .8fr) minmax(320px, 1.2fr); overflow: auto; } }
