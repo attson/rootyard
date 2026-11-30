@@ -8,7 +8,32 @@ import (
 	"strings"
 )
 
+// TargetPaths contains native Skill roots; tests may inject temporary locations.
+type TargetPaths struct {
+	UserSkills   string
+	SystemSkills string
+}
+
+func defaultTargetPaths() TargetPaths {
+	home, _ := os.UserHomeDir()
+	systemSkills := filepath.Join(string(filepath.Separator), "etc", "codex", "skills")
+	if runtime.GOOS == "windows" {
+		systemSkills = windowsSystemSkillsPath(os.Getenv("ProgramData"), os.TempDir())
+	}
+	return TargetPaths{UserSkills: filepath.Join(home, ".agents", "skills"), SystemSkills: systemSkills}
+}
+
+func windowsSystemSkillsPath(programData, tempDir string) string {
+	if !filepath.IsAbs(programData) {
+		programData = filepath.Join(filepath.VolumeName(tempDir)+string(filepath.Separator), "ProgramData")
+	}
+	return filepath.Join(programData, "Codex", "skills")
+}
+
 type Paths struct {
+	Resources  string `json:"resources"`
+	Skills     string `json:"skills"`
+	Archives   string `json:"archives"`
 	Config     string `json:"config"`
 	State      string `json:"state"`
 	ConfigLock string `json:"configLock"`
@@ -19,7 +44,11 @@ func PathsForConfig(configPath string) Paths {
 	dir := filepath.Dir(configPath)
 	config := filepath.Join(dir, "environments.json")
 	state := filepath.Join(dir, "environment-state.json")
+	resources := filepath.Join(dir, "environment-resources")
 	return Paths{
+		Resources:  resources,
+		Skills:     filepath.Join(resources, "skills"),
+		Archives:   filepath.Join(resources, "archives"),
 		Config:     config,
 		State:      state,
 		ConfigLock: config + ".lock",

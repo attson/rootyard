@@ -468,7 +468,7 @@ func (s *Service) normalizePresetRequestFields(cfg *Config, adapter AdapterName,
 
 func (s *Service) upsertPoolValue(cfg *Config, adapter AdapterName, field, value string) (string, error) {
 	identity := poolIdentity(adapter, field, value)
-	for _, item := range cfg.Pool.Items {
+	for _, item := range cfg.Resources.Settings {
 		if poolIdentity(item.Adapter, item.Field, item.Value) == identity {
 			return item.ID, nil
 		}
@@ -478,8 +478,8 @@ func (s *Service) upsertPoolValue(cfg *Config, adapter AdapterName, field, value
 		return "", err
 	}
 	timestamp := s.now().UTC().Format(time.RFC3339Nano)
-	cfg.Pool.Ignored = removeIgnoredIdentity(cfg.Pool.Ignored, identity)
-	cfg.Pool.Items = append(cfg.Pool.Items, PoolItem{
+	cfg.Resources.IgnoredSettings = removeIgnoredIdentity(cfg.Resources.IgnoredSettings, identity)
+	cfg.Resources.Settings = append(cfg.Resources.Settings, PoolItem{
 		ID: id, Adapter: adapter, Field: field, Value: value,
 		CreatedAt: timestamp, UpdatedAt: timestamp,
 	})

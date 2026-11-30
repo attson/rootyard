@@ -116,12 +116,12 @@ func snapshotPoolCandidates(adapter AdapterName, snapshot Snapshot) ([]poolCandi
 func (s *Service) importPoolCandidates(ctx context.Context, revision string, candidates []poolCandidate, warnings []Issue) (PoolImportResult, error) {
 	result := PoolImportResult{AddedItemIDs: []string{}, Invalid: countPoolCandidateValidationIssues(warnings)}
 	_, err := s.store.Update(ctx, revision, func(cfg *Config) error {
-		active := make(map[string]struct{}, len(cfg.Pool.Items))
-		for _, item := range cfg.Pool.Items {
+		active := make(map[string]struct{}, len(cfg.Resources.Settings))
+		for _, item := range cfg.Resources.Settings {
 			active[poolIdentity(item.Adapter, item.Field, item.Value)] = struct{}{}
 		}
-		ignored := make(map[string]struct{}, len(cfg.Pool.Ignored))
-		for _, item := range cfg.Pool.Ignored {
+		ignored := make(map[string]struct{}, len(cfg.Resources.IgnoredSettings))
+		for _, item := range cfg.Resources.IgnoredSettings {
 			ignored[poolIdentity(item.Adapter, item.Field, item.Value)] = struct{}{}
 		}
 		timestamp := s.now().UTC().Format(time.RFC3339Nano)
@@ -139,7 +139,7 @@ func (s *Service) importPoolCandidates(ctx context.Context, revision string, can
 			if err != nil {
 				return err
 			}
-			cfg.Pool.Items = append(cfg.Pool.Items, PoolItem{
+			cfg.Resources.Settings = append(cfg.Resources.Settings, PoolItem{
 				ID: id, Adapter: candidate.Adapter, Field: candidate.Field, Value: candidate.Value,
 				CreatedAt: timestamp, UpdatedAt: timestamp,
 			})

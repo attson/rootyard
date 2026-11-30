@@ -52,10 +52,10 @@ func TestEnvironmentPoolMutationsDelegateAndPropagateStaleErrors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(doc.Config.Pool.Items) != 1 {
-		t.Fatalf("pool = %+v", doc.Config.Pool)
+	if len(doc.Config.Resources.Settings) != 1 {
+		t.Fatalf("pool = %+v", doc.Config.Resources)
 	}
-	itemID := doc.Config.Pool.Items[0].ID
+	itemID := doc.Config.Resources.Settings[0].ID
 	name := "Company"
 	doc, err = app.SaveEnvironmentPoolItem(projectenv.SavePoolItemRequest{
 		Revision: doc.Revision,
@@ -65,15 +65,15 @@ func TestEnvironmentPoolMutationsDelegateAndPropagateStaleErrors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if doc.Config.Pool.Items[0].Name != name {
-		t.Fatalf("item = %+v", doc.Config.Pool.Items[0])
+	if doc.Config.Resources.Settings[0].Name != name {
+		t.Fatalf("item = %+v", doc.Config.Resources.Settings[0])
 	}
 	doc, err = app.IgnoreEnvironmentPoolItem(projectenv.IgnorePoolItemRequest{Revision: doc.Revision, ID: itemID})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(doc.Config.Pool.Items) != 0 || len(doc.Config.Pool.Ignored) != 1 {
-		t.Fatalf("pool = %+v", doc.Config.Pool)
+	if len(doc.Config.Resources.Settings) != 0 || len(doc.Config.Resources.IgnoredSettings) != 1 {
+		t.Fatalf("pool = %+v", doc.Config.Resources)
 	}
 	doc, err = app.RestoreIgnoredEnvironmentPoolItem(projectenv.RestoreIgnoredPoolItemRequest{
 		Revision: doc.Revision,
@@ -84,7 +84,7 @@ func TestEnvironmentPoolMutationsDelegateAndPropagateStaleErrors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	itemID = doc.Config.Pool.Items[0].ID
+	itemID = doc.Config.Resources.Settings[0].ID
 	doc, err = app.ReplaceEnvironmentPoolItem(projectenv.ReplacePoolItemRequest{
 		Revision:     doc.Revision,
 		ID:           itemID,
@@ -96,18 +96,18 @@ func TestEnvironmentPoolMutationsDelegateAndPropagateStaleErrors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(doc.Config.Pool.Items) != 1 || doc.Config.Pool.Items[0].Value != "replacement@example.com" {
-		t.Fatalf("pool = %+v", doc.Config.Pool)
+	if len(doc.Config.Resources.Settings) != 1 || doc.Config.Resources.Settings[0].Value != "replacement@example.com" {
+		t.Fatalf("pool = %+v", doc.Config.Resources)
 	}
 	doc, err = app.DeleteEnvironmentPoolItem(projectenv.DeletePoolItemRequest{
 		Revision: doc.Revision,
-		ID:       doc.Config.Pool.Items[0].ID,
+		ID:       doc.Config.Resources.Settings[0].ID,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(doc.Config.Pool.Items) != 0 {
-		t.Fatalf("pool = %+v", doc.Config.Pool)
+	if len(doc.Config.Resources.Settings) != 0 {
+		t.Fatalf("pool = %+v", doc.Config.Resources)
 	}
 	_, err = app.SaveEnvironmentPoolItem(projectenv.SavePoolItemRequest{
 		Revision: initialRevision,

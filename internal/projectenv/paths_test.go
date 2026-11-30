@@ -3,6 +3,7 @@ package projectenv
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -11,6 +12,9 @@ func TestPathsForConfigUsesSiblingEnvironmentFiles(t *testing.T) {
 	paths := PathsForConfig(configPath)
 	dir := filepath.Dir(configPath)
 
+	if paths.Resources != filepath.Join(dir, "environment-resources") || paths.Skills != filepath.Join(dir, "environment-resources", "skills") || paths.Archives != filepath.Join(dir, "environment-resources", "archives") {
+		t.Fatalf("resource paths = %+v", paths)
+	}
 	if paths.Config != filepath.Join(dir, "environments.json") {
 		t.Fatalf("Config = %q", paths.Config)
 	}
@@ -68,5 +72,36 @@ func TestPathContainsUsesPathComponents(t *testing.T) {
 	}
 	if PathContains(root, filepath.Join(string(filepath.Separator), "work", "api-old")) {
 		t.Fatal("string prefix must not count as path ancestry")
+	}
+}
+
+func TestDefaultTargetPathsAreAbsoluteNativeLocations(t *testing.T) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	roots := defaultTargetPaths()
+	if roots.UserSkills != filepath.Join(home, ".agents", "skills") || !filepath.IsAbs(roots.UserSkills) || !filepath.IsAbs(roots.SystemSkills) {
+		t.Fatalf("roots=%+v", roots)
+	}
+	if runtime.GOOS != "windows" && roots.SystemSkills != "/etc/codex/skills" {
+		t.Fatalf("system=%q", roots.SystemSkills)
+	}
+}
+
+func TestWindowsSystemSkillsPathUsesAbsoluteProgramDataOrVolumeFallback(t *testing.T) {
+	shared := filepath.Join(t.TempDir(), "shared")
+	temp := t.TempDir()
+	for _, tc := range []struct{ name, programData, want string }{
+		{"configured", shared, filepath.Join(shared, "Codex", "skills")},
+		{"missing", "", filepath.Join(filepath.VolumeName(temp)+string(filepath.Separator), "ProgramData", "Codex", "skills")},
+		{"relative", "relative", filepath.Join(filepath.VolumeName(temp)+string(filepath.Separator), "ProgramData", "Codex", "skills")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := windowsSystemSkillsPath(tc.programData, temp)
+			if got != tc.want || !filepath.IsAbs(got) {
+				t.Fatalf("got=%q want=%q", got, tc.want)
+			}
+		})
 	}
 }

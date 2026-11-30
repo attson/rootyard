@@ -50,7 +50,7 @@ func TestRunEnvCLIPresetDefaultsAndRuleCRUD(t *testing.T) {
 		t.Fatal(err)
 	}
 	preset := doc.Config.Presets[0]
-	if doc.Config.Version != 2 || len(doc.Config.Pool.Items) != 2 ||
+	if doc.Config.Version != 3 || len(doc.Config.Resources.Settings) != 2 ||
 		preset.Git["user.name"].PoolItemID == "" || preset.Git["user.name"].Value != "" ||
 		preset.Git["user.signingKey"].Mode != projectenv.ModeClear ||
 		preset.Codex["model"].PoolItemID == "" || preset.Codex["model"].Value != "" ||

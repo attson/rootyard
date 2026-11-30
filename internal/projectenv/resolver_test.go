@@ -14,10 +14,10 @@ func configWithPoolReference(adapter AdapterName, field, value string) Config {
 		preset.Codex[field] = FieldIntent{Mode: ModeSet, PoolItemID: item.ID}
 	}
 	return Config{
-		Version: 2,
-		Pool: Pool{
-			Items:   []PoolItem{item},
-			Ignored: []IgnoredPoolItem{},
+		Version: 3,
+		Resources: Resources{
+			Settings:        []PoolItem{item},
+			IgnoredSettings: []IgnoredPoolItem{},
 		},
 		Defaults: LayerConfig{PresetID: preset.ID},
 		Presets:  []Preset{preset},
@@ -42,8 +42,8 @@ func TestResolveExpandsPresetPoolReferenceWithPresetSource(t *testing.T) {
 
 func TestResolveLayersPresetRuleAndSession(t *testing.T) {
 	cfg := Config{
-		Version: 2,
-		Pool: Pool{Items: []PoolItem{
+		Version: 3,
+		Resources: Resources{Settings: []PoolItem{
 			validPoolItem("pool_company_email", AdapterGit, "user.email", "company@example.com"),
 		}},
 		Defaults: LayerConfig{Git: FieldMap{
@@ -81,8 +81,8 @@ func TestResolveLayersPresetRuleAndSession(t *testing.T) {
 
 func TestResolveAppliesDefaultsPresetBeforeInlineAndTracksSource(t *testing.T) {
 	cfg := Config{
-		Version: 2,
-		Pool: Pool{Items: []PoolItem{
+		Version: 3,
+		Resources: Resources{Settings: []PoolItem{
 			validPoolItem("pool_name", AdapterGit, "user.name", "Preset Name"),
 			validPoolItem("pool_email", AdapterGit, "user.email", "preset@example.com"),
 		}},
@@ -110,7 +110,7 @@ func TestResolveAppliesDefaultsPresetBeforeInlineAndTracksSource(t *testing.T) {
 func TestResolveOrdersMatchingRulesOuterToInner(t *testing.T) {
 	root := t.TempDir()
 	inner := filepath.Join(root, "team", "api")
-	cfg := Config{Version: 2, Rules: []Rule{
+	cfg := Config{Version: 3, Rules: []Rule{
 		{ID: "inner", Name: "Inner", Path: filepath.Join(root, "team"), Recursive: true, Git: FieldMap{
 			"user.email": {Mode: ModeSet, Value: "inner@example.com"},
 		}},
@@ -133,7 +133,7 @@ func TestResolveOrdersMatchingRulesOuterToInner(t *testing.T) {
 
 func TestResolveExactRuleDoesNotMatchDescendant(t *testing.T) {
 	root := t.TempDir()
-	cfg := Config{Version: 2, Rules: []Rule{{
+	cfg := Config{Version: 3, Rules: []Rule{{
 		ID: "exact", Path: root, Recursive: false,
 		Git: FieldMap{"user.name": {Mode: ModeSet, Value: "Exact"}},
 	}}}
@@ -157,7 +157,7 @@ func TestResolveExactRuleDoesNotMatchDescendant(t *testing.T) {
 func TestResolveInheritLeavesPriorValueAndClearReplacesIt(t *testing.T) {
 	root := t.TempDir()
 	cfg := Config{
-		Version: 2,
+		Version: 3,
 		Defaults: LayerConfig{Git: FieldMap{
 			"user.name":  {Mode: ModeSet, Value: "Default"},
 			"user.email": {Mode: ModeSet, Value: "default@example.com"},
@@ -181,7 +181,7 @@ func TestResolveInheritLeavesPriorValueAndClearReplacesIt(t *testing.T) {
 }
 
 func TestResolveRejectsMissingPreset(t *testing.T) {
-	cfg := Config{Version: 2, Defaults: LayerConfig{PresetID: "missing"}}
+	cfg := Config{Version: 3, Defaults: LayerConfig{PresetID: "missing"}}
 	if _, err := Resolve(cfg, t.TempDir(), EnvironmentFields{}); !IsCode(err, ErrPresetNotFound) {
 		t.Fatalf("err = %v", err)
 	}
@@ -190,8 +190,8 @@ func TestResolveRejectsMissingPreset(t *testing.T) {
 func TestResolveLayersGitAndCodexIndependently(t *testing.T) {
 	root := t.TempDir()
 	cfg := Config{
-		Version: 2,
-		Pool: Pool{Items: []PoolItem{
+		Version: 3,
+		Resources: Resources{Settings: []PoolItem{
 			validPoolItem("pool_email", AdapterGit, "user.email", "dev@example.com"),
 			validPoolItem("pool_model", AdapterCodex, "model", "company-model"),
 		}},

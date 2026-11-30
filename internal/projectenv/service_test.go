@@ -141,8 +141,8 @@ func TestServiceSavePresetUpsertsConcreteRequestValuesAsReferences(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(saved.Config.Pool.Items) != 2 {
-		t.Fatalf("pool = %+v", saved.Config.Pool.Items)
+	if len(saved.Config.Resources.Settings) != 2 {
+		t.Fatalf("pool = %+v", saved.Config.Resources.Settings)
 	}
 	preset := saved.Config.Presets[0]
 	for key, intent := range map[string]FieldIntent{
@@ -161,8 +161,8 @@ func TestServiceSavePresetUpsertsConcreteRequestValuesAsReferences(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(updated.Config.Pool.Items) != 2 {
-		t.Fatalf("duplicate concrete request created pool items: %+v", updated.Config.Pool.Items)
+	if len(updated.Config.Resources.Settings) != 2 {
+		t.Fatalf("duplicate concrete request created pool items: %+v", updated.Config.Resources.Settings)
 	}
 }
 
@@ -181,7 +181,7 @@ func TestServiceSavePresetConcreteValueRestoresIgnoredIdentity(t *testing.T) {
 	}
 	ignored, err := service.IgnorePoolItem(ctx, IgnorePoolItemRequest{
 		Revision: created.Revision,
-		ID:       created.Config.Pool.Items[0].ID,
+		ID:       created.Config.Resources.Settings[0].ID,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -195,7 +195,7 @@ func TestServiceSavePresetConcreteValueRestoresIgnoredIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(saved.Config.Pool.Items) != 1 || len(saved.Config.Pool.Ignored) != 0 || saved.Config.Presets[0].Git["user.email"].PoolItemID == "" {
+	if len(saved.Config.Resources.Settings) != 1 || len(saved.Config.Resources.IgnoredSettings) != 0 || saved.Config.Presets[0].Git["user.email"].PoolItemID == "" {
 		t.Fatalf("config = %+v", saved.Config)
 	}
 }
@@ -217,16 +217,16 @@ func TestServicePoolLifecycleAndIgnoreRestore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(created.Config.Pool.Items) != 1 || created.Config.Pool.Items[0].Name != "Company email" {
-		t.Fatalf("created pool = %+v", created.Config.Pool)
+	if len(created.Config.Resources.Settings) != 1 || created.Config.Resources.Settings[0].Name != "Company email" {
+		t.Fatalf("created pool = %+v", created.Config.Resources)
 	}
-	item := created.Config.Pool.Items[0]
+	item := created.Config.Resources.Settings[0]
 	ignored, err := service.IgnorePoolItem(ctx, IgnorePoolItemRequest{Revision: created.Revision, ID: item.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(ignored.Config.Pool.Items) != 0 || len(ignored.Config.Pool.Ignored) != 1 {
-		t.Fatalf("ignored pool = %+v", ignored.Config.Pool)
+	if len(ignored.Config.Resources.Settings) != 0 || len(ignored.Config.Resources.IgnoredSettings) != 1 {
+		t.Fatalf("ignored pool = %+v", ignored.Config.Resources)
 	}
 	restored, err := service.RestoreIgnoredPoolItem(ctx, RestoreIgnoredPoolItemRequest{
 		Revision: ignored.Revision,
@@ -238,11 +238,11 @@ func TestServicePoolLifecycleAndIgnoreRestore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(restored.Config.Pool.Items) != 1 || len(restored.Config.Pool.Ignored) != 0 {
-		t.Fatalf("restored pool = %+v", restored.Config.Pool)
+	if len(restored.Config.Resources.Settings) != 1 || len(restored.Config.Resources.IgnoredSettings) != 0 {
+		t.Fatalf("restored pool = %+v", restored.Config.Resources)
 	}
-	if restored.Config.Pool.Items[0].ID == item.ID || restored.Config.Pool.Items[0].Name != "Restored email" {
-		t.Fatalf("restored item = %+v", restored.Config.Pool.Items[0])
+	if restored.Config.Resources.Settings[0].ID == item.ID || restored.Config.Resources.Settings[0].Name != "Restored email" {
+		t.Fatalf("restored item = %+v", restored.Config.Resources.Settings[0])
 	}
 }
 
@@ -259,7 +259,7 @@ func TestServicePoolEditDeleteAndDuplicateProtection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	item := created.Config.Pool.Items[0]
+	item := created.Config.Resources.Settings[0]
 	if _, err := service.SavePoolItem(ctx, SavePoolItemRequest{
 		Revision: created.Revision,
 		Adapter:  adapterPointer(AdapterCodex),
@@ -280,7 +280,7 @@ func TestServicePoolEditDeleteAndDuplicateProtection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	editedItem := edited.Config.Pool.Items[0]
+	editedItem := edited.Config.Resources.Settings[0]
 	if editedItem.Value != "gpt-6-mini" || editedItem.Name != "Fast model" || editedItem.CreatedAt != item.CreatedAt || editedItem.UpdatedAt == item.UpdatedAt {
 		t.Fatalf("edited item = %+v", editedItem)
 	}
@@ -288,8 +288,8 @@ func TestServicePoolEditDeleteAndDuplicateProtection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(deleted.Config.Pool.Items) != 0 {
-		t.Fatalf("items = %+v", deleted.Config.Pool.Items)
+	if len(deleted.Config.Resources.Settings) != 0 {
+		t.Fatalf("items = %+v", deleted.Config.Resources.Settings)
 	}
 }
 
@@ -306,7 +306,7 @@ func TestServicePoolInUseAllowsMetadataOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	item := saved.Config.Pool.Items[0]
+	item := saved.Config.Resources.Settings[0]
 	metadata, err := service.SavePoolItem(ctx, SavePoolItemRequest{
 		Revision: saved.Revision,
 		ID:       item.ID,
@@ -315,8 +315,8 @@ func TestServicePoolInUseAllowsMetadataOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if metadata.Config.Pool.Items[0].Name != "Company email" {
-		t.Fatalf("item = %+v", metadata.Config.Pool.Items[0])
+	if metadata.Config.Resources.Settings[0].Name != "Company email" {
+		t.Fatalf("item = %+v", metadata.Config.Resources.Settings[0])
 	}
 	for name, mutate := range map[string]func() error{
 		"identity edit": func() error {
@@ -360,7 +360,7 @@ func TestServiceReplacePoolItemMigratesConfirmedReferencesAtomically(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	source := doc.Config.Pool.Items[0]
+	source := doc.Config.Resources.Settings[0]
 	firstID := doc.Config.Presets[0].ID
 	secondID := doc.Config.Presets[1].ID
 	partial, err := service.ReplacePoolItem(ctx, ReplacePoolItemRequest{
@@ -371,8 +371,8 @@ func TestServiceReplacePoolItemMigratesConfirmedReferencesAtomically(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(partial.Config.Pool.Items) != 2 {
-		t.Fatalf("items = %+v", partial.Config.Pool.Items)
+	if len(partial.Config.Resources.Settings) != 2 {
+		t.Fatalf("items = %+v", partial.Config.Resources.Settings)
 	}
 	targetID := partial.Config.Presets[0].Git["user.email"].PoolItemID
 	if targetID == source.ID || partial.Config.Presets[1].Git["user.email"].PoolItemID != source.ID {
@@ -400,8 +400,8 @@ func TestServiceReplacePoolItemMigratesConfirmedReferencesAtomically(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(finished.Config.Pool.Items) != 1 || finished.Config.Pool.Items[0].ID != targetID {
-		t.Fatalf("items = %+v", finished.Config.Pool.Items)
+	if len(finished.Config.Resources.Settings) != 1 || finished.Config.Resources.Settings[0].ID != targetID {
+		t.Fatalf("items = %+v", finished.Config.Resources.Settings)
 	}
 	for _, preset := range finished.Config.Presets {
 		if preset.Git["user.email"].PoolItemID != targetID {
@@ -546,13 +546,13 @@ func TestServiceScanImportsOnlyWhitelistedMainConfigValues(t *testing.T) {
 		t.Fatal(err)
 	}
 	identities := map[string]bool{}
-	for _, item := range after.Config.Pool.Items {
+	for _, item := range after.Config.Resources.Settings {
 		identities[poolIdentity(item.Adapter, item.Field, item.Value)] = true
 	}
 	if !identities[poolIdentity(AdapterGit, "user.email", "main@example.com")] ||
 		!identities[poolIdentity(AdapterCodex, "sandbox_mode", "workspace-write")] ||
 		len(identities) != 2 {
-		t.Fatalf("pool items = %+v", after.Config.Pool.Items)
+		t.Fatalf("pool items = %+v", after.Config.Resources.Settings)
 	}
 }
 
@@ -576,8 +576,8 @@ func TestServiceScanDeduplicatesExactPoolIdentities(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(doc.Config.Pool.Items) != 1 {
-		t.Fatalf("pool items = %+v", doc.Config.Pool.Items)
+	if len(doc.Config.Resources.Settings) != 1 {
+		t.Fatalf("pool items = %+v", doc.Config.Resources.Settings)
 	}
 }
 
@@ -618,7 +618,7 @@ func TestServiceScanCountsIgnoredPoolIdentitiesWithoutReadding(t *testing.T) {
 	}
 	doc, err = service.IgnorePoolItem(context.Background(), IgnorePoolItemRequest{
 		Revision: doc.Revision,
-		ID:       doc.Config.Pool.Items[0].ID,
+		ID:       doc.Config.Resources.Settings[0].ID,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -634,8 +634,8 @@ func TestServiceScanCountsIgnoredPoolIdentitiesWithoutReadding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(after.Config.Pool.Items) != 0 || len(after.Config.Pool.Ignored) != 1 {
-		t.Fatalf("pool = %+v", after.Config.Pool)
+	if len(after.Config.Resources.Settings) != 0 || len(after.Config.Resources.IgnoredSettings) != 1 {
+		t.Fatalf("pool = %+v", after.Config.Resources)
 	}
 }
 
@@ -674,8 +674,8 @@ func TestServiceScanCancellationDoesNotMutatePool(t *testing.T) {
 	if loadErr != nil {
 		t.Fatal(loadErr)
 	}
-	if len(doc.Config.Pool.Items) != 0 {
-		t.Fatalf("pool items = %+v", doc.Config.Pool.Items)
+	if len(doc.Config.Resources.Settings) != 0 {
+		t.Fatalf("pool items = %+v", doc.Config.Resources.Settings)
 	}
 }
 
@@ -704,8 +704,8 @@ func TestServiceScanRejectsStaleRevisionWithoutPoolAdditions(t *testing.T) {
 	if loadErr != nil {
 		t.Fatal(loadErr)
 	}
-	if len(doc.Config.Pool.Items) != 1 || doc.Config.Pool.Items[0].Field != field {
-		t.Fatalf("pool items = %+v", doc.Config.Pool.Items)
+	if len(doc.Config.Resources.Settings) != 1 || doc.Config.Resources.Settings[0].Field != field {
+		t.Fatalf("pool items = %+v", doc.Config.Resources.Settings)
 	}
 }
 
@@ -728,7 +728,7 @@ func TestServiceScanDoesNotMutatePoolWithoutExplicitCollection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if doc.Revision != revision || len(doc.Config.Pool.Items) != 0 {
+	if doc.Revision != revision || len(doc.Config.Resources.Settings) != 0 {
 		t.Fatalf("document = %+v", doc)
 	}
 }

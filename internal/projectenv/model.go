@@ -1,5 +1,49 @@
 package projectenv
 
+const CurrentConfigVersion = 3
+const UserTargetID = "target_user"
+const SystemTargetID = "target_system"
+
+type ResourceKind string
+
+const (
+	ResourceSetting ResourceKind = "setting"
+	ResourceSkill   ResourceKind = "skill"
+)
+
+type SkillResource struct {
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	Description string   `json:"description,omitempty"`
+	ContentHash string   `json:"contentHash"`
+	Artifact    string   `json:"artifact"`
+	Files       []string `json:"files"`
+	CreatedAt   string   `json:"createdAt"`
+}
+
+type Resources struct {
+	Settings        []PoolItem        `json:"settings"`
+	IgnoredSettings []IgnoredPoolItem `json:"ignoredSettings"`
+	Skills          []SkillResource   `json:"skills"`
+}
+
+type TargetKind string
+
+const (
+	TargetUser      TargetKind = "user"
+	TargetSystem    TargetKind = "system"
+	TargetDirectory TargetKind = "directory"
+)
+
+type ManagedTarget struct {
+	ID        string     `json:"id"`
+	Kind      TargetKind `json:"kind"`
+	Path      string     `json:"path"`
+	Name      string     `json:"name,omitempty"`
+	PresetID  string     `json:"presetId,omitempty"`
+	CreatedAt string     `json:"createdAt"`
+}
+
 type Mode string
 
 const (
@@ -80,6 +124,7 @@ type Preset struct {
 	Description string   `json:"description,omitempty"`
 	Git         FieldMap `json:"git,omitempty"`
 	Codex       FieldMap `json:"codex,omitempty"`
+	SkillIDs    []string `json:"skillIds"`
 }
 
 type Rule struct {
@@ -94,11 +139,12 @@ type Rule struct {
 }
 
 type Config struct {
-	Version  int         `json:"version"`
-	Pool     Pool        `json:"pool"`
-	Defaults LayerConfig `json:"defaults"`
-	Presets  []Preset    `json:"presets"`
-	Rules    []Rule      `json:"rules"`
+	Version   int             `json:"version"`
+	Resources Resources       `json:"resources"`
+	Defaults  LayerConfig     `json:"defaults"`
+	Presets   []Preset        `json:"presets"`
+	Rules     []Rule          `json:"rules"`
+	Targets   []ManagedTarget `json:"targets"`
 }
 
 type Document struct {

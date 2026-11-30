@@ -1,20 +1,26 @@
 package projectenv
 
 import (
+	"encoding/hex"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 )
 
 func ValidateConfig(cfg Config) error {
-	if cfg.Version != 2 {
+	if cfg.Version != CurrentConfigVersion {
 		return newError(ErrUnsupportedVersion, "unsupported project environment version", fmt.Sprintf("version %d", cfg.Version))
 	}
-	pool, err := validatePool(cfg.Pool)
+	pool, err := validatePool(Pool{Items: cfg.Resources.Settings, Ignored: cfg.Resources.IgnoredSettings})
 	if err != nil {
 		return err
 	}
 
+	skills, err := validateSkills(cfg.Resources.Skills)
+	if err != nil {
+		return err
+	}
 	presets := make(map[string]Preset, len(cfg.Presets))
 	for _, preset := range cfg.Presets {
 		if strings.TrimSpace(preset.ID) == "" || strings.TrimSpace(preset.Name) == "" {
@@ -27,6 +33,9 @@ func ValidateConfig(cfg Config) error {
 			return err
 		}
 		if err := validatePresetFields(AdapterCodex, preset.Codex, pool); err != nil {
+			return err
+		}
+		if err := validatePresetSkills(preset.SkillIDs, skills); err != nil {
 			return err
 		}
 		presets[preset.ID] = preset
@@ -71,7 +80,7 @@ func ValidateConfig(cfg Config) error {
 		}
 	}
 
-	return nil
+	return validateTargets(cfg.Targets, presets)
 }
 
 func ValidateEnvironmentFields(fields EnvironmentFields) error {
@@ -308,4 +317,119 @@ func oneOf(value string, allowed ...string) bool {
 		}
 	}
 	return false
+}
+
+func safeResourceRelativePath(path string) bool {
+	return path != "" && path != "." && !filepath.IsAbs(path) && filepath.Clean(path) == path && !strings.HasPrefix(path, "..")
+}
+
+func validateSkills(skills []SkillResource) (map[string]SkillResource, error) {
+	byID := make(map[string]SkillResource, len(skills))
+	identities := make(map[string]struct{}, len(skills))
+	for _, skill := range skills {
+		if strings.TrimSpace(skill.ID) == "" || strings.TrimSpace(skill.Name) == "" {
+			return nil, newError(ErrInvalidEnvironment, "Skill ID and name are required", skill.ID)
+		}
+		if _, ok := byID[skill.ID]; ok {
+			return nil, newError(ErrInvalidEnvironment, "duplicate Skill ID", skill.ID)
+		}
+		hash, err := hex.DecodeString(skill.ContentHash)
+		if err != nil || len(hash) != 32 {
+			return nil, newError(ErrInvalidEnvironment, "Skill content hash must be SHA256", skill.ID)
+		}
+		identity := skill.Name + "\x00" + strings.ToLower(skill.ContentHash)
+		if _, ok := identities[identity]; ok {
+			return nil, newError(ErrInvalidEnvironment, "duplicate Skill version", skill.ID)
+		}
+		identities[identity] = struct{}{}
+		if !safeResourceRelativePath(skill.Artifact) {
+			return nil, newError(ErrInvalidEnvironment, "unsafe Skill artifact path", skill.Artifact)
+		}
+		if err := validateUTCTimestamp(skill.CreatedAt, "Skill createdAt"); err != nil {
+			return nil, err
+		}
+		files := make(map[string]struct{}, len(skill.Files))
+		for _, file := range skill.Files {
+			if !safeResourceRelativePath(file) {
+				return nil, newError(ErrInvalidEnvironment, "unsafe Skill file path", file)
+			}
+			if _, ok := files[file]; ok {
+				return nil, newError(ErrInvalidEnvironment, "duplicate Skill file", file)
+			}
+			files[file] = struct{}{}
+		}
+		if _, ok := files["SKILL.md"]; !ok {
+			return nil, newError(ErrInvalidEnvironment, "Skill requires SKILL.md", skill.ID)
+		}
+		byID[skill.ID] = skill
+	}
+	return byID, nil
+}
+
+func validatePresetSkills(ids []string, skills map[string]SkillResource) error {
+	seen := make(map[string]struct{}, len(ids))
+	names := make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		if _, ok := seen[id]; ok {
+			return newError(ErrInvalidEnvironment, "duplicate preset Skill ID", id)
+		}
+		seen[id] = struct{}{}
+		skill, ok := skills[id]
+		if !ok {
+			return newError(ErrInvalidEnvironment, "preset Skill not found", id)
+		}
+		if _, ok := names[skill.Name]; ok {
+			return newError(ErrInvalidEnvironment, "conflicting preset Skill versions", skill.Name)
+		}
+		names[skill.Name] = struct{}{}
+	}
+	return nil
+}
+
+func validateTargets(targets []ManagedTarget, presets map[string]Preset) error {
+	ids := make(map[string]struct{}, len(targets))
+	paths := make(map[string]string, len(targets))
+	for _, target := range targets {
+		if strings.TrimSpace(target.ID) == "" {
+			return newError(ErrInvalidEnvironment, "target ID is required", "")
+		}
+		if _, ok := ids[target.ID]; ok {
+			return newError(ErrInvalidEnvironment, "duplicate target ID", target.ID)
+		}
+		ids[target.ID] = struct{}{}
+		switch target.Kind {
+		case TargetUser:
+			if target.ID != UserTargetID {
+				return newError(ErrInvalidEnvironment, "invalid built-in user target ID", target.ID)
+			}
+		case TargetSystem:
+			if target.ID != SystemTargetID {
+				return newError(ErrInvalidEnvironment, "invalid built-in system target ID", target.ID)
+			}
+		case TargetDirectory:
+			if target.ID == UserTargetID || target.ID == SystemTargetID {
+				return newError(ErrInvalidEnvironment, "reserved target ID", target.ID)
+			}
+		default:
+			return newError(ErrInvalidEnvironment, "invalid target kind", string(target.Kind))
+		}
+		if !filepath.IsAbs(target.Path) {
+			return newError(ErrInvalidEnvironment, "target path must be absolute", target.Path)
+		}
+		path, err := canonicalPathWithoutIO(target.Path)
+		if err != nil {
+			return newError(ErrInvalidEnvironment, "invalid target path", target.Path)
+		}
+		if existing, ok := paths[path]; ok {
+			return newError(ErrInvalidEnvironment, "duplicate target path", existing+" and "+target.ID)
+		}
+		paths[path] = target.ID
+		if err := validateUTCTimestamp(target.CreatedAt, "target createdAt"); err != nil {
+			return err
+		}
+		if err := validatePresetReference(target.PresetID, presets); err != nil {
+			return err
+		}
+	}
+	return nil
 }

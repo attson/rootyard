@@ -49,11 +49,11 @@ type RestoreIgnoredPoolItemRequest struct {
 func (s *Service) SavePoolItem(ctx context.Context, request SavePoolItemRequest) (Document, error) {
 	return s.store.Update(ctx, request.Revision, func(cfg *Config) error {
 		if request.ID != "" {
-			index := findPoolItemIndex(cfg.Pool.Items, request.ID)
+			index := findPoolItemIndex(cfg.Resources.Settings, request.ID)
 			if index < 0 {
 				return newError(ErrPoolItemNotFound, "configuration pool item not found", request.ID)
 			}
-			current := cfg.Pool.Items[index]
+			current := cfg.Resources.Settings[index]
 			next := current
 			if request.Adapter != nil {
 				next.Adapter = *request.Adapter
@@ -79,13 +79,13 @@ func (s *Service) SavePoolItem(ctx context.Context, request SavePoolItemRequest)
 				if poolItemIsReferenced(*cfg, current.ID) {
 					return newError(ErrPoolItemInUse, "configuration pool item is referenced by a preset", current.ID)
 				}
-				if duplicate := findPoolIdentity(cfg.Pool.Items, nextIdentity); duplicate >= 0 && duplicate != index {
-					return newError(ErrDuplicatePoolItem, "configuration pool item already exists", cfg.Pool.Items[duplicate].ID)
+				if duplicate := findPoolIdentity(cfg.Resources.Settings, nextIdentity); duplicate >= 0 && duplicate != index {
+					return newError(ErrDuplicatePoolItem, "configuration pool item already exists", cfg.Resources.Settings[duplicate].ID)
 				}
-				cfg.Pool.Ignored = removeIgnoredIdentity(cfg.Pool.Ignored, nextIdentity)
+				cfg.Resources.IgnoredSettings = removeIgnoredIdentity(cfg.Resources.IgnoredSettings, nextIdentity)
 			}
 			next.UpdatedAt = s.now().UTC().Format(time.RFC3339Nano)
-			cfg.Pool.Items[index] = next
+			cfg.Resources.Settings[index] = next
 			return nil
 		}
 
@@ -96,10 +96,10 @@ func (s *Service) SavePoolItem(ctx context.Context, request SavePoolItemRequest)
 			return err
 		}
 		identity := poolIdentity(*request.Adapter, *request.Field, *request.Value)
-		if index := findPoolIdentity(cfg.Pool.Items, identity); index >= 0 {
-			return newError(ErrDuplicatePoolItem, "configuration pool item already exists", cfg.Pool.Items[index].ID)
+		if index := findPoolIdentity(cfg.Resources.Settings, identity); index >= 0 {
+			return newError(ErrDuplicatePoolItem, "configuration pool item already exists", cfg.Resources.Settings[index].ID)
 		}
-		cfg.Pool.Ignored = removeIgnoredIdentity(cfg.Pool.Ignored, identity)
+		cfg.Resources.IgnoredSettings = removeIgnoredIdentity(cfg.Resources.IgnoredSettings, identity)
 		id, err := s.idGenerator("pool_")
 		if err != nil {
 			return err
@@ -115,37 +115,37 @@ func (s *Service) SavePoolItem(ctx context.Context, request SavePoolItemRequest)
 		if request.Description != nil {
 			item.Description = *request.Description
 		}
-		cfg.Pool.Items = append(cfg.Pool.Items, item)
+		cfg.Resources.Settings = append(cfg.Resources.Settings, item)
 		return nil
 	})
 }
 
 func (s *Service) DeletePoolItem(ctx context.Context, request DeletePoolItemRequest) (Document, error) {
 	return s.store.Update(ctx, request.Revision, func(cfg *Config) error {
-		index := findPoolItemIndex(cfg.Pool.Items, request.ID)
+		index := findPoolItemIndex(cfg.Resources.Settings, request.ID)
 		if index < 0 {
 			return newError(ErrPoolItemNotFound, "configuration pool item not found", request.ID)
 		}
 		if poolItemIsReferenced(*cfg, request.ID) {
 			return newError(ErrPoolItemInUse, "configuration pool item is referenced by a preset", request.ID)
 		}
-		cfg.Pool.Items = append(cfg.Pool.Items[:index], cfg.Pool.Items[index+1:]...)
+		cfg.Resources.Settings = append(cfg.Resources.Settings[:index], cfg.Resources.Settings[index+1:]...)
 		return nil
 	})
 }
 
 func (s *Service) IgnorePoolItem(ctx context.Context, request IgnorePoolItemRequest) (Document, error) {
 	return s.store.Update(ctx, request.Revision, func(cfg *Config) error {
-		index := findPoolItemIndex(cfg.Pool.Items, request.ID)
+		index := findPoolItemIndex(cfg.Resources.Settings, request.ID)
 		if index < 0 {
 			return newError(ErrPoolItemNotFound, "configuration pool item not found", request.ID)
 		}
-		item := cfg.Pool.Items[index]
+		item := cfg.Resources.Settings[index]
 		if poolItemIsReferenced(*cfg, item.ID) {
 			return newError(ErrPoolItemInUse, "configuration pool item is referenced by a preset", item.ID)
 		}
-		cfg.Pool.Items = append(cfg.Pool.Items[:index], cfg.Pool.Items[index+1:]...)
-		cfg.Pool.Ignored = append(cfg.Pool.Ignored, IgnoredPoolItem{
+		cfg.Resources.Settings = append(cfg.Resources.Settings[:index], cfg.Resources.Settings[index+1:]...)
+		cfg.Resources.IgnoredSettings = append(cfg.Resources.IgnoredSettings, IgnoredPoolItem{
 			Adapter: item.Adapter, Field: item.Field, Value: item.Value,
 			IgnoredAt: s.now().UTC().Format(time.RFC3339Nano),
 		})
@@ -159,38 +159,38 @@ func (s *Service) RestoreIgnoredPoolItem(ctx context.Context, request RestoreIgn
 			return err
 		}
 		identity := poolIdentity(request.Adapter, request.Field, request.Value)
-		index := findIgnoredIdentity(cfg.Pool.Ignored, identity)
+		index := findIgnoredIdentity(cfg.Resources.IgnoredSettings, identity)
 		if index < 0 {
 			return newError(ErrIgnoredPoolItemNotFound, "ignored configuration pool item not found", request.Field)
 		}
-		if active := findPoolIdentity(cfg.Pool.Items, identity); active >= 0 {
-			return newError(ErrDuplicatePoolItem, "configuration pool item already exists", cfg.Pool.Items[active].ID)
+		if active := findPoolIdentity(cfg.Resources.Settings, identity); active >= 0 {
+			return newError(ErrDuplicatePoolItem, "configuration pool item already exists", cfg.Resources.Settings[active].ID)
 		}
 		id, err := s.idGenerator("pool_")
 		if err != nil {
 			return err
 		}
 		timestamp := s.now().UTC().Format(time.RFC3339Nano)
-		cfg.Pool.Items = append(cfg.Pool.Items, PoolItem{
+		cfg.Resources.Settings = append(cfg.Resources.Settings, PoolItem{
 			ID: id, Adapter: request.Adapter, Field: request.Field, Value: request.Value,
 			Name: request.Name, Description: request.Description,
 			CreatedAt: timestamp, UpdatedAt: timestamp,
 		})
-		cfg.Pool.Ignored = append(cfg.Pool.Ignored[:index], cfg.Pool.Ignored[index+1:]...)
+		cfg.Resources.IgnoredSettings = append(cfg.Resources.IgnoredSettings[:index], cfg.Resources.IgnoredSettings[index+1:]...)
 		return nil
 	})
 }
 
 func (s *Service) ReplacePoolItem(ctx context.Context, request ReplacePoolItemRequest) (Document, error) {
 	return s.store.Update(ctx, request.Revision, func(cfg *Config) error {
-		sourceIndex := findPoolItemIndex(cfg.Pool.Items, request.ID)
+		sourceIndex := findPoolItemIndex(cfg.Resources.Settings, request.ID)
 		if sourceIndex < 0 {
 			return newError(ErrPoolItemNotFound, "configuration pool item not found", request.ID)
 		}
 		if err := validatePoolValue(request.Adapter, request.Field, request.Value); err != nil {
 			return err
 		}
-		source := cfg.Pool.Items[sourceIndex]
+		source := cfg.Resources.Settings[sourceIndex]
 		targetIdentity := poolIdentity(request.Adapter, request.Field, request.Value)
 		if targetIdentity == poolIdentity(source.Adapter, source.Field, source.Value) {
 			return newError(ErrDuplicatePoolItem, "replacement must use a different pool identity", source.ID)
@@ -211,10 +211,10 @@ func (s *Service) ReplacePoolItem(ctx context.Context, request ReplacePoolItemRe
 			return newError(ErrPoolItemInUse, "all preset references must migrate before deleting the source pool item", source.ID)
 		}
 
-		targetIndex := findPoolIdentity(cfg.Pool.Items, targetIdentity)
+		targetIndex := findPoolIdentity(cfg.Resources.Settings, targetIdentity)
 		var targetID string
 		if targetIndex >= 0 {
-			targetID = cfg.Pool.Items[targetIndex].ID
+			targetID = cfg.Resources.Settings[targetIndex].ID
 		} else {
 			id, err := s.idGenerator("pool_")
 			if err != nil {
@@ -222,8 +222,8 @@ func (s *Service) ReplacePoolItem(ctx context.Context, request ReplacePoolItemRe
 			}
 			timestamp := s.now().UTC().Format(time.RFC3339Nano)
 			targetID = id
-			cfg.Pool.Ignored = removeIgnoredIdentity(cfg.Pool.Ignored, targetIdentity)
-			cfg.Pool.Items = append(cfg.Pool.Items, PoolItem{
+			cfg.Resources.IgnoredSettings = removeIgnoredIdentity(cfg.Resources.IgnoredSettings, targetIdentity)
+			cfg.Resources.Settings = append(cfg.Resources.Settings, PoolItem{
 				ID: id, Adapter: request.Adapter, Field: request.Field, Value: request.Value,
 				Name: request.Name, Description: request.Description,
 				CreatedAt: timestamp, UpdatedAt: timestamp,
@@ -236,8 +236,8 @@ func (s *Service) ReplacePoolItem(ctx context.Context, request ReplacePoolItemRe
 			rewritePoolReference(&cfg.Presets[index], source.ID, targetID)
 		}
 		if request.DeleteSource {
-			sourceIndex = findPoolItemIndex(cfg.Pool.Items, source.ID)
-			cfg.Pool.Items = append(cfg.Pool.Items[:sourceIndex], cfg.Pool.Items[sourceIndex+1:]...)
+			sourceIndex = findPoolItemIndex(cfg.Resources.Settings, source.ID)
+			cfg.Resources.Settings = append(cfg.Resources.Settings[:sourceIndex], cfg.Resources.Settings[sourceIndex+1:]...)
 		}
 		return nil
 	})
