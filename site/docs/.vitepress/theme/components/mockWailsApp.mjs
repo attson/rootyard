@@ -859,6 +859,7 @@ export async function UpdateProjectCommand() {}
 
 
 const environmentTargetHistory = new Map()
+const environmentTargetPlans = new Map()
 const environmentCandidates = new Map()
 const demoSkillMarkdown = '---\nname: review\ndescription: Review changed code\n---\nReview the changes.\n'
 
@@ -875,7 +876,18 @@ export async function ReadEnvironmentSkillFile(request) {
 export async function OpenEnvironmentSkillArtifact(request) { environmentSkill(request.skillId) }
 export async function PickEnvironmentTargetDirectory() { return '/Users/demo/selected-target' }
 function targetView(target) {
-  return { target, capabilities: { git: false, codex: false, skills: true, available: true }, effectivePresetId: target.presetId || demoEnvironment.config.defaults.presetId || '', effectiveSource: { kind: target.presetId ? 'target' : 'default' } }
+  let presetId = target.presetId || ''
+  let effectiveSource = presetId ? { kind: 'target', id: target.id } : { kind: '' }
+  if (!presetId && target.kind === 'directory') {
+    const rules = demoEnvironment.config.rules.filter((rule) => rule.path === target.path || (rule.recursive && target.path.startsWith(`${rule.path}/`)))
+      .sort((left, right) => left.path.length - right.path.length || left.path.localeCompare(right.path))
+    for (const rule of rules) {
+      if (!rule.presetId) continue
+      presetId = rule.presetId
+      effectiveSource = { kind: 'rule', id: rule.id, name: rule.name || '' }
+    }
+  }
+  return { target, capabilities: { git: false, codex: false, skills: true, available: true }, effectivePresetId: presetId, effectiveSource }
 }
 export async function GetEnvironmentTargets() { return clone(demoEnvironment.config.targets.map(targetView)) }
 export async function AddEnvironmentTarget(request) {
@@ -929,7 +941,17 @@ export async function PlanEnvironmentTargets(request) {
   return clone(ids.map((id) => {
     const target = demoEnvironment.config.targets.find((item) => item.id === id)
     if (!target) throw new Error('target_not_found')
-    return { id: `plan_demo_${++environmentId}`, revision: demoEnvironment.revision, fingerprint: `demo-${environmentId}`, target, effectivePresetId: targetView(target).effectivePresetId, settingPlans: [], observedSettingFingerprints: {}, skills: { nativePath: target.kind === 'directory' ? `${target.path}/.agents/skills` : target.path, fingerprint: `demo-skills-${environmentId}`, desiredIds: [], changes: [], warnings: [], blockers: [] }, warnings: [], blockers: [], authorizationRequired: target.kind === 'system' }
+    const effectivePresetId = targetView(target).effectivePresetId
+    const preset = demoEnvironment.config.presets.find((item) => item.id === effectivePresetId)
+    const desiredIds = [...(preset?.skillIds || [])]
+    const nativePath = target.kind === 'directory' ? `${target.path}/.agents/skills` : target.path
+    const changes = desiredIds.map((resourceId) => {
+      const skill = environmentSkill(resourceId)
+      return { name: skill.name, path: `${nativePath}/${skill.name}`, resourceId, linkTarget: `/Users/demo/.config/rootyard/environment-resources/${skill.artifact}`, operation: 'add_link' }
+    }).sort((left, right) => left.name.localeCompare(right.name))
+    const plan = { id: `plan_demo_${++environmentId}`, revision: demoEnvironment.revision, fingerprint: `demo-${environmentId}`, target, effectivePresetId, settingPlans: [], observedSettingFingerprints: {}, skills: { nativePath, fingerprint: `demo-skills-${environmentId}`, desiredIds, changes, warnings: [], blockers: [] }, warnings: [], blockers: [], authorizationRequired: target.kind === 'system' }
+    environmentTargetPlans.set(plan.id, clone(plan))
+    return plan
   }))
 }
 function demoTargetResult(targetId, planId, status, extra = {}) {
@@ -939,8 +961,28 @@ function demoTargetResult(targetId, planId, status, extra = {}) {
   environmentTargetHistory.set(targetId, history)
   return clone(result)
 }
+function canonicalPlanContent(value) {
+  if (Array.isArray(value)) return value.map(canonicalPlanContent)
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonicalPlanContent(value[key])]))
+  }
+  return value
+}
+function samePlanContent(left, right) {
+  return JSON.stringify(canonicalPlanContent(left)) === JSON.stringify(canonicalPlanContent(right))
+}
+function rejectedTargetPlan(plan, detail) {
+  return { applyId: '', targetId: plan?.target?.id || '', status: 'blocked', providerResults: [], issues: [{ code: 'invalid_environment', message: 'Target plan does not match the issued preview', detail, blocking: true }], rolledBack: false, createdAt: '', planId: plan?.id || '', rollbackOf: '', archive: '' }
+}
 export async function ApplyEnvironmentTargetPlans(plans) {
-  return plans.map((plan) => demoTargetResult(plan.target.id, plan.id, plan.revision !== demoEnvironment.revision ? 'stale' : plan.authorizationRequired ? 'blocked' : 'unchanged'))
+  return plans.map((plan) => {
+    const issued = environmentTargetPlans.get(plan?.id)
+    if (!issued) return rejectedTargetPlan(plan, 'Unknown plan ID')
+    if (plan.fingerprint !== issued.fingerprint) return rejectedTargetPlan(plan, 'Changed fingerprint')
+    if (!samePlanContent(plan.target, issued.target)) return rejectedTargetPlan(plan, 'Changed target')
+    if (!samePlanContent(plan, issued)) return rejectedTargetPlan(plan, 'Changed plan content')
+    return demoTargetResult(issued.target.id, issued.id, issued.revision !== demoEnvironment.revision ? 'stale' : issued.authorizationRequired ? 'blocked' : 'unchanged')
+  })
 }
 export async function GetEnvironmentTargetHistory(request) { return clone(environmentTargetHistory.get(request.targetId) || []) }
 export async function RollbackEnvironmentTarget(request) {

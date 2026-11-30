@@ -1748,7 +1748,7 @@ export namespace projectenv {
 	        this.version = source["version"];
 	        this.ruleScans = this.convertValues(source["ruleScans"], RuleScanState);
 	        this.repositories = this.convertValues(source["repositories"], RepositoryRecord);
-	        this.targetHistory = this.convertValues(source["targetHistory"], Array<TargetApplyResult>, true);
+	        this.targetHistory = Object.fromEntries(Object.entries(source["targetHistory"] ?? {}).map(([id, history]) => [id, ((history ?? []) as any[]).map(result => new TargetApplyResult(result))]));
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

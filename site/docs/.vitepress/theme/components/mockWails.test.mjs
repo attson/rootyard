@@ -374,3 +374,94 @@ test('mock resource cancellation emits a terminal ResourceScanResult', async () 
     assert.equal(mock.CancelEnvironmentScan(scanId), false)
   } finally { stop() }
 })
+
+// Break: planning dropped the effective Preset's exact Skill resource IDs.
+test('mock target Skill plans retain exact selections and add-link operations', async () => {
+  let document = await mock.GetEnvironmentDocument()
+  document = await mock.SaveEnvironmentPreset({ revision: document.revision, name: 'Selected Skills', skillIds: ['skill_demo_review'] })
+  const presetId = document.config.presets.at(-1).id
+  document = await mock.AddEnvironmentTarget({ revision: document.revision, path: '/Users/demo/skill-plan-target', name: 'Skill plan' })
+  const targetId = document.config.targets.at(-1).id
+  document = await mock.UpdateEnvironmentTarget({ revision: document.revision, id: targetId, presetId })
+  const [plan] = await mock.PlanEnvironmentTargets({ targetIds: [targetId] })
+  assert.equal(plan.effectivePresetId, presetId)
+  assert.deepEqual(plan.skills.desiredIds, ['skill_demo_review'])
+  assert.deepEqual(plan.skills.changes, [{
+    name: 'review', path: '/Users/demo/skill-plan-target/.agents/skills/review',
+    resourceId: 'skill_demo_review',
+    linkTarget: '/Users/demo/.config/rootyard/environment-resources/skills/skill_demo_review',
+    operation: 'add_link',
+  }])
+  plan.skills.desiredIds.push('client-only')
+  assert.deepEqual((await mock.GetEnvironmentDocument()).config.presets.find((item) => item.id === presetId).skillIds, ['skill_demo_review'])
+})
+
+test('mock Skill planning follows target and directory-rule selections without inheriting setting defaults', async () => {
+  let document = await mock.GetEnvironmentDocument()
+  document = await mock.SaveEnvironmentDefaults({ revision: document.revision, presetId: 'preset-acme' })
+  document = await mock.AddEnvironmentTarget({ revision: document.revision, path: '/Users/demo/rule-skill-target/child' })
+  const targetId = document.config.targets.at(-1).id
+  let [plan] = await mock.PlanEnvironmentTargets({ targetIds: [targetId] })
+  assert.deepEqual(plan.skills.desiredIds, [])
+  assert.deepEqual(plan.skills.changes, [])
+  document = await mock.SaveEnvironmentRule({ revision: document.revision, path: '/Users/demo/rule-skill-target', recursive: true, presetId: 'preset-acme', git: {}, codex: {} })
+  ;[plan] = await mock.PlanEnvironmentTargets({ targetIds: [targetId] })
+  assert.deepEqual(plan.skills.desiredIds, ['skill_demo_review'])
+  assert.equal(plan.skills.changes[0].operation, 'add_link')
+  document = await mock.UpdateEnvironmentTarget({ revision: document.revision, id: 'target_user', presetId: 'preset-acme' })
+  ;[plan] = await mock.PlanEnvironmentTargets({ targetIds: ['target_user'] })
+  assert.deepEqual(plan.skills.desiredIds, ['skill_demo_review'])
+  assert.equal(plan.skills.changes[0].path, '/Users/demo/.agents/skills/review')
+  document = await mock.UpdateEnvironmentTarget({ revision: document.revision, id: 'target_user', presetId: '' })
+  ;[plan] = await mock.PlanEnvironmentTargets({ targetIds: ['target_user'] })
+  assert.deepEqual(plan.skills.desiredIds, [])
+  assert.deepEqual(plan.skills.changes, [])
+})
+
+// Break: accepting client-modified plans bypasses the displayed authoritative preview.
+test('mock apply rejects altered fingerprints, plan IDs, targets, and content without history', async (t) => {
+  let document = await mock.GetEnvironmentDocument()
+  document = await mock.AddEnvironmentTarget({ revision: document.revision, path: '/Users/demo/plan-authority-a' })
+  const firstId = document.config.targets.at(-1).id
+  document = await mock.AddEnvironmentTarget({ revision: document.revision, path: '/Users/demo/plan-authority-b' })
+  const secondId = document.config.targets.at(-1).id
+  const mutations = [
+    ['fingerprint', (plan) => { plan.fingerprint = 'client-fingerprint' }],
+    ['fabricated plan ID', (plan) => { plan.id = 'plan_client_only' }],
+    ['another issued plan ID', (plan, other) => { plan.id = other.id }],
+    ['target ID', (plan) => { plan.target.id = secondId }],
+    ['target path', (plan) => { plan.target.path = '/Users/demo/changed-target' }],
+    ['Skill content', (plan) => { plan.skills.desiredIds = ['skill_demo_review'] }],
+  ]
+  for (const [name, mutate] of mutations) {
+    await t.test(name, async () => {
+      const [plan, other] = await mock.PlanEnvironmentTargets({ targetIds: [firstId, secondId] })
+      const beforeFirst = await mock.GetEnvironmentTargetHistory({ targetId: firstId })
+      const beforeSecond = await mock.GetEnvironmentTargetHistory({ targetId: secondId })
+      mutate(plan, other)
+      const [result] = await mock.ApplyEnvironmentTargetPlans([plan])
+      assert.equal(result.status, 'blocked')
+      assert.equal(result.applyId, '')
+      assert.equal(result.issues[0].blocking, true)
+      assert.deepEqual(await mock.GetEnvironmentTargetHistory({ targetId: firstId }), beforeFirst)
+      assert.deepEqual(await mock.GetEnvironmentTargetHistory({ targetId: secondId }), beforeSecond)
+    })
+  }
+})
+
+test('mock apply keeps valid displayed plans independent of invalid batch entries', async () => {
+  let document = await mock.GetEnvironmentDocument()
+  document = await mock.AddEnvironmentTarget({ revision: document.revision, path: '/Users/demo/independent-plan-a' })
+  const firstId = document.config.targets.at(-1).id
+  document = await mock.AddEnvironmentTarget({ revision: document.revision, path: '/Users/demo/independent-plan-b' })
+  const secondId = document.config.targets.at(-1).id
+  const [first, second] = await mock.PlanEnvironmentTargets({ targetIds: [firstId, secondId] })
+  const invalidFirst = structuredClone(first)
+  invalidFirst.id = 'fabricated-first'
+  const invalidSecond = structuredClone(second)
+  invalidSecond.fingerprint = 'changed-second'
+  const results = await mock.ApplyEnvironmentTargetPlans([invalidFirst, first, invalidSecond, second])
+  assert.deepEqual(results.map((result) => result.status), ['blocked', 'unchanged', 'blocked', 'unchanged'])
+  assert.deepEqual(await mock.GetEnvironmentTargetHistory({ targetId: firstId }), [results[1]])
+  assert.deepEqual(await mock.GetEnvironmentTargetHistory({ targetId: secondId }), [results[3]])
+})

@@ -16,8 +16,16 @@ import (
 func newTestApp(t *testing.T) *App {
 	t.Helper()
 	cfgPath := filepath.Join(t.TempDir(), "config.json")
-	roots := projectenv.TargetPaths{UserSkills: filepath.Join(t.TempDir(), ".agents", "skills"), SystemSkills: filepath.Join(t.TempDir(), "codex", "skills")}
-	if _, err := projectenv.NewStore(cfgPath, roots).Load(context.Background()); err != nil {
+	base := filepath.Dir(cfgPath)
+	roots := projectenv.TargetPaths{UserSkills: filepath.Join(base, ".agents", "skills"), SystemSkills: filepath.Join(base, "codex", "skills")}
+	environments := projectenv.NewStore(cfgPath, roots)
+	doc, err := environments.Load(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Load of an absent config is read-only. Persist the injected built-ins so
+	// the actual App service loads these roots before inspecting native files.
+	if _, err := environments.Update(context.Background(), doc.Revision, func(*projectenv.Config) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	return NewAppWithConfig(cfgPath)

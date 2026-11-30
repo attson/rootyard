@@ -62,6 +62,7 @@ func TestEnvironmentPoolMutationsDelegateAndPropagateStaleErrors(t *testing.T) {
 		t.Fatalf("pool = %+v", doc.Config.Resources)
 	}
 	itemID := doc.Config.Resources.Settings[0].ID
+	staleRevision := doc.Revision
 	name := "Company"
 	doc, err = app.SaveEnvironmentPoolItem(projectenv.SavePoolItemRequest{
 		Revision: doc.Revision,
@@ -116,7 +117,7 @@ func TestEnvironmentPoolMutationsDelegateAndPropagateStaleErrors(t *testing.T) {
 		t.Fatalf("pool = %+v", doc.Config.Resources)
 	}
 	_, err = app.SaveEnvironmentPoolItem(projectenv.SavePoolItemRequest{
-		Revision: initialRevision,
+		Revision: staleRevision,
 		Adapter:  &adapter,
 		Field:    &field,
 		Value:    &value,
@@ -484,5 +485,32 @@ func TestEnvironmentTargetDirectoryPickerDoesNotRegister(t *testing.T) {
 	after, err := app.GetEnvironmentDocument()
 	if err != nil || !reflect.DeepEqual(before, after) {
 		t.Fatalf("picker changed document = %+v, %v", after, err)
+	}
+}
+
+// Break: a temporary Store.Load does not install its native roots into the App.
+func TestEnvironmentTargetFixtureUsesTemporaryBuiltInRoots(t *testing.T) {
+	app := newTestApp(t)
+	base := filepath.Dir(app.configPath)
+	want := []string{filepath.Join(base, ".agents", "skills"), filepath.Join(base, "codex", "skills")}
+	// Guard metadata before GetEnvironmentTargets inspects capabilities, so this
+	// regression cannot stat any real native Skill directory when it fails.
+	doc, err := app.GetEnvironmentDocument()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, path := range want {
+		if doc.Config.Targets[i].Path != path {
+			t.Fatalf("App built-in %d path = %q, want temporary %q", i, doc.Config.Targets[i].Path, path)
+		}
+	}
+	views, err := app.GetEnvironmentTargets()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, path := range want {
+		if views[i].Target.Path != path {
+			t.Fatalf("App target view %d = %q, want %q", i, views[i].Target.Path, path)
+		}
 	}
 }
