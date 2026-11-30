@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"sync"
 	"time"
 )
 
@@ -87,6 +88,9 @@ type Service struct {
 	adapterByName map[string]Adapter
 	idGenerator   func(string) (string, error)
 	now           func() time.Time
+
+	pendingCandidatesMu sync.Mutex
+	pendingCandidates   map[string]PendingTargetCandidate
 }
 
 func NewService(configPath string, adapters ...Adapter) *Service {
