@@ -198,7 +198,7 @@ func (x *targetExecutor) apply(ctx context.Context, plan TargetPlan) TargetApply
 		r.Issues = append(r.Issues, transactionIssue("validate native target boundaries", err))
 		return x.finish(r)
 	}
-	unlockNative, err := lockNativeTransactions(ctx, transactionPlanTargets(plan))
+	ctx, unlockNative, err := AcquireAdapterTransaction(ctx, transactionPlanTargets(plan))
 	if err != nil {
 		r.Issues = append(r.Issues, transactionIssue("lock native target transaction", err))
 		return x.finish(r)
@@ -209,7 +209,11 @@ func (x *targetExecutor) apply(ctx context.Context, plan TargetPlan) TargetApply
 		r.Status = TargetApplyUnchanged
 		return x.finish(r)
 	}
-	manifest, err := captureArchive(ctx, x.s.store.paths, ArchiveManifest{ApplyID: r.ApplyID, TargetID: r.TargetID, CreatedAt: r.CreatedAt, Target: plan.Target, SelectedSkillIDs: append([]string{}, plan.Skills.DesiredIDs...), Entries: entries})
+	before := map[string]string{}
+	for _, setting := range plan.SettingPlans {
+		before[setting.Adapter] = setting.Snapshot.Fingerprint
+	}
+	manifest, err := captureArchive(ctx, x.s.store.paths, ArchiveManifest{ApplyID: r.ApplyID, TargetID: r.TargetID, CreatedAt: r.CreatedAt, Target: plan.Target, SelectedSkillIDs: append([]string{}, plan.Skills.DesiredIDs...), Entries: entries, ProviderFingerprints: before})
 	if err != nil {
 		r.Issues = append(r.Issues, transactionIssue("archive target resources", err))
 		return x.finish(r)
@@ -235,7 +239,7 @@ func (x *targetExecutor) apply(ctx context.Context, plan TargetPlan) TargetApply
 			r.Status = TargetApplyStale
 		}
 		r.Issues = append(r.Issues, transactionIssue(message, err))
-		x.compensate(&r, manifest, touched, false, transactionPlanTargets(plan))
+		x.compensate(&r, manifest, touched, transactionPlanTargets(plan))
 		return x.finish(r)
 	}
 	for _, setting := range plan.SettingPlans {
@@ -245,16 +249,18 @@ func (x *targetExecutor) apply(ctx context.Context, plan TargetPlan) TargetApply
 		if err := ctx.Err(); err != nil {
 			return fail("publish target provider", err)
 		}
-		touched = append(touched, setting.Adapter) // Include adapters that fail after a rename.
 		provider := x.s.adapterByName[setting.Adapter].Apply(ctx, setting)
 		r.ProviderResults = append(r.ProviderResults, provider)
+		if provider.PublicationStarted {
+			touched = append(touched, setting.Adapter)
+		} else {
+			if err := cleanupArchiveParents(x.s.store.paths, manifest, setting.Adapter); err != nil {
+				r.Issues = append(r.Issues, transactionIssue("clean unpublished "+setting.Adapter+" parents", err))
+			}
+		}
 		if provider.Status != ApplySuccess && provider.Status != ApplyUnchanged {
 			if provider.Status == ApplyStale {
-				touched = touched[:len(touched)-1] // Stale adapters have not published.
 				return fail("publish "+setting.Adapter, newError(ErrStalePlan, "provider changed after preview", setting.Adapter))
-			}
-			if provider.Status == ApplyBlocked {
-				touched = touched[:len(touched)-1]
 			}
 			return fail("publish "+setting.Adapter, fmt.Errorf("provider returned %s", provider.Status))
 		}
@@ -267,22 +273,24 @@ func (x *targetExecutor) apply(ctx context.Context, plan TargetPlan) TargetApply
 			r = fail("recheck Skills before publication", err)
 			return r
 		}
-		touched = append(touched, "skills")
-		if err := publishSkills(ctx, plan, func() error {
+		started, err := publishSkills(ctx, plan, func() error {
 			if err := x.stage(ctx, "skills_staged"); err != nil {
 				return err
 			}
 			return x.checkSkills(ctx, plan)
-		}); err != nil {
-			if IsCode(err, ErrStalePlan) {
-				touched = touched[:len(touched)-1]
+		})
+		if started {
+			touched = append(touched, "skills")
+		}
+		if err != nil {
+			if !started {
 				if cleanupErr := cleanupArchiveParents(x.s.store.paths, manifest, "skills"); cleanupErr != nil {
 					r.Issues = append(r.Issues, transactionIssue("remove newly created Skill parents", cleanupErr))
 				}
 			}
 			return fail("publish Skills", err)
 		}
-		r.ProviderResults = append(r.ProviderResults, ApplyResult{Target: Target{Adapter: "skills", ID: plan.Target.ID, ConfigPath: plan.Skills.NativePath}, Status: ApplySuccess, Changes: []Change{}, Issues: []Issue{}})
+		r.ProviderResults = append(r.ProviderResults, ApplyResult{PublicationStarted: started, Target: Target{Adapter: "skills", ID: plan.Target.ID, ConfigPath: plan.Skills.NativePath}, Status: ApplySuccess, Changes: []Change{}, Issues: []Issue{}})
 		if err := x.stage(ctx, "skills"); err != nil {
 			return fail("publish Skills", err)
 		}
@@ -320,26 +328,38 @@ func (x *targetExecutor) authorizationBlocked(result TargetApplyResult) TargetAp
 	return x.finish(result)
 }
 
-func (x *targetExecutor) compensate(result *TargetApplyResult, manifest ArchiveManifest, providers []string, locksHeld bool, targets []Target) {
+func (x *targetExecutor) compensate(result *TargetApplyResult, manifest ArchiveManifest, providers []string, targets []Target) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	complete := true
 	for i := len(providers) - 1; i >= 0; i-- {
 		err := func() error {
-			if !locksHeld {
-				selected := []Target{}
+			if providers[i] == "codex" {
+				var native Target
 				for _, target := range targets {
-					if target.Adapter == providers[i] {
-						selected = append(selected, target)
+					if target.Adapter == "codex" {
+						native = target
+						break
 					}
 				}
-				unlock, err := lockRestoreTargets(ctx, selected)
+				current, err := x.s.adapterByName["codex"].Inspect(ctx, native)
 				if err != nil {
 					return err
 				}
-				defer unlock()
+				if current.Fingerprint == manifest.ProviderFingerprints["codex"] {
+					return cleanupArchiveParents(x.s.store.paths, manifest, "codex")
+				}
+				expected := ""
+				for _, provider := range result.ProviderResults {
+					if provider.Target.Adapter == "codex" && provider.PublicationStarted {
+						expected = provider.Fingerprint
+					}
+				}
+				if expected == "" || current.Fingerprint != expected {
+					return newError(ErrStalePlan, "Codex changed after transaction publication; restore codex refused", native.ConfigPath)
+				}
 			}
-			return restoreArchiveProvider(ctx, x.s.store.paths, manifest, providers[i])
+			return restoreArchiveProvider(ctx, x.s.store.paths, manifest, providers[i], nil)
 		}()
 		if err != nil {
 			complete = false
@@ -421,56 +441,58 @@ func validateTransactionPlan(plan TargetPlan) error {
 	return nil
 }
 
-func publishSkills(ctx context.Context, plan TargetPlan, verify func() error) error {
+func publishSkills(ctx context.Context, plan TargetPlan, verify func() error) (bool, error) {
 	parent, err := openTransactionDir(filepath.Dir(plan.Skills.NativePath), true)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer parent.Close()
 	stage, err := transactionName()
 	if err != nil {
-		return err
+		return false, err
 	}
 	if err := transactionMkdir(parent, stage, 0700); err != nil {
-		return err
+		return false, err
 	}
 	defer removeTransactionEntry(parent, stage)
 	dir, err := openSkillChild(parent, stage, true)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer dir.Close()
 	for _, change := range plan.Skills.Changes {
 		if err := ctx.Err(); err != nil {
-			return err
+			return false, err
 		}
 		if change.Operation == SkillArchiveEntry {
 			continue
 		}
 		if change.ResourceID == "" || change.LinkTarget == "" {
-			return fmt.Errorf("missing desired Skill artifact")
+			return false, fmt.Errorf("missing desired Skill artifact")
 		}
 		if err := transactionSymlink(dir, change.Name, change.LinkTarget); err != nil {
-			return err
+			return false, err
 		}
 	}
 	if info, err := transactionInfo(parent, filepath.Base(plan.Skills.NativePath)); err == nil {
-		if err := dir.Chmod(info.Mode()); err != nil {
-			return err
+		if err := transactionChmodDirectory(dir, info.Mode()); err != nil {
+			return false, err
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
+		return false, err
 	}
 	if err := syncTransactionDir(dir); err != nil {
-		return err
+		return false, err
 	}
 	if err := ctx.Err(); err != nil {
-		return err
+		return false, err
 	}
 	if err := verify(); err != nil {
-		return err
+		return false, err
 	}
-	return swapTransactionEntry(parent, stage, filepath.Base(plan.Skills.NativePath))
+	started := false
+	err = swapTransactionEntry(parent, stage, filepath.Base(plan.Skills.NativePath), func() { started = true })
+	return started, err
 }
 
 func (s *Service) RollbackTarget(ctx context.Context, request RollbackTargetRequest) TargetApplyResult {
@@ -540,19 +562,24 @@ func (x *targetExecutor) rollback(ctx context.Context, request RollbackTargetReq
 		r.Issues = append(r.Issues, transactionIssue("identify rollback providers", err))
 		return x.finish(r)
 	}
-	unlockNative, err := lockNativeTransactions(ctx, targets)
+	ctx, unlockNative, err := AcquireAdapterTransaction(ctx, targets)
 	if err != nil {
 		r.Issues = append(r.Issues, transactionIssue("lock native rollback transaction", err))
 		return x.finish(r)
 	}
 	defer unlockNative()
-	unlockRestore, err := lockRestoreTargets(ctx, targets)
-	if err != nil {
-		r.Issues = append(r.Issues, transactionIssue("lock native rollback providers", err))
-		return x.finish(r)
+	before := map[string]string{}
+	for _, native := range targets {
+		if native.Adapter == "codex" {
+			snapshot, err := x.s.adapterByName["codex"].Inspect(ctx, native)
+			if err != nil {
+				r.Issues = append(r.Issues, transactionIssue("inspect rollback safety state", err))
+				return x.finish(r)
+			}
+			before["codex"] = snapshot.Fingerprint
+		}
 	}
-	defer unlockRestore()
-	safety, err := captureArchive(ctx, x.s.store.paths, ArchiveManifest{ApplyID: r.ApplyID, TargetID: r.TargetID, CreatedAt: r.CreatedAt, Target: target, SelectedSkillIDs: []string{}, Entries: append([]ArchiveEntry{}, manifest.Entries...)})
+	safety, err := captureArchive(ctx, x.s.store.paths, ArchiveManifest{ApplyID: r.ApplyID, TargetID: r.TargetID, CreatedAt: r.CreatedAt, Target: target, SelectedSkillIDs: []string{}, Entries: append([]ArchiveEntry{}, manifest.Entries...), ProviderFingerprints: before})
 	if err != nil {
 		r.Issues = append(r.Issues, transactionIssue("archive current target before rollback", err))
 		return x.finish(r)
@@ -562,7 +589,7 @@ func (x *targetExecutor) rollback(ctx context.Context, request RollbackTargetReq
 	fail := func(message string, err error) TargetApplyResult {
 		r.Status = TargetApplyFailed
 		r.Issues = append(r.Issues, transactionIssue(message, err))
-		x.compensate(&r, safety, touched, true, targets)
+		x.compensate(&r, safety, touched, targets)
 		return x.finish(r)
 	}
 	if err := x.stage(ctx, "archive"); err != nil {
@@ -579,11 +606,21 @@ func (x *targetExecutor) rollback(ctx context.Context, request RollbackTargetReq
 		if !present {
 			continue
 		}
-		touched = append(touched, provider)
-		if err := restoreArchiveProvider(ctx, x.s.store.paths, manifest, provider); err != nil {
+		r.ProviderResults = append(r.ProviderResults, ApplyResult{Fingerprint: manifest.ProviderFingerprints[provider], Target: Target{Adapter: provider, ID: target.ID}, Status: ApplyFailed, Changes: []Change{}, Issues: []Issue{}})
+		index := len(r.ProviderResults) - 1
+		beforePublish := func() {
+			if !r.ProviderResults[index].PublicationStarted {
+				r.ProviderResults[index].PublicationStarted = true
+				touched = append(touched, provider)
+			}
+		}
+		if err := restoreArchiveProvider(ctx, x.s.store.paths, manifest, provider, beforePublish); err != nil {
+			if !r.ProviderResults[index].PublicationStarted {
+				err = errors.Join(err, cleanupArchiveParents(x.s.store.paths, safety, provider))
+			}
 			return fail("rollback "+provider, err)
 		}
-		r.ProviderResults = append(r.ProviderResults, ApplyResult{Target: Target{Adapter: provider, ID: target.ID}, Status: ApplySuccess, Changes: []Change{}, Issues: []Issue{}})
+		r.ProviderResults[index].Status = ApplySuccess
 		if err := x.stage(ctx, provider); err != nil {
 			return fail("rollback "+provider, err)
 		}

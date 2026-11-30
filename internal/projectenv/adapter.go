@@ -88,9 +88,12 @@ const (
 )
 
 type ApplyResult struct {
-	Target      Target      `json:"target"`
-	Status      ApplyStatus `json:"status"`
-	Fingerprint string      `json:"fingerprint,omitempty"`
-	Changes     []Change    `json:"changes,omitempty"`
-	Issues      []Issue     `json:"issues,omitempty"`
+	// PublicationStarted becomes true immediately before publishing native state.
+	// It stays true when a failure may have happened after the native rename.
+	PublicationStarted bool        `json:"publicationStarted"`
+	Target             Target      `json:"target"`
+	Status             ApplyStatus `json:"status"`
+	Fingerprint        string      `json:"fingerprint,omitempty"`
+	Changes            []Change    `json:"changes,omitempty"`
+	Issues             []Issue     `json:"issues,omitempty"`
 }

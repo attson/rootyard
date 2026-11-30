@@ -6,20 +6,76 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"sync/atomic"
 	"time"
 )
 
-// Managed transactions retain these locks across archive, publication, and
-// compensation. They also serialize distinct targets sharing Git common dirs
-// or the same native Skill root, without recursively taking adapter Apply locks.
-func lockNativeTransactions(ctx context.Context, targets []Target) (func(), error) {
+type adapterTransactionKey struct{}
+type adapterTransaction struct {
+	active  atomic.Bool
+	targets map[string]Target
+}
+
+// AcquireAdapterTransaction is shared by ordinary Adapter.Apply and complete
+// target transactions. Borrowing a matching active context does not reacquire
+// locks. Extending an active lease is rejected to preserve global lock ordering.
+// Git's config.lock is a sentinel retained until release, never the publish temp.
+func AcquireAdapterTransaction(ctx context.Context, targets []Target) (context.Context, func(), error) {
+	if lease, ok := ctx.Value(adapterTransactionKey{}).(*adapterTransaction); ok && lease.active.Load() {
+		for _, target := range targets {
+			held, ok := lease.targets[adapterTransactionIdentity(target)]
+			if !ok || held != target {
+				return ctx, nil, newError(ErrInvalidRepository, "adapter transaction target changed", target.ConfigPath)
+			}
+		}
+		return ctx, func() {}, nil
+	}
 	paths := []string{}
 	for _, target := range targets {
-		paths = append(paths, AdapterFileLockPath("managed-native-"+target.Adapter, normalizePath(target.ConfigPath)))
+		if target.Adapter == "skills" {
+			paths = append(paths, AdapterFileLockPath("managed-native-skills", normalizePath(target.ConfigPath)))
+		} else {
+			paths = append(paths, AdapterFileLockPath(target.Adapter, target.ID))
+		}
 	}
 	sort.Strings(paths)
-	return lockTransactionFiles(ctx, paths)
+	unlockFiles, err := lockTransactionFiles(ctx, paths)
+	if err != nil {
+		return ctx, nil, err
+	}
+	unlocks := []func(){unlockFiles}
+	release := func() {
+		for i := len(unlocks) - 1; i >= 0; i-- {
+			unlocks[i]()
+		}
+	}
+	native := append([]Target{}, targets...)
+	sort.Slice(native, func(i, j int) bool { return native[i].ConfigPath < native[j].ConfigPath })
+	seen := map[string]bool{}
+	for _, target := range native {
+		if target.Adapter == "git" && !seen[target.ConfigPath] {
+			seen[target.ConfigPath] = true
+			unlock, err := lockRestoreGitConfig(ctx, target.ConfigPath)
+			if err != nil {
+				release()
+				return ctx, nil, err
+			}
+			unlocks = append(unlocks, unlock)
+		}
+	}
+	lease := &adapterTransaction{targets: map[string]Target{}}
+	for _, target := range targets {
+		lease.targets[adapterTransactionIdentity(target)] = target
+	}
+	lease.active.Store(true)
+	return context.WithValue(ctx, adapterTransactionKey{}, lease), func() {
+		if lease.active.Swap(false) {
+			release()
+		}
+	}, nil
 }
+
+func adapterTransactionIdentity(target Target) string { return target.Adapter + "\x00" + target.ID }
 
 func lockTransactionFiles(ctx context.Context, paths []string) (func(), error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
@@ -49,9 +105,7 @@ func lockTransactionFiles(ctx context.Context, paths []string) (func(), error) {
 func transactionPlanTargets(plan TargetPlan) []Target {
 	targets := []Target{}
 	for _, setting := range plan.SettingPlans {
-		if settingHasWrites(setting) {
-			targets = append(targets, setting.Target)
-		}
+		targets = append(targets, setting.Target)
 	}
 	if skillsHaveWrites(plan.Skills) {
 		targets = append(targets, Target{Adapter: "skills", ID: plan.Target.ID, ConfigPath: plan.Skills.NativePath})
@@ -94,40 +148,6 @@ func (x *targetExecutor) manifestTargets(ctx context.Context, manifest ArchiveMa
 		targets = append(targets, native)
 	}
 	return targets, nil
-}
-
-// Restore coordinates with existing setting Apply calls and Git's native
-// config.lock protocol. The same locks cover rollback's safety snapshot.
-func lockRestoreTargets(ctx context.Context, targets []Target) (func(), error) {
-	paths := []string{}
-	for _, target := range targets {
-		if target.Adapter != "skills" {
-			paths = append(paths, AdapterFileLockPath(target.Adapter, target.ID))
-		}
-	}
-	sort.Strings(paths)
-	unlockAdapters, err := lockTransactionFiles(ctx, paths)
-	if err != nil {
-		return nil, err
-	}
-	unlocks := []func(){unlockAdapters}
-	unlock := func() {
-		for i := len(unlocks) - 1; i >= 0; i-- {
-			unlocks[i]()
-		}
-	}
-	for _, target := range targets {
-		if target.Adapter != "git" {
-			continue
-		}
-		release, err := lockRestoreGitConfig(ctx, target.ConfigPath)
-		if err != nil {
-			unlock()
-			return nil, err
-		}
-		unlocks = append(unlocks, release)
-	}
-	return unlock, nil
 }
 
 func lockRestoreGitConfig(ctx context.Context, path string) (func(), error) {

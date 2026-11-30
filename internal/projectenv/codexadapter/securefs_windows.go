@@ -10,10 +10,11 @@ import (
 )
 
 type secureConfigDir struct {
-	rootPath string
-	dirPath  string
-	dir      *os.File
-	dirInfo  os.FileInfo
+	beforePublish func()
+	rootPath      string
+	dirPath       string
+	dir           *os.File
+	dirInfo       os.FileInfo
 }
 
 func openSecureConfigDir(worktree string) (*secureConfigDir, error) {
@@ -128,6 +129,9 @@ func secureAtomicWrite(s *secureConfigDir, data []byte, mode os.FileMode) (retur
 	}
 	if err := s.verifyIdentity(); err != nil {
 		return err
+	}
+	if s.beforePublish != nil {
+		s.beforePublish()
 	}
 	return replaceConfigFile(tempPath, filepath.Join(s.dirPath, "config.toml"))
 }

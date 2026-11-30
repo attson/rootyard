@@ -31,6 +31,30 @@ func planForProject(t *testing.T, adapter *Adapter, repo string, fields projecte
 	return adapter.Plan(projectenv.ResolvedEnvironment{RepoPath: repo, Codex: resolved}, snapshot)
 }
 
+func TestApplyPublicationBoundary(t *testing.T) {
+	repo := makeRepository(t)
+	a := New()
+	plan := planForProject(t, a, repo, projectenv.FieldMap{"model": {Mode: projectenv.ModeSet, Value: "published"}})
+	a.writeConfig = func(*secureConfigDir, []byte, os.FileMode) error { return errors.New("before rename") }
+	if r := a.Apply(context.Background(), plan); r.Status != projectenv.ApplyFailed || r.PublicationStarted {
+		t.Fatalf("staging failure marked publication: %+v", r)
+	}
+	a.writeConfig = func(dir *secureConfigDir, b []byte, mode os.FileMode) error {
+		if err := secureAtomicWrite(dir, b, mode); err != nil {
+			return err
+		}
+		return errors.New("after rename")
+	}
+	r := a.Apply(context.Background(), plan)
+	if r.Status != projectenv.ApplyFailed || !r.PublicationStarted || r.Fingerprint == "" {
+		t.Fatalf("ambiguous post-rename failure lost publication: %+v", r)
+	}
+	current, err := a.Inspect(context.Background(), plan.Target)
+	if err != nil || current.Fingerprint != r.Fingerprint {
+		t.Fatalf("expected published state = %q; current = %+v, %v", r.Fingerprint, current, err)
+	}
+}
+
 func TestApplyCreatesMissingCodexConfigOnlyAfterPlanConfirmation(t *testing.T) {
 	repo := makeRepository(t)
 	adapter := New()

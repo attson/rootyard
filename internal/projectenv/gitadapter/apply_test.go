@@ -189,3 +189,17 @@ func TestApplyLinkedWorktreeUsesSharedConfigTarget(t *testing.T) {
 		t.Fatalf("shared user.email = %q", got)
 	}
 }
+
+func TestApplyPublicationBoundary(t *testing.T) {
+	repo := newGitRepository(t)
+	a := New()
+	plan := planForRepository(t, a, repo, projectenv.FieldMap{"user.email": {Mode: projectenv.ModeSet, Value: "published@example.test"}})
+	failing := &Adapter{runner: failingRunner{delegate: a.runner}}
+	if r := failing.Apply(context.Background(), plan); r.Status != projectenv.ApplyFailed || r.PublicationStarted {
+		t.Fatalf("temporary failure marked publication: %+v", r)
+	}
+	r := a.Apply(context.Background(), plan)
+	if r.Status != projectenv.ApplySuccess || !r.PublicationStarted || r.Fingerprint == "" {
+		t.Fatalf("publication not reported: %+v", r)
+	}
+}

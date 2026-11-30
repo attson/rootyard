@@ -61,7 +61,8 @@ func (a *transactionAdapter) Apply(_ context.Context, p ChangePlan) ApplyResult 
 	if err != nil || a.fail || a.failRoot == p.Target.WorktreePath {
 		status = ApplyFailed
 	}
-	return ApplyResult{Target: p.Target, Status: status, Issues: []Issue{}, Changes: p.Changes}
+	snapshot, _ := a.Inspect(context.Background(), p.Target)
+	return ApplyResult{PublicationStarted: true, Fingerprint: snapshot.Fingerprint, Target: p.Target, Status: status, Issues: []Issue{}, Changes: p.Changes}
 }
 func (a *transactionAdapter) Doctor(context.Context, Target, ResolvedEnvironment) []Issue { return nil }
 
@@ -522,7 +523,7 @@ func TestRollbackHonorsAdapterLock(t *testing.T) {
 func TestApplyTargetHonorsSharedNativeTransactionLock(t *testing.T) {
 	s, target, _ := applyFixture(t)
 	plan := oneTargetPlan(t, s, target.ID)
-	unlock, err := AcquireFileLock(context.Background(), AdapterFileLockPath("managed-native-git", plan.SettingPlans[0].Target.ConfigPath))
+	unlock, err := AcquireFileLock(context.Background(), AdapterFileLockPath("git", plan.SettingPlans[0].Target.ID))
 	if err != nil {
 		t.Fatal(err)
 	}

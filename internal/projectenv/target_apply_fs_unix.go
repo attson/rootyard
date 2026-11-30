@@ -9,6 +9,10 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+func transactionChmodDirectory(dir *os.File, mode os.FileMode) error {
+	return dir.Chmod(mode)
+}
+
 func transactionMkdir(parent *os.File, name string, mode os.FileMode) error {
 	return unix.Mkdirat(int(parent.Fd()), name, uint32(mode.Perm()))
 }

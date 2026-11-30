@@ -26,7 +26,7 @@ func (a *Adapter) Apply(ctx context.Context, plan projectenv.ChangePlan) project
 
 	lockCtx, cancelLock := context.WithTimeout(ctx, adapterLockTimeout(a.lockTimeout))
 	defer cancelLock()
-	unlock, err := projectenv.AcquireFileLock(lockCtx, projectenv.AdapterFileLockPath(a.Name(), currentTarget.ID))
+	_, unlock, err := projectenv.AcquireAdapterTransaction(lockCtx, []projectenv.Target{currentTarget})
 	if err != nil {
 		return failedResult(result, errorCode(err, projectenv.ErrApplyFailed), "acquire Codex configuration lock", err.Error())
 	}
@@ -105,6 +105,10 @@ func (a *Adapter) Apply(ctx context.Context, plan projectenv.ChangePlan) project
 			Path: currentTarget.ConfigPath, Blocking: true,
 		})
 		return result
+	}
+	secure.beforePublish = func() {
+		result.PublicationStarted = true
+		result.Fingerprint = configFingerprint(true, proposed)
 	}
 	if err := a.writeConfig(secure, proposed, mode); err != nil {
 		return failedResult(result, projectenv.ErrApplyFailed, "write Codex project configuration", err.Error())

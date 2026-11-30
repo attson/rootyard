@@ -68,6 +68,42 @@ func transactionParent(parent *os.File) (func(), error) {
 	}
 	return release, nil
 }
+
+// Read helpers intentionally lack write access. Pin the checked ancestor chain
+// while opening a separate attribute-mutation handle to this exact directory.
+func transactionChmodDirectory(dir *os.File, mode os.FileMode) error {
+	release, err := transactionParent(dir)
+	if err != nil {
+		return err
+	}
+	defer release()
+	held, err := dir.Stat()
+	if err != nil {
+		return err
+	}
+	path, err := windows.UTF16PtrFromString(dir.Name())
+	if err != nil {
+		return err
+	}
+	handle, err := windows.CreateFile(path, windows.FILE_READ_ATTRIBUTES|windows.FILE_WRITE_ATTRIBUTES|windows.SYNCHRONIZE, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	if err != nil {
+		return err
+	}
+	mutation, err := checkedSkillHandle(handle, dir.Name(), true)
+	if err != nil {
+		return err
+	}
+	defer mutation.Close()
+	current, err := mutation.Stat()
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(held, current) {
+		return newError(ErrSkillLinkUnsafe, "transaction directory changed", dir.Name())
+	}
+	return mutation.Chmod(mode)
+}
+
 func transactionMkdir(parent *os.File, name string, mode os.FileMode) error {
 	release, err := transactionParent(parent)
 	if err != nil {

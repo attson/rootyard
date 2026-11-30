@@ -8,8 +8,44 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"strings"
 	"testing"
 )
+
+// Break: a failure while preparing the swap is reported as native publication.
+func TestSwapTransactionEntryPublicationBoundary(t *testing.T) {
+	for _, prepared := range []bool{false, true} {
+		t.Run(fmt.Sprint(prepared), func(t *testing.T) {
+			root, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(root, "stage"), []byte("staged"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			parent, err := openSkillAbsoluteDir(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer parent.Close()
+			name := strings.Repeat("x", 300) // Invalid component: fails before any rename.
+			if prepared {
+				name = "native"
+			}
+			started := false
+			err = swapTransactionEntry(parent, "stage", name, func() { started = true })
+			if started != prepared || (err == nil) != prepared {
+				t.Fatalf("started = %v, error = %v, prepared = %v", started, err, prepared)
+			}
+			if prepared {
+				b, err := os.ReadFile(filepath.Join(root, "native"))
+				if err != nil || string(b) != "staged" {
+					t.Fatalf("native = %q, %v", b, err)
+				}
+			}
+		})
+	}
+}
 
 // Break: trusting archive traversal, absolute stored paths, or arbitrary native destinations.
 func TestRollbackRejectsUnsafeManifestPaths(t *testing.T) {

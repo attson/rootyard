@@ -24,12 +24,13 @@ type ArchiveEntry struct {
 }
 
 type ArchiveManifest struct {
-	ApplyID          string         `json:"applyId"`
-	TargetID         string         `json:"targetId"`
-	CreatedAt        string         `json:"createdAt"`
-	SelectedSkillIDs []string       `json:"selectedSkillIds"`
-	Entries          []ArchiveEntry `json:"entries"`
-	Target           ManagedTarget  `json:"target"`
+	ProviderFingerprints map[string]string `json:"providerFingerprints"`
+	ApplyID              string            `json:"applyId"`
+	TargetID             string            `json:"targetId"`
+	CreatedAt            string            `json:"createdAt"`
+	SelectedSkillIDs     []string          `json:"selectedSkillIds"`
+	Entries              []ArchiveEntry    `json:"entries"`
+	Target               ManagedTarget     `json:"target"`
 }
 
 func archiveLeaf(id string) bool { return safeResourceRelativePath(id) && !strings.Contains(id, "/") }
@@ -137,7 +138,7 @@ func copyTransactionEntry(ctx context.Context, source *os.File, name string, des
 				return err
 			}
 		}
-		if err := dir.Chmod(info.Mode()); err != nil {
+		if err := transactionChmodDirectory(dir, info.Mode()); err != nil {
 			return err
 		}
 		return syncTransactionDir(dir)
@@ -372,7 +373,7 @@ func removeTransactionEntry(parent *os.File, name string) error {
 	}
 	// This entry is already archived and scheduled for deletion. Give its
 	// transient copy owner access so read-only nested directories can be removed.
-	if err := dir.Chmod(info.Mode() | 0700); err != nil {
+	if err := transactionChmodDirectory(dir, info.Mode()|0700); err != nil {
 		_ = dir.Close()
 		return err
 	}
@@ -395,7 +396,7 @@ func transactionName() (string, error) { return generateOpaqueID(".rootyard-stag
 
 // Publish a complete sibling entry. The old entry is renamed out first and put
 // back on any failed second rename. Durable archives outlive this transient copy.
-func swapTransactionEntry(parent *os.File, stage, name string) error {
+func swapTransactionEntry(parent *os.File, stage, name string, beforePublish func()) error {
 	backup, err := generateOpaqueID(".rootyard-backup-")
 	if err != nil {
 		return err
@@ -404,6 +405,9 @@ func swapTransactionEntry(parent *os.File, stage, name string) error {
 	exists := err == nil
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
+	}
+	if beforePublish != nil {
+		beforePublish()
 	}
 	if exists {
 		if err := transactionRename(parent, name, backup); err != nil {
@@ -423,7 +427,7 @@ func swapTransactionEntry(parent *os.File, stage, name string) error {
 	return errors.Join(err, syncTransactionDir(parent))
 }
 
-func restoreArchiveProvider(ctx context.Context, paths Paths, manifest ArchiveManifest, provider string) error {
+func restoreArchiveProvider(ctx context.Context, paths Paths, manifest ArchiveManifest, provider string, beforePublish func()) error {
 	var errs []error
 	for _, entry := range manifest.Entries {
 		if entry.Provider != provider {
@@ -451,10 +455,18 @@ func restoreArchiveProvider(ctx context.Context, paths Paths, manifest ArchiveMa
 					err = nil
 				}
 			} else {
-				err = removeTransactionEntry(parent, name)
+				_, err = transactionInfo(parent, name)
+				if errors.Is(err, os.ErrNotExist) {
+					err = nil
+				} else if err == nil {
+					if beforePublish != nil {
+						beforePublish()
+					}
+					err = removeTransactionEntry(parent, name)
+				}
 			}
 		} else {
-			err = restoreArchiveEntry(ctx, paths, entry, parent, name)
+			err = restoreArchiveEntry(ctx, paths, entry, parent, name, beforePublish)
 		}
 		if err == nil {
 			err = syncTransactionDir(parent)
@@ -504,7 +516,7 @@ func cleanupArchiveParents(_ Paths, manifest ArchiveManifest, provider string) e
 	return errors.Join(errs...)
 }
 
-func restoreArchiveEntry(ctx context.Context, paths Paths, entry ArchiveEntry, parent *os.File, name string) error {
+func restoreArchiveEntry(ctx context.Context, paths Paths, entry ArchiveEntry, parent *os.File, name string, beforePublish func()) error {
 	root, err := archiveRoot(paths, false)
 	if err != nil {
 		return err
@@ -548,5 +560,8 @@ func restoreArchiveEntry(ctx context.Context, paths Paths, entry ArchiveEntry, p
 	if err := copyTransactionEntry(ctx, source, leaf, parent, stage); err != nil {
 		return err
 	}
-	return swapTransactionEntry(parent, stage, name)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return swapTransactionEntry(parent, stage, name, beforePublish)
 }
