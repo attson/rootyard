@@ -348,13 +348,19 @@ Applicable to `internal/projectenv`, `internal/projectenv/gitadapter`,
     system directory control. Native parents/new roots are readable/searchable (`0755` on Unix;
     protected admin/SYSTEM full-control and Users read/execute DACL on Windows); staging and archives
     remain private. Existing safe native modes are preserved, group/other-writable and set-ID payloads
-    are rejected on Unix, and inherited ACLs cannot grant native write/control rights. Windows also
+    are rejected on Unix, and inherited ACLs cannot grant native write/control rights. Unix reader GIDs
+    and read-only ACLs come from the helper-captured administrator-owned native root on apply, or from
+    the verified prior archive recursively on rollback. Staged GIDs/ACLs cannot widen access. A rollback
+    request may name only a prior target archive entry whose raw payload matches the staged restoration;
+    the helper captures that entry before reading its access policy and returns it without consuming it.
+    Fresh roots use the fixed administrator-owned `0755` policy. Windows also
     requires the elevated token's default creation owner to be Administrators or SYSTEM and rejects
     unsupported parent ACE layouts, so copied children are protected from their creation. Original archived
     inodes preserve their ownership and metadata. Rename bookkeeping records identity and fingerprint
     before subsequent durability steps. Compensation recaptures and verifies each actual output, stops
     at the first changed object, and retains its administrator recovery directory. The protocol never
-    exposes arbitrary copy/delete/command operations.
+    exposes arbitrary copy/delete/command operations. Native parent creation is registered immediately
+    after mkdir, before ownership, ACL, chmod or fsync can fail, so compensation includes partial creation.
 18. Requests/results are strict JSON (unknown/duplicate fields and trailing values rejected), nonce-bound,
     singly linked, owner-matched private files (`0600`, request root `0700`; protected owner/SYSTEM/admin
     DACLs on Windows). Requests are consumed once before mutation; results must match nonce/target/apply.

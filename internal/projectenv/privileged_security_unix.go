@@ -4,6 +4,7 @@ package projectenv
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"syscall"
@@ -43,13 +44,25 @@ func validatePrivilegedAnchor(dir *os.File) error {
 	return nil
 }
 
-func makePrivilegedDirectory(parent *os.File, name string, public bool) error {
+func makePrivilegedDirectory(parent *os.File, name string, public bool, afterCreate ...func() error) (err error) {
 	mode := os.FileMode(0700)
 	if public {
 		mode = 0755
 	}
 	if err := transactionMkdir(parent, name, 0700); err != nil {
 		return err
+	}
+	// Native parents register immediately through the callback. Private scratch
+	// creation has no outer compensation scope yet, so undo an empty failed one.
+	defer func() {
+		if err != nil && len(afterCreate) == 0 {
+			err = errors.Join(err, transactionRemove(parent, name, true), syncTransactionDir(parent))
+		}
+	}()
+	if len(afterCreate) > 0 {
+		if err := afterCreate[0](); err != nil {
+			return err
+		}
 	}
 	dir, err := openSkillChild(parent, name, true)
 	if err != nil {
@@ -126,6 +139,95 @@ func securePrivilegedTree(ctx context.Context, parent *os.File, name string) err
 		}
 	}
 	return file.Sync()
+}
+
+// Reader identities come only from a helper-captured native/archive object.
+// Staged ownership and ACLs never authorize additional readers.
+func preservePrivilegedReadAccess(ctx context.Context, parent *os.File, destination, source string, recursive bool) error {
+	dest, err := openSkillChild(parent, destination, true)
+	if err != nil {
+		return err
+	}
+	defer dest.Close()
+	if source == "" {
+		info, err := dest.Stat()
+		if err != nil {
+			return err
+		}
+		if info.Mode().Perm() != 0755 {
+			return fmt.Errorf("fresh system root requires mode 0755")
+		}
+		return nil
+	}
+	original, err := openSkillChild(parent, source, true)
+	if err != nil {
+		return err
+	}
+	defer original.Close()
+	var copyAccess func(*os.File, *os.File) error
+	copyAccess = func(from, to *os.File) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		info, err := from.Stat()
+		if err != nil {
+			return err
+		}
+		current, err := to.Stat()
+		if err != nil {
+			return err
+		}
+		if info.Mode() != current.Mode() || info.Mode().Perm()&0022 != 0 || info.Mode()&(os.ModeSetuid|os.ModeSetgid) != 0 {
+			return fmt.Errorf("unsafe or changed system reader permissions: %s", from.Name())
+		}
+		stat, ok := info.Sys().(*syscall.Stat_t)
+		if !ok {
+			return fmt.Errorf("system reader group unavailable")
+		}
+		uid, _ := privilegedOwner()
+		if int(stat.Uid) != uid {
+			return fmt.Errorf("system reader policy is not administrator owned: %s", from.Name())
+		}
+		if err := to.Chown(uid, int(stat.Gid)); err != nil {
+			return err
+		}
+		if err := to.Chmod(info.Mode()); err != nil {
+			return err
+		}
+		if err := copyPrivilegedReadACL(from, to); err != nil {
+			return err
+		}
+		if recursive && info.IsDir() {
+			children, err := from.ReadDir(-1)
+			if err != nil {
+				return err
+			}
+			for _, child := range children {
+				info, err := transactionInfo(from, child.Name())
+				if err != nil {
+					return err
+				}
+				if info.Mode()&os.ModeSymlink != 0 {
+					continue
+				}
+				input, err := openSkillChild(from, child.Name(), info.IsDir())
+				if err != nil {
+					return err
+				}
+				output, err := openSkillChild(to, child.Name(), info.IsDir())
+				if err == nil {
+					err = copyAccess(input, output)
+					output.Close()
+				}
+				input.Close()
+				if err != nil {
+					return err
+				}
+			}
+		}
+		return to.Sync()
+	}
+	return copyAccess(original, dest)
 }
 
 func copyPrivilegedFileSecurity(parent *os.File, source, destination string) error {

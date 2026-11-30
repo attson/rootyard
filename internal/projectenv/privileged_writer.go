@@ -27,6 +27,7 @@ type PrivilegedOperation struct {
 	Archive             string `json:"archive"`
 	ExpectedFingerprint string `json:"expectedFingerprint"`
 	SourceFingerprint   string `json:"sourceFingerprint"`
+	RestoreSource       string `json:"restoreSource,omitempty"`
 }
 type PrivilegedRequest struct {
 	TargetID   string                `json:"targetId"`
@@ -237,6 +238,22 @@ func validatePrivilegedRequest(ctx context.Context, roots privilegedRoots, r Pri
 		} else if (!native && !parentArchive) || op.SourceFingerprint != "missing" {
 			return fmt.Errorf("invalid absent source")
 		}
+		if op.RestoreSource != "" {
+			if !native || op.Source == "" {
+				return fmt.Errorf("read-access restoration requires a native source")
+			}
+			if err := privilegedPath(op.RestoreSource); err != nil {
+				return err
+			}
+			rel, err := filepath.Rel(roots.Archives, op.RestoreSource)
+			parts := strings.Split(filepath.ToSlash(rel), "/")
+			if err != nil || len(parts) != 4 || !strings.HasPrefix(parts[0], "apply_") || !archiveLeaf(parts[0]) || parts[0] == r.ApplyID || parts[1] != r.TargetID || parts[2] != "entries" || parts[3] != "0000" {
+				return fmt.Errorf("read-access archive is not allowlisted")
+			}
+			if fp, err := privilegedFingerprint(ctx, op.RestoreSource); err != nil || fp != op.SourceFingerprint {
+				return errors.Join(err, newError(ErrStalePlan, "read-access archive differs from staged restoration", op.RestoreSource))
+			}
+		}
 		fp, err := privilegedFingerprint(ctx, op.Destination)
 		if err != nil {
 			return err
@@ -250,7 +267,7 @@ func validatePrivilegedRequest(ctx context.Context, roots privilegedRoots, r Pri
 
 // Creates only necessary declared destination parents and tracks them for
 // reverse-order rmdir compensation. Never recursively removes native data.
-func privilegedParents(path string, created *[]string, mode os.FileMode) error {
+func privilegedParents(path string, created *[]string, mode os.FileMode, afterCreate ...func(string) error) error {
 	missing := []string{}
 	for dir := filepath.Dir(path); ; dir = filepath.Dir(dir) {
 		held, err := openTransactionDir(dir, false)
@@ -270,12 +287,20 @@ func privilegedParents(path string, created *[]string, mode os.FileMode) error {
 			return err
 		}
 		if mode == 0755 {
-			err = makePrivilegedDirectory(parent, filepath.Base(dir), true)
+			err = makePrivilegedDirectory(parent, filepath.Base(dir), true, func() error {
+				*created = append(*created, dir)
+				if len(afterCreate) > 0 {
+					return afterCreate[0](dir)
+				}
+				return nil
+			})
 		} else {
 			err = transactionMkdir(parent, filepath.Base(dir), mode)
 		}
 		if err == nil {
-			*created = append(*created, dir)
+			if mode != 0755 {
+				*created = append(*created, dir)
+			}
 			var child *os.File
 			child, err = openSkillChild(parent, filepath.Base(dir), true)
 			if err == nil {
@@ -565,7 +590,7 @@ func (w *nativePrivilegedWriter) Apply(ctx context.Context, r PrivilegedRequest)
 // source/destination/archive can establish that cleanup is safe.
 func privilegedOriginalStateRestored(request PrivilegedRequest) bool {
 	for _, op := range request.Operations {
-		for path, expected := range map[string]string{op.Source: op.SourceFingerprint, op.Destination: op.ExpectedFingerprint, op.Archive: "missing"} {
+		for path, expected := range map[string]string{op.Source: op.SourceFingerprint, op.RestoreSource: op.SourceFingerprint, op.Destination: op.ExpectedFingerprint, op.Archive: "missing"} {
 			if path == "" {
 				continue
 			}

@@ -270,6 +270,9 @@ Authorization denial yields `authorization_denied` and changes no native/archive
 The helper result explicitly carries publication and compensation state plus a retained administrator
 recovery path when needed. History persistence recovery may replace only its own published fingerprint;
 an outside edit stays intact for explicit recovery.
+Unix native/archive objects retain their trusted reader group and read-only ACL policy through system
+publication and rollback. The helper derives this policy from captured administrator-owned objects;
+staged metadata is not authority to widen native access.
 
 #### Field Intent
 

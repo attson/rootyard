@@ -236,6 +236,11 @@ func (x *privilegedTransaction) apply(ctx context.Context, finish func() error) 
 			if err != nil {
 				return err
 			}
+			if snapshot != "" && op.Destination == x.roots.Native && op.RestoreSource == "" {
+				if err := preservePrivilegedReadAccess(ctx, x.scratch, filepath.Base(snapshot), filepath.Base(previous), false); err != nil {
+					return err
+				}
+			}
 			if err := privilegedParents(op.Archive, &x.created, 0700); err != nil {
 				return err
 			}
@@ -247,6 +252,25 @@ func (x *privilegedTransaction) apply(ctx context.Context, finish func() error) 
 			return errors.Join(err, newError(ErrStalePlan, "destination appeared before publication", op.Destination))
 		}
 		if snapshot != "" {
+			if op.Destination == x.roots.Native {
+				if op.RestoreSource != "" {
+					access, err := x.capture(ctx, op.RestoreSource, fmt.Sprintf("read-access-%d", i), op.SourceFingerprint)
+					if err != nil {
+						return err
+					}
+					if err := preservePrivilegedReadAccess(ctx, x.scratch, filepath.Base(snapshot), filepath.Base(access), true); err != nil {
+						return err
+					}
+					// Keep the selected archive available for subsequent rollback.
+					if err := x.move(access, op.RestoreSource); err != nil {
+						return err
+					}
+				} else if expected == "missing" {
+					if err := preservePrivilegedReadAccess(ctx, x.scratch, filepath.Base(snapshot), "", false); err != nil {
+						return err
+					}
+				}
+			}
 			mode := os.FileMode(0700)
 			if op.Destination == x.roots.Native {
 				mode = 0755

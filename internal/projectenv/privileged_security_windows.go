@@ -113,7 +113,7 @@ func validatePrivilegedAnchor(dir *os.File) error {
 	return nil
 }
 
-func makePrivilegedDirectory(parent *os.File, name string, public bool) error {
+func makePrivilegedDirectory(parent *os.File, name string, public bool, afterCreate ...func() error) error {
 	release, err := transactionParent(parent)
 	if err != nil {
 		return err
@@ -129,7 +129,13 @@ func makePrivilegedDirectory(parent *os.File, name string, public bool) error {
 	}
 	sa := windows.SecurityAttributes{SecurityDescriptor: sd}
 	sa.Length = uint32(unsafe.Sizeof(sa))
-	return windows.CreateDirectory(path, &sa)
+	if err := windows.CreateDirectory(path, &sa); err != nil {
+		return err
+	}
+	if len(afterCreate) > 0 {
+		return afterCreate[0]()
+	}
+	return nil
 }
 
 func setPrivilegedWindowsSecurity(path string, public bool, reader string) error {
@@ -201,6 +207,9 @@ func securePrivilegedTree(ctx context.Context, parent *os.File, name string) err
 	}
 	return nil
 }
+
+// Windows publication retains its explicit protected administrator/Users DACL.
+func preservePrivilegedReadAccess(context.Context, *os.File, string, string, bool) error { return nil }
 
 func copyPrivilegedFileSecurity(parent *os.File, source, destination string) error {
 	file, err := openSkillChild(parent, source, false)

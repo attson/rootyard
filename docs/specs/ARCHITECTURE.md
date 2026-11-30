@@ -247,7 +247,9 @@ never a request or environment override), requires an elevated identity, revalid
 consumes the nonce once, and returns a private identity-bound result. It captures input and native leaves
 inside an administrator-private directory on the native filesystem before verifying the moved objects.
 Publication uses independent verified copies with administrator ownership and safe ACLs; native parents
-and fresh roots remain readable/searchable to ordinary callers. Original archived objects retain metadata.
+and fresh roots remain readable/searchable to ordinary callers. Existing Unix reader groups/read-only
+ACLs are preserved from the captured native root and recursively from verified prior archives during
+rollback; caller-owned staging cannot supply additional reader grants. Original archived objects retain metadata.
 Held no-follow parent handles and exclusive renames prevent traversal and accidental destination replacement.
 Result delivery remains inside the compensation scope. Failed multi-operation publication compensates in
 reverse order; compensation refuses changed output and keeps recovery files. Explicit publication and

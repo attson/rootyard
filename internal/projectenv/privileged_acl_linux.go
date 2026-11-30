@@ -4,7 +4,6 @@ package projectenv
 
 import (
 	"errors"
-	"fmt"
 	"os"
 
 	"golang.org/x/sys/unix"
@@ -21,15 +20,45 @@ func clearPrivilegedACL(file *os.File) error {
 
 func validatePrivilegedACL(file *os.File) error {
 	for _, name := range []string{"system.posix_acl_access", "system.posix_acl_default"} {
-		size, err := unix.Fgetxattr(int(file.Fd()), name, nil)
-		if errors.Is(err, unix.ENODATA) || errors.Is(err, unix.ENOTSUP) {
-			continue
+		if _, err := readPrivilegedPOSIXACL(file, name); err != nil {
+			return err
 		}
+	}
+	return nil
+}
+
+func readPrivilegedPOSIXACL(file *os.File, name string) ([]byte, error) {
+	data := make([]byte, 65536) // Linux's maximum xattr value size.
+	size, err := unix.Fgetxattr(int(file.Fd()), name, data)
+	if errors.Is(err, unix.ENODATA) || errors.Is(err, unix.ENOTSUP) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	data = data[:size]
+	if err := validatePrivilegedPOSIXReadACL(data); err != nil {
+		return nil, err
+	}
+	return data, nil
+}
+
+func copyPrivilegedReadACL(source, destination *os.File) error {
+	for _, name := range []string{"system.posix_acl_access", "system.posix_acl_default"} {
+		data, err := readPrivilegedPOSIXACL(source, name)
 		if err != nil {
 			return err
 		}
-		if size > 0 {
-			return fmt.Errorf("system transaction parent has an extended ACL")
+		if len(data) == 0 {
+			err = unix.Fremovexattr(int(destination.Fd()), name)
+			if errors.Is(err, unix.ENODATA) || errors.Is(err, unix.ENOTSUP) {
+				err = nil
+			}
+		} else {
+			err = unix.Fsetxattr(int(destination.Fd()), name, data, 0)
+		}
+		if err != nil {
+			return err
 		}
 	}
 	return nil

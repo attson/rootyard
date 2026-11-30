@@ -164,6 +164,49 @@ func TestPrivilegedPreauthorizationFailureReportsNoPublication(t *testing.T) {
 	}
 }
 
+func TestPrivilegedParentCreationFailureIsCompensated(t *testing.T) {
+	base := targetTestDirectory(t)
+	path := filepath.Join(base, "new-native-parent", "skills")
+	created := []string{}
+	want := errors.New("injected post-mkdir failure")
+	err := privilegedParents(path, &created, 0755, func(string) error { return want })
+	if !errors.Is(err, want) {
+		t.Fatalf("creation error = %v", err)
+	}
+	x := privilegedTransaction{created: created}
+	if err := x.compensate(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(filepath.Dir(path)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("post-mkdir failure left an untracked native parent: created=%v, stat=%v", created, err)
+	}
+}
+
+func TestPrivilegedRestoreReaderSourceIsVerified(t *testing.T) {
+	for _, kind := range []string{"outside-archives", "mismatched-payload"} {
+		t.Run(kind, func(t *testing.T) {
+			roots, request := privilegedFixture(t)
+			before := filesystemSnapshot(t, roots.Native)
+			path := filepath.Join(roots.Archives, "apply_previous", SystemTargetID, "entries", "0000")
+			if kind == "outside-archives" {
+				path = filepath.Join(filepath.Dir(filepath.Dir(roots.Native)), "forged-read-source")
+			}
+			content := "new"
+			if kind == "mismatched-payload" {
+				content = "different unapproved archive"
+			}
+			artifactWrite(t, path, "new/SKILL.md", content, 0644)
+			request.Operations[0].RestoreSource = path
+			if err := applyPrivilegedRequest(context.Background(), roots, request); err == nil {
+				t.Fatal("forged reader-policy source authorized publication")
+			}
+			if !reflect.DeepEqual(before, filesystemSnapshot(t, roots.Native)) {
+				t.Fatal("forged reader-policy source changed native state")
+			}
+		})
+	}
+}
+
 func TestPrivilegedWindowsParentRejectsDirectMutationRights(t *testing.T) {
 	for name, mask := range map[string]uint32{
 		"delete parent": 0x00010000, "write data or reparse point": 0x00000002,
