@@ -396,3 +396,48 @@ func TestValidateConfigRequiresOpaqueDirectoryTargetIDs(t *testing.T) {
 		})
 	}
 }
+
+// Break: native path cleaning rejects portable nested paths on Windows and
+// accepts backslash/drive/NUL payloads on Unix that escape when used elsewhere.
+func TestValidateConfigRequiresPortableSkillResourcePaths(t *testing.T) {
+	cases := []struct {
+		name, value string
+		valid       bool
+	}{
+		{"nested", "skills/nested/resource", true},
+		{"nested-hidden", "references/.notes/example.md", true},
+		{"backslash", `skills\resource`, false},
+		{"drive", "C:/secret", false},
+		{"drive-relative", "C:secret", false},
+		{"stream", "file:stream", false},
+		{"nul", "skills/secret\x00suffix", false},
+		{"absolute", "/secret", false},
+		{"empty", "", false},
+		{"dot", ".", false},
+		{"parent", "..", false},
+		{"escaping", "../secret", false},
+		{"interior-parent", "skills/../secret", false},
+		{"interior-dot", "skills/./secret", false},
+		{"double-slash", "skills//secret", false},
+		{"trailing-slash", "skills/secret/", false},
+	}
+	for _, tc := range cases {
+		for _, field := range []string{"artifact", "file"} {
+			t.Run(tc.name+"/"+field, func(t *testing.T) {
+				cfg := skillValidationFixture()
+				if field == "artifact" {
+					cfg.Resources.Skills[0].Artifact = tc.value
+				} else {
+					cfg.Resources.Skills[0].Files = []string{"SKILL.md", tc.value}
+				}
+				err := ValidateConfig(cfg)
+				if tc.valid && err != nil {
+					t.Fatalf("portable path rejected: %v", err)
+				}
+				if !tc.valid && !IsCode(err, ErrInvalidEnvironment) {
+					t.Fatalf("nonportable path %q accepted: %v", tc.value, err)
+				}
+			})
+		}
+	}
+}

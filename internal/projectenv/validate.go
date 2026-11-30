@@ -3,6 +3,7 @@ package projectenv
 import (
 	"encoding/hex"
 	"fmt"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -319,8 +320,9 @@ func oneOf(value string, allowed ...string) bool {
 	return false
 }
 
-func safeResourceRelativePath(path string) bool {
-	return path != "" && path != "." && !filepath.IsAbs(path) && filepath.Clean(path) == path && !strings.HasPrefix(path, "..")
+// Resource-relative paths use portable slash semantics on every host OS.
+func safeResourceRelativePath(name string) bool {
+	return name != "" && name != "." && !strings.ContainsAny(name, "\\:\x00") && !path.IsAbs(name) && path.Clean(name) == name && name != ".." && !strings.HasPrefix(name, "../")
 }
 
 func validateSkills(skills []SkillResource) (map[string]SkillResource, error) {

@@ -8,6 +8,9 @@ import (
 type ErrorCode string
 
 const (
+	ErrInvalidSkill              ErrorCode = "invalid_skill"
+	ErrSkillLinkUnsafe           ErrorCode = "skill_link_unsafe"
+	ErrSkillArtifactUnavailable  ErrorCode = "skill_artifact_unavailable"
 	ErrInvalidEnvironment        ErrorCode = "invalid_environment"
 	ErrUnsupportedVersion        ErrorCode = "unsupported_environment_version"
 	ErrDuplicateRulePath         ErrorCode = "duplicate_rule_path"
