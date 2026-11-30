@@ -23,7 +23,9 @@ const props = defineProps({
   readSkillFile: { type: Function, required: true },
   openSkillArtifact: { type: Function, required: true },
   resourceScanResult: { type: Object, default: null },
+  scanError: { type: String, default: '' },
 })
+const emit = defineEmits(['dismiss-candidate'])
 const kind = ref('setting')
 const search = ref('')
 const selectedID = ref('')
@@ -53,7 +55,7 @@ watch(() => props.resourceScanResult, (result) => {
       valid: Boolean((skill.path ?? skill.Path) && (skill.contentHash ?? skill.ContentHash) && (skill.files || skill.Files || []).includes('SKILL.md')),
     })),
   }))
-  selections.value = Object.fromEntries(candidates.value.map((candidate) => [candidate.id, candidate.skills.filter((skill) => skill.valid).map((skill) => skill.path)]))
+  selections.value = Object.fromEntries(candidates.value.map((candidate) => [candidate.id, selections.value[candidate.id] ?? candidate.skills.filter((skill) => skill.valid).map((skill) => skill.path)]))
 }, { immediate: true })
 
 function toggleSkill(candidateID, path) {
@@ -62,6 +64,7 @@ function toggleSkill(candidateID, path) {
 }
 function dismissCandidate(id) {
   candidates.value = candidates.value.filter((candidate) => candidate.id !== id)
+  emit('dismiss-candidate', id)
 }
 async function registerCandidate(candidate) {
   if (registering.value) return
@@ -92,6 +95,7 @@ async function scan(request) {
     <div class="resource-segments" role="group" :aria-label="t('environments.resources.kind')">
       <button v-for="option in ['setting', 'skill']" :key="option" type="button" :aria-label="t(`environments.resources.kinds.${option}`)" :aria-pressed="kind === option" :class="{ active: kind === option }" @click="kind = option">{{ t(`environments.resources.kinds.${option}`) }}</button>
     </div>
+    <p v-if="scanError" class="resource-error" role="alert">{{ scanError }}</p>
     <EnvironmentPoolManager v-show="kind === 'setting'" v-bind="$attrs" :document="document" :scanning="scanning" :load-scan-roots="loadScanRoots" :save-scan-roots="saveScanRoots" :delete-scan-root="deleteScanRoot" :pick-scan-root="pickScanRoot" />
     <div v-if="kind === 'skill'" class="resource-skills">
       <div class="resource-toolbar">

@@ -49,12 +49,15 @@ const activeView = ref('overview')
 const loading = ref(true)
 const error = ref('')
 const errorMessage = computed(() => isEnvironmentStaleError(error.value) ? t('environments.pool.errors.stale') : error.value)
+const scanError = ref('')
+const scanErrorMessage = computed(() => isEnvironmentStaleError(scanError.value) ? t('environments.pool.errors.stale') : String(scanError.value?.message || scanError.value || ''))
 const scanID = ref('')
 const scanStarting = ref(false)
 const scanKind = ref('')
 const poolScanSummary = ref(null)
 const resourceScanResult = ref(null)
 const pendingScanCompletions = new Map()
+const acceptingCandidates = new Set()
 let scanGeneration = 0
 const scanProgress = ref({})
 const plans = ref([])
@@ -113,6 +116,7 @@ async function startPoolScan(roots = []) {
   scanStarting.value = true
   scanKind.value = 'pool'
   poolScanSummary.value = null
+  scanError.value = ''
   error.value = ''
   scanProgress.value = {}
   try {
@@ -134,6 +138,7 @@ async function startResourceScan(scope) {
   scanStarting.value = true
   scanKind.value = 'resources'
   resourceScanResult.value = null
+  scanError.value = ''
   error.value = ''
   scanProgress.value = {}
   try {
@@ -150,8 +155,24 @@ async function startResourceScan(scope) {
   }
 }
 
-function acceptCandidate(request) {
-  return acceptDocumentMutation(() => AcceptEnvironmentTargetCandidate({ ...request, revision: document.value.revision }))
+function dismissCandidate(id) {
+  const result = resourceScanResult.value
+  if (!result) return
+  const key = Array.isArray(result.candidates) ? 'candidates' : 'Candidates'
+  resourceScanResult.value = { ...result, [key]: (result[key] || []).filter((candidate) => (candidate.id ?? candidate.ID) !== id) }
+}
+
+async function acceptCandidate(request) {
+  const candidates = resourceScanResult.value?.candidates || resourceScanResult.value?.Candidates || []
+  if (acceptingCandidates.has(request.candidateId) || !candidates.some((candidate) => (candidate.id ?? candidate.ID) === request.candidateId)) return document.value
+  acceptingCandidates.add(request.candidateId)
+  try {
+    const saved = await acceptDocumentMutation(() => AcceptEnvironmentTargetCandidate({ ...request, revision: document.value.revision }))
+    dismissCandidate(request.candidateId)
+    return saved
+  } finally {
+    acceptingCandidates.delete(request.candidateId)
+  }
 }
 
 function readSkillFile(request) {
@@ -324,7 +345,8 @@ async function onScanComplete(payload) {
   await refreshEnvironmentData(generation)
   if (generation !== scanGeneration) return
   if (payload.error && !payload.result?.canceled) {
-    error.value = payload.error
+    if (completedKind === 'pool' || completedKind === 'resources') scanError.value = payload.error
+    else error.value = payload.error
   }
 }
 
@@ -384,9 +406,11 @@ onUnmounted(() => {
         :start-scan="startPoolScan"
         :start-resource-scan="startResourceScan"
         :accept-candidate="acceptCandidate"
+        @dismiss-candidate="dismissCandidate"
         :read-skill-file="readSkillFile"
         :open-skill-artifact="openSkillArtifact"
         :resource-scan-result="resourceScanResult"
+        :scan-error="scanErrorMessage"
         :resource-scanning="scanKind === 'resources' && (scanStarting || Boolean(scanID))"
         :load-scan-roots="loadPoolScanRoots"
         :save-scan-roots="savePoolScanRoots"

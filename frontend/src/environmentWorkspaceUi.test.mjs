@@ -72,7 +72,7 @@ test('preset editing uses pool references and apply forwards displayed plans unc
   assert.doesNotMatch(apply, /PlanEnvironmentRepositories/)
 })
 
-async function mountResourceWorkspace(overrides = {}) {
+async function mountResourceWorkspace(overrides = {}, { realResourcePool = false } = {}) {
   const vue = await import('vue')
   const { createI18n, useI18n } = await import('vue-i18n')
   const icons = await import('lucide-vue-next')
@@ -84,13 +84,29 @@ async function mountResourceWorkspace(overrides = {}) {
   const events = new Map()
   const wails = {
     GetEnvironmentDocument: async () => document, GetEnvironmentState: async () => ({}),
-    CancelEnvironmentScan: () => true, ...overrides,
+    CancelEnvironmentScan: () => true,
+    GetEnvironmentPoolScanRoots: async () => [{ path: '/retry-root', available: true, selected: true }],
+    SaveEnvironmentPoolScanRoots: async () => {},
+    ...overrides,
   }
   const child = vue.defineComponent({ props: ['document'], setup: (props) => () => vue.h('div', {}, props.document?.config.resources.skills.map((skill) => skill.name).join(',')) })
   const deps = { vue, 'vue-i18n': { useI18n }, 'lucide-vue-next': icons,
     '../../../wailsjs/go/main/App': wails, '../../../wailsjs/runtime/runtime': { EventsOn: (key, fn) => events.set(key, fn), EventsOff: (key) => events.delete(key) },
     '../../projectEnvironmentUi.js': ui, '../ui/AppIcon.vue': child }
   for (const name of ['EnvironmentOverview', 'EnvironmentPoolManager', 'EnvironmentResourcePoolManager', 'EnvironmentPresetManager', 'EnvironmentRuleManager', 'EnvironmentRepositoryManager', 'EnvironmentDiffPanel']) deps[`./${name}.vue`] = child
+  if (realResourcePool) {
+    const cache = new Map()
+    async function compileActual(url) {
+      if (cache.has(url.href)) return cache.get(url.href)
+      const source = await readFile(url, 'utf8')
+      const dependencies = { vue, 'vue-i18n': { useI18n }, 'lucide-vue-next': icons, '../../projectEnvironmentUi.js': ui }
+      for (const [, dependency] of source.matchAll(/import \w+ from '([^']+\.vue)'/g)) dependencies[dependency] = await compileActual(new URL(dependency, url))
+      const component = compileComponent(source, dependencies)
+      cache.set(url.href, component)
+      return component
+    }
+    deps['./EnvironmentResourcePoolManager.vue'] = await compileActual(new URL('./components/environments/EnvironmentResourcePoolManager.vue', import.meta.url))
+  }
   const component = compileComponent(await readFile(new URL('./components/environments/EnvironmentWorkspace.vue', import.meta.url), 'utf8'), deps)
   const i18n = createI18n({ legacy: false, locale: 'en', messages: { en, 'zh-CN': zhCN } })
   const host = mountVueComponent(component, { props: {}, i18n })
@@ -157,8 +173,9 @@ test('workspace preset saves preserve skill selections in settings mutations', a
 
 // Production break: scan-completion stale copy is frozen in the language active when the event arrived.
 test('resource scan stale completion follows a later locale change', async () => {
-  const { host, events, vue, i18n } = await mountResourceWorkspace({ StartEnvironmentResourceScan: async () => 'scan' })
+  const { host, events, vue, i18n } = await mountResourceWorkspace({ StartEnvironmentResourceScan: async () => 'scan' }, { realResourcePool: true })
   try {
+    host.state.activeView = 'pool'
     await host.state.startResourceScan({ roots: [] })
     await events.get('projectenv:scan-complete')({ scanId: 'scan', error: 'environment_stale' })
     await vue.nextTick()
@@ -177,7 +194,97 @@ test('candidate registration refreshes authoritative revision after a structured
     AcceptEnvironmentTargetCandidate: async () => { revision = 'reloaded'; throw { Code: 'environment_stale' } },
   })
   try {
+    host.state.resourceScanResult = { candidates: [{ id: 'candidate' }] }
     await assert.rejects(host.state.acceptCandidate({ candidateId: 'candidate', skillPaths: [] }), (cause) => cause.Code === 'environment_stale')
     assert.equal(host.state.document.revision, 'reloaded')
   } finally { host.unmount() }
 })
+
+
+// Production break: scan completion writes the blocking workspace error and unmounts every workflow.
+for (const protocol of ['resources', 'pool']) {
+  test(`${protocol} stale completion keeps the real Resource Pool usable through navigation and rescan`, async () => {
+    const calls = []
+    let revision = 'initial'
+    const { host, events, vue, i18n } = await mountResourceWorkspace({
+      GetEnvironmentDocument: async () => ({ revision, config: {} }),
+      StartEnvironmentResourceScan: async (request) => { calls.push(request); return `scan-${calls.length}` },
+      StartEnvironmentPoolScan: async (roots, revision) => { calls.push({ roots, revision }); return `scan-${calls.length}` },
+    }, { realResourcePool: true })
+    const flush = async () => { for (let i = 0; i < 12; i++) await vue.nextTick() }
+    const navigate = async (label) => { host.find((e) => e.type === 'button' && e.props['aria-label'] === label).props.onClick(); await flush() }
+    try {
+      await navigate('Resource Pool')
+      if (protocol === 'resources') {
+        await navigate('Skills')
+        await host.state.startResourceScan({ includeUser: true, roots: [], targetIds: [], maxDepth: 3 })
+      } else await host.state.startPoolScan(['/retry-root'])
+      revision = 'refreshed'
+      await events.get('projectenv:scan-complete')({ scanId: 'scan-1', error: 'environment_stale' })
+      await flush()
+      assert.ok(host.find((e) => e.props.class === 'resource-pool'), 'Resource Pool must remain mounted after a stale completion')
+      assert.match(host.visibleText(), /Configuration changed/)
+      assert.equal(host.state.document.revision, 'refreshed')
+      i18n.global.locale.value = 'zh-CN'; await flush()
+      assert.match(host.visibleText(), /配置已更改/)
+      await navigate('概览')
+      assert.equal(host.find((e) => e.props.class === 'resource-pool'), undefined)
+      assert.doesNotMatch(host.visibleText(), /配置已更改/)
+      await navigate('资源池')
+      if (protocol === 'resources') await navigate('技能')
+      const scanLabel = protocol === 'resources' ? '扫描技能' : '扫描本地配置'
+      const scanButton = host.find((e) => e.type === 'button' && e.props['aria-label'] === scanLabel)
+      assert.ok(scanButton, 'scan control remains available after returning')
+      assert.equal(scanButton.props.disabled, false)
+      scanButton.props.onClick(); await flush()
+      const start = host.find((e) => e.type === 'button' && e.props['aria-label'] === '开始扫描')
+      assert.ok(start)
+      assert.equal(start.props.disabled, false)
+      start.props.onClick(); await flush()
+      assert.equal(calls.length, 2)
+      assert.equal(calls[1].revision, 'refreshed')
+      assert.doesNotMatch(host.visibleText(), /配置已更改/)
+    } finally { host.unmount() }
+  })
+}
+
+// Production break: consuming a candidate only changes manager-local state, so remount restores it.
+for (const action of ['Register', 'Ignore']) {
+  test(`${action} consumes a candidate across Resource Pool navigation`, async () => {
+    const accepts = []
+    const { host, events, vue } = await mountResourceWorkspace({
+      StartEnvironmentResourceScan: async () => 'candidate-scan',
+      AcceptEnvironmentTargetCandidate: async (request) => {
+        accepts.push(request)
+        return { revision: 'accepted', config: {} }
+      },
+    }, { realResourcePool: true })
+    const flush = async () => { for (let i = 0; i < 12; i++) await vue.nextTick() }
+    const elementText = (element) => element.type === '#comment' ? '' : element.text + element.children.map(elementText).join('')
+    const click = async (label) => {
+      const button = host.find((e) => e.type === 'button' && (e.props['aria-label'] === label || elementText(e).trim() === label))
+      assert.ok(button, `button ${label} exists`)
+      button.props.onClick(); await flush()
+    }
+    try {
+      await click('Resource Pool'); await click('Skills')
+      await host.state.startResourceScan({ roots: [] })
+      await events.get('projectenv:scan-complete')({ scanId: 'candidate-scan', result: { candidates: [
+        { id: 'candidate', path: '/pending-target', skills: [{ path: '/pending-target/review', name: 'Review', contentHash: 'hash', files: ['SKILL.md'] }] },
+        { id: 'remaining', path: '/remaining-target', skills: [{ path: '/remaining-target/other', name: 'Other', contentHash: 'other-hash', files: ['SKILL.md'] }] },
+      ] } })
+      await flush()
+      const remainingSelection = host.find((e) => e.type === 'input' && e.props['aria-label'] === 'Import Other')
+      assert.ok(remainingSelection)
+      remainingSelection.props.onChange(); await flush()
+      await click(action)
+      assert.ok(!host.find((e) => e.type === 'code' && e.props.title === '/pending-target'))
+      assert.equal(host.find((e) => e.type === 'input' && e.props['aria-label'] === 'Import Other').props.checked, false, 'consuming another candidate preserves checkbox choices')
+      await click('Overview'); await click('Resource Pool'); await click('Skills')
+      assert.ok(!host.find((e) => e.type === 'code' && e.props.title === '/pending-target'), 'consumed candidate must not reappear after remount')
+      assert.ok(host.find((e) => e.type === 'code' && e.props.title === '/remaining-target'), 'other candidates remain available')
+      await host.state.acceptCandidate({ candidateId: 'candidate', skillPaths: ['/pending-target/review'] })
+      assert.equal(accepts.length, action === 'Register' ? 1 : 0, 'consumed candidate cannot be submitted again')
+    } finally { host.unmount() }
+  })
+}

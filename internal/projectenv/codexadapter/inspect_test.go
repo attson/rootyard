@@ -3,7 +3,9 @@ package codexadapter
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -29,6 +31,12 @@ func TestInspectTreatsMissingProjectConfigAsDistinctEmptySnapshot(t *testing.T) 
 }
 
 func TestInspectPoolRepositoryIgnoresMalformedGlobalGitConfig(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("CODEX_HOME", filepath.Join(home, "codex"))
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(home, "empty.gitconfig"))
 	repo := makeRepository(t)
 	writeCodexConfig(t, repo, "model = \"local-model\"\n")
 	malformedGlobal := filepath.Join(t.TempDir(), "broken.gitconfig")
@@ -49,6 +57,50 @@ func TestInspectPoolRepositoryIgnoresMalformedGlobalGitConfig(t *testing.T) {
 	}
 	if got := snapshot.Values["model"]; len(got) != 1 || got[0].Value != "local-model" || !got[0].MainConfig {
 		t.Fatalf("local model = %+v", got)
+	}
+}
+
+// The malformed-global fixture must isolate Git before its repository helper commits.
+func TestMalformedGlobalInspectionFixtureDoesNotRunInheritedHooksOrSigning(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("hostile executable fixtures use POSIX shell scripts")
+	}
+	requireGit(t)
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []string{"hook", "signing"} {
+		t.Run(mode, func(t *testing.T) {
+			home := t.TempDir()
+			marker := filepath.Join(home, "inherited-program-ran")
+			program := filepath.Join(home, "hostile-program")
+			if mode == "hook" {
+				program = filepath.Join(home, "pre-commit")
+			}
+			if err := os.WriteFile(program, []byte("#!/bin/sh\n: > \"$ROOTYARD_TEST_HOSTILE_MARKER\"\nexit 1\n"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			config := fmt.Sprintf("[core]\n\thooksPath = %q\n", home)
+			if mode == "signing" {
+				config = fmt.Sprintf("[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = %q\n", program)
+			}
+			globalConfig := filepath.Join(home, ".gitconfig")
+			if err := os.WriteFile(globalConfig, []byte(config), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.Command(executable, "-test.run=^TestInspectPoolRepositoryIgnoresMalformedGlobalGitConfig$", "-test.count=1")
+			cmd.Env = append(os.Environ(), "HOME="+home, "USERPROFILE="+home,
+				"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+globalConfig,
+				"CODEX_HOME="+filepath.Join(home, "codex"), "ROOTYARD_TEST_HOSTILE_MARKER="+marker)
+			output, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("inspection fixture inherited hostile %s configuration: %v\n%s", mode, err, output)
+			}
+			if _, err := os.Stat(marker); !os.IsNotExist(err) {
+				t.Fatalf("inherited %s program ran; marker stat: %v", mode, err)
+			}
+		})
 	}
 }
 
