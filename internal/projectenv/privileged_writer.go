@@ -22,12 +22,13 @@ const ErrAuthorizationDenied ErrorCode = "authorization_denied"
 // Only explicit filesystem operations cross the authorization boundary. Source
 // is empty solely when restoring an originally absent native root.
 type PrivilegedOperation struct {
-	Source              string `json:"source"`
-	Destination         string `json:"destination"`
-	Archive             string `json:"archive"`
-	ExpectedFingerprint string `json:"expectedFingerprint"`
-	SourceFingerprint   string `json:"sourceFingerprint"`
-	RestoreSource       string `json:"restoreSource,omitempty"`
+	Source                      string `json:"source"`
+	Destination                 string `json:"destination"`
+	Archive                     string `json:"archive"`
+	ExpectedFingerprint         string `json:"expectedFingerprint"`
+	ExpectedSecurityFingerprint string `json:"expectedSecurityFingerprint,omitempty"`
+	SourceFingerprint           string `json:"sourceFingerprint"`
+	RestoreSource               string `json:"restoreSource,omitempty"`
 }
 type PrivilegedRequest struct {
 	TargetID   string                `json:"targetId"`
@@ -274,6 +275,11 @@ func validatePrivilegedRequest(ctx context.Context, roots privilegedRoots, r Pri
 			if err := validatePrivilegedNativeSource(ctx, op.Source, r.Skills, op.RestoreSource != ""); err != nil {
 				return err
 			}
+			if fp, err := systemSecurityFingerprint(ctx, roots.Native); err != nil || op.ExpectedSecurityFingerprint == "" || fp != op.ExpectedSecurityFingerprint {
+				return errors.Join(err, newError(ErrStalePlan, "native security policy changed", roots.Native))
+			}
+		} else if op.ExpectedSecurityFingerprint != "" {
+			return fmt.Errorf("security guard is only valid for the native root")
 		}
 		fp, err := privilegedFingerprint(ctx, op.Destination)
 		if err != nil {
@@ -611,6 +617,11 @@ func (w *nativePrivilegedWriter) Apply(ctx context.Context, r PrivilegedRequest)
 // source/destination/archive can establish that cleanup is safe.
 func privilegedOriginalStateRestored(request PrivilegedRequest) bool {
 	for _, op := range request.Operations {
+		if op.ExpectedSecurityFingerprint != "" {
+			if fp, err := systemSecurityFingerprint(context.Background(), op.Destination); err != nil || fp != op.ExpectedSecurityFingerprint {
+				return false
+			}
+		}
 		for path, expected := range map[string]string{op.Source: op.SourceFingerprint, op.RestoreSource: op.SourceFingerprint, op.Destination: op.ExpectedFingerprint, op.Archive: "missing"} {
 			if path == "" {
 				continue

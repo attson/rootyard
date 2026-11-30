@@ -47,7 +47,7 @@ type nativeSkillEntry struct {
 	name, linkTarget, contentHash string
 }
 
-func planSkills(ctx context.Context, paths Paths, target ManagedTarget, resources []SkillResource, ids []string, managed bool) (SkillPlan, error) {
+func planSkills(ctx context.Context, paths Paths, target ManagedTarget, resources []SkillResource, ids []string, managed bool, configuredSystemRoots ...string) (SkillPlan, error) {
 	plan := SkillPlan{NativePath: target.Path, DesiredIDs: []string{}, Changes: []SkillChange{}, Warnings: []Issue{}, Blockers: []Issue{}}
 	if target.Kind == TargetDirectory {
 		plan.NativePath = filepath.Join(target.Path, ".agents", "skills")
@@ -57,7 +57,11 @@ func planSkills(ctx context.Context, paths Paths, target ManagedTarget, resource
 	}
 	h := sha256.New()
 	fingerprintPart(h, plan.NativePath)
-	entries, err := inspectNativeSkills(ctx, paths, target, &plan, h)
+	systemRoot := ""
+	if len(configuredSystemRoots) > 0 {
+		systemRoot = configuredSystemRoots[0]
+	}
+	entries, err := inspectNativeSkills(ctx, paths, target, &plan, h, systemRoot)
 	if err != nil {
 		return SkillPlan{}, err
 	}
@@ -181,7 +185,7 @@ func skillPlanArtifact(ctx context.Context, paths Paths, resource SkillResource)
 	return filepath.Clean(artifact.Name()), nil
 }
 
-func inspectNativeSkills(ctx context.Context, paths Paths, target ManagedTarget, plan *SkillPlan, h hash.Hash) ([]nativeSkillEntry, error) {
+func inspectNativeSkills(ctx context.Context, paths Paths, target ManagedTarget, plan *SkillPlan, h hash.Hash, configuredSystemRoot string) ([]nativeSkillEntry, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -231,6 +235,19 @@ func inspectNativeSkills(ctx context.Context, paths Paths, target ManagedTarget,
 		return nil, err
 	}
 	fingerprintPart(h, info.Mode().String())
+	var security systemSecurityInspection
+	if target.Kind == TargetSystem {
+		security, err = inspectSystemSecurityPath(ctx, inspectionPath, configuredSystemRoot)
+		if err == nil && (security.identity == nil || !os.SameFile(info, security.identity)) {
+			err = newError(ErrStalePlan, "system root identity changed during planning", inspectionPath)
+		}
+		if err != nil {
+			plan.Blockers = append(plan.Blockers, skillPlanIssue(ErrSkillArchiveFailed, plan.NativePath, err))
+			fingerprintPart(h, []string{"system-security-unavailable", err.Error()})
+		} else {
+			fingerprintPart(h, []string{"system-security", security.Fingerprint})
+		}
+	}
 	entries, err := root.ReadDir(-1)
 	if err != nil {
 		plan.Blockers = append(plan.Blockers, skillPlanIssue(ErrSkillArchiveFailed, plan.NativePath, err))
@@ -255,15 +272,10 @@ func inspectNativeSkills(ctx context.Context, paths Paths, target ManagedTarget,
 			fingerprintPart(h, err.Error())
 		}
 		native := nativeSkillEntry{name: name, linkTarget: link}
-		if target.Kind == TargetSystem && entry.IsDir() {
+		if target.Kind == TargetSystem && entry.IsDir() && security.RootSafe && security.Safe[name] {
 			if dir, err := openSkillChild(root, name, true); err == nil {
 				if tree, err := readCanonicalSkillTree(ctx, dir); err == nil {
-					if modes, err := openSkillChild(root, name, true); err == nil {
-						if validateSystemSnapshotModes(ctx, modes) == nil {
-							native.contentHash = tree.inspection.ContentHash
-						}
-						modes.Close()
-					}
+					native.contentHash = tree.inspection.ContentHash
 				}
 				dir.Close()
 			}

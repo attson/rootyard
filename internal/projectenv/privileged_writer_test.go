@@ -71,7 +71,11 @@ func privilegedFixture(t *testing.T) (privilegedRoots, PrivilegedRequest) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return roots, PrivilegedRequest{Skills: []PrivilegedSkill{{Name: "new", ResourceID: "skill_new", ContentHash: tree.ContentHash}}, TargetID: SystemTargetID, ApplyID: "apply_test", Operations: []PrivilegedOperation{{Source: source, Destination: roots.Native, Archive: filepath.Join(roots.Archives, "apply_test", SystemTargetID, "entries", "0000"), ExpectedFingerprint: fp, SourceFingerprint: sfp}}}
+	security, err := systemSecurityFingerprint(context.Background(), roots.Native)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return roots, PrivilegedRequest{Skills: []PrivilegedSkill{{Name: "new", ResourceID: "skill_new", ContentHash: tree.ContentHash}}, TargetID: SystemTargetID, ApplyID: "apply_test", Operations: []PrivilegedOperation{{Source: source, Destination: roots.Native, Archive: filepath.Join(roots.Archives, "apply_test", SystemTargetID, "entries", "0000"), ExpectedFingerprint: fp, ExpectedSecurityFingerprint: security, SourceFingerprint: sfp}}}
 }
 
 // Break: path or identity validation lets a privileged mutation escape its declared roots.
@@ -436,6 +440,7 @@ func TestSystemHelperAbsentRestoreDoesNotCreateParents(t *testing.T) {
 	r.Skills = nil
 	r.Operations[0].SourceFingerprint = "missing"
 	r.Operations[0].ExpectedFingerprint = "missing"
+	r.Operations[0].ExpectedSecurityFingerprint = "missing"
 	if err := applyPrivilegedRequest(context.Background(), roots, r); err != nil {
 		t.Fatal(err)
 	}

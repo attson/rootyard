@@ -193,6 +193,10 @@ func (x *targetExecutor) prepareSystemRequest(ctx context.Context, r TargetApply
 	archive := filepath.Join(roots.Archives, r.ApplyID, target.ID)
 	request.Operations = []PrivilegedOperation{{Source: source, Destination: roots.Native, Archive: filepath.Join(archive, "entries", "0000"), ExpectedFingerprint: expected, SourceFingerprint: sourceFP}, {Source: manifestPath, Destination: filepath.Join(archive, "manifest.json"), ExpectedFingerprint: "missing", SourceFingerprint: manifestFP}}
 	request.Operations[0].RestoreSource = restoreSource
+	request.Operations[0].ExpectedSecurityFingerprint, err = systemSecurityFingerprint(ctx, roots.Native)
+	if err != nil {
+		return fail(err)
+	}
 	if parentOperation != nil {
 		request.Operations = []PrivilegedOperation{request.Operations[0], *parentOperation, request.Operations[1]}
 	}

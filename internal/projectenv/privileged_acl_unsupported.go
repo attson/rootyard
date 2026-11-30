@@ -14,3 +14,7 @@ func clearPrivilegedACL(*os.File) error {
 func validatePrivilegedACL(file *os.File) error { return clearPrivilegedACL(file) }
 
 func copyPrivilegedReadACL(source, destination *os.File) error { return clearPrivilegedACL(source) }
+
+func readSystemACL(file *os.File) ([]byte, bool, error) {
+	return nil, false, clearPrivilegedACL(file)
+}

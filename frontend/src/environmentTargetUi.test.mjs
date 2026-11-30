@@ -160,11 +160,11 @@ test('target controls and raw source identity react to locale without changing t
 
 // Production break: failed rollback compensation can hide its restored status and diagnostic details in history.
 test('history preserves failed rollback details and reports native compensation', async () => {
-  const { host } = await workspace({ RollbackEnvironmentTarget: async () => ({ targetId: 'notes', applyId: 'failed-rollback', status: 'failed', rolledBack: true, rollbackOf: 'apply-old', issues: [{ code: 'apply_failed', message: 'Native write failed' }] }) })
+  const { host } = await workspace({ RollbackEnvironmentTarget: async () => ({ targetId: 'notes', applyId: 'failed-rollback', status: 'failed', rolledBack: true, rollbackOf: 'apply-old', issues: [{ code: 'apply_failed', message: 'Native write failed', detail: 'Native write failed: permission denied' }] }) })
   try {
     await click(host, 'Targets'); await click(host, 'History Notes'); await click(host, 'Rollback apply-old'); await click(host, 'Confirm rollback')
     const history = host.find((e) => e.type === 'section' && e.props['aria-label'] === 'History')
-    assert.match(text(history), /Failed/); assert.match(text(history), /Native write failed/); assert.match(text(history), /Rolled back/)
+    assert.match(text(history), /Failed/); assert.match(text(history), /Environment transaction failed/); assert.match(text(history), /Native write failed: permission denied/); assert.match(text(history), /Rolled back/)
   } finally { host.unmount() }
 })
 
@@ -359,5 +359,24 @@ test('target folder picker receives the current effective locale on each open', 
     i18n.global.locale.value = 'zh-CN'; await flush()
     await click(host, '添加目标'); await click(host, '取消')
     assert.deepEqual(locales, ['en', 'zh-CN'])
+  } finally { host.unmount() }
+})
+
+test('recovery history translates known issues reactively and preserves raw detail and unknown messages', async () => {
+  const detail = '/system/.rootyard-transaction <raw> @ {path}| 原生详情'
+  const nativeMessage = 'Unknown native diagnosis @ {value}| 原样'
+  const { host, i18n } = await workspace({ GetEnvironmentTargetHistory: async () => [{
+    ApplyID: 'failed-publication', Status: 'failed', Archive: 'archives/recovery', ProviderResults: [{ PublicationStarted: true }],
+    Issues: [{ Code: 'apply_failed', Message: 'Untranslated known application issue', Detail: detail }, { code: 'native_unknown', message: nativeMessage }],
+  }] })
+  try {
+    await click(host, 'Targets'); await click(host, 'History Notes')
+    assert.match(host.visibleText(), /Environment transaction failed\. Review the diagnostic details\./)
+    assert.ok(host.visibleText().includes(detail)); assert.ok(host.visibleText().includes(nativeMessage))
+    i18n.global.locale.value = 'zh-CN'; await flush()
+    assert.match(host.visibleText(), /环境事务失败。请查看诊断详情。/)
+    assert.doesNotMatch(host.visibleText(), /Environment transaction failed|Untranslated known application issue/)
+    assert.ok(host.visibleText().includes(detail)); assert.ok(host.visibleText().includes(nativeMessage))
+    assert.equal(host.find((e) => e.type === 'raw'), undefined)
   } finally { host.unmount() }
 })

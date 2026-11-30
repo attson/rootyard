@@ -325,6 +325,11 @@ Applicable to `internal/projectenv`, `internal/projectenv/gitadapter`,
     Planning and publication rechecks verify each complete immutable Skill artifact against its canonical
     content hash and file inventory, including executable bits and added/removed files. Edited artifacts
     invalidate the preview and must be imported as a new version.
+    An installed system Skill is unchanged only when the root and every nested directory/regular file
+    are administrator-owned and have no non-administrator mutation rights. No-follow inspection checks
+    Unix owner/group/modes and access/default ACLs, or Windows owner/DACLs; links, set-ID modes and
+    unsupported security policy cannot qualify. Safe reader groups/ACLs remain unchanged. Security
+    metadata is part of the preview fingerprint, so metadata-only edits invalidate displayed plans.
     Archive all changing native resources first; publish Git, Codex, then Skills; compensate started
     publications on failure. Never undo an outside edit or compensate a provider that never published.
     Native raw fingerprints include absence, mode, bytes and link text. Other targets remain independent.
@@ -356,7 +361,8 @@ Applicable to `internal/projectenv`, `internal/projectenv/gitadapter`,
     An originally absent native parent may be archived only after it becomes empty; unrelated siblings
     cause refusal. The elevated helper creates a private administrator-owned transaction directory on
     the native filesystem, captures each untrusted source/native leaf with an exclusive rename, and
-    validates the actual captured object. New publication requires an exact regular-directory Skill set
+    validates the actual captured object. The native operation also binds its expected security
+    fingerprint and rechecks it after capture. New publication requires an exact regular-directory Skill set
     and verifies canonical hashes on both captured input and an independent protected copy. Installed
     files are independent of the caller's private artifact store. Caller-owned staged inodes and retained
     writable handles cannot become system directory control. Native parents/new roots and snapshot

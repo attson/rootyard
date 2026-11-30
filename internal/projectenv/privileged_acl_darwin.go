@@ -47,11 +47,28 @@ static int rootyard_copy_read_acl(int source, int destination) {
  acl_free(acl);
  return failure;
 }
+static int rootyard_acl_state(int fd, char **text, ssize_t *length, int *safe) {
+ *text = NULL;
+ *length = 0;
+ *safe = 0;
+ acl_t acl = acl_get_fd_np(fd, ACL_TYPE_EXTENDED);
+ if (!acl) {
+  if (errno == ENOENT) { *safe = 1; return 0; }
+  return errno;
+ }
+ *safe = rootyard_read_acl_safe(acl) == 0;
+ *text = acl_to_text(acl, length);
+ int failure = *text ? 0 : errno;
+ acl_free(acl);
+ return failure;
+}
 */
 import "C"
 import (
+	"fmt"
 	"os"
 	"syscall"
+	"unsafe"
 )
 
 func clearPrivilegedACL(file *os.File) error {
@@ -73,4 +90,21 @@ func copyPrivilegedReadACL(source, destination *os.File) error {
 		return syscall.Errno(code)
 	}
 	return nil
+}
+
+func readSystemACL(file *os.File) ([]byte, bool, error) {
+	var text *C.char
+	var length C.ssize_t
+	var safe C.int
+	if code := C.rootyard_acl_state(C.int(file.Fd()), &text, &length, &safe); code != 0 {
+		return nil, false, syscall.Errno(code)
+	}
+	if text == nil {
+		return nil, safe != 0, nil
+	}
+	defer C.acl_free(unsafe.Pointer(text))
+	if length < 0 || length > 1<<20 {
+		return nil, false, fmt.Errorf("system ACL exceeds inspection limit")
+	}
+	return C.GoBytes(unsafe.Pointer(text), C.int(length)), safe != 0, nil
 }

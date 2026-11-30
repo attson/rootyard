@@ -101,6 +101,7 @@ func TestPrivilegedFreshRootIgnoresStagedReaderGroup(t *testing.T) {
 		t.Fatal(err)
 	}
 	request.Operations[0].ExpectedFingerprint = "missing"
+	request.Operations[0].ExpectedSecurityFingerprint = "missing"
 	if err := os.Chown(request.Operations[0].Source, -1, privilegedTestReaderGroup(t)); err != nil {
 		t.Fatal(err)
 	}

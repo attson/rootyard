@@ -257,6 +257,11 @@ func (x *privilegedTransaction) apply(ctx context.Context, finish func() error) 
 			if err != nil {
 				return err
 			}
+			if op.Destination == x.roots.Native {
+				if fp, err := systemSecurityFingerprint(ctx, previous); err != nil || fp != op.ExpectedSecurityFingerprint {
+					return errors.Join(err, newError(ErrStalePlan, "captured native security policy changed", op.Destination))
+				}
+			}
 			if snapshot != "" && op.Destination == x.roots.Native && op.RestoreSource == "" {
 				if err := preservePrivilegedReadAccess(ctx, x.scratch, filepath.Base(snapshot), filepath.Base(previous), false); err != nil {
 					return err

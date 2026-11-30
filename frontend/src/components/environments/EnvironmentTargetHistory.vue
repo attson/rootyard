@@ -5,7 +5,7 @@ import { RotateCcw } from 'lucide-vue-next'
 import AppIcon from '../ui/AppIcon.vue'
 import AppButton from '../ui/AppButton.vue'
 import ConfirmDialog from '../ConfirmDialog.vue'
-import { mergeTargetHistory, canRollbackTarget, isEnvironmentStaleError } from '../../projectEnvironmentUi.js'
+import { mergeTargetHistory, canRollbackTarget, environmentIssueMessage, isEnvironmentStaleError } from '../../projectEnvironmentUi.js'
 const props = defineProps({ targetId: { type: String, required: true }, history: { type: Array, default: () => [] }, rollback: { type: Function, required: true } })
 const { t } = useI18n()
 const pending = ref(null)
@@ -48,7 +48,7 @@ async function confirmRollback() {
       <span v-if="row.rolledBack" class="history-detail">{{ t('environments.status.rolled_back') }}</span>
       <time>{{ row.createdAt }}</time>
       <code v-if="row.rollbackOf" :title="row.rollbackOf">{{ t('environments.targets.rollbackOf', { id: row.rollbackOf }) }}</code>
-      <div v-for="(issue, index) in row.issues || []" :key="index" class="history-issue"><strong>{{ issue.code }}</strong> {{ issue.message }}<pre v-if="issue.detail">{{ issue.detail }}</pre></div>
+      <div v-for="(issue, index) in row.issues || []" :key="index" class="history-issue"><strong>{{ issue.code }}</strong> {{ environmentIssueMessage(issue, t) }}<pre v-if="issue.detail">{{ issue.detail }}</pre></div>
     </div>
     <ConfirmDialog :show="Boolean(pending)" :title="t('environments.targets.rollback')" :message="t('environments.targets.rollbackConfirm', { id: get(pending, 'applyId', 'ApplyID') })" :confirm-text="t('environments.targets.confirmRollback')" danger @close="pending = null" @confirm="confirmRollback" />
   </section>

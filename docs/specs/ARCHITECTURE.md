@@ -251,8 +251,13 @@ consumes the nonce once, and returns a private identity-bound result. It capture
 inside an administrator-private directory on the native filesystem before verifying the moved objects.
 New publication verifies full canonical Skill hashes on captured input and independent regular-file
 copies with administrator ownership and safe ACLs, so installed Skills survive caller artifact edits or
-removal. Preview/publication checks also reject any edited immutable artifact. Native parents
-and fresh roots remain readable/searchable to ordinary callers. Existing Unix reader groups/read-only
+removal. Preview/publication checks also reject any edited immutable artifact. Installed snapshots count
+as unchanged only after recursive no-follow owner/mode/ACL validation; production uses root on Unix
+and Administrators/SYSTEM on Windows. Only a trusted configured root different from the independently
+resolved native root permits the simulated administrator used in temporary fixtures. Safe reader
+groups/ACLs remain unchanged; unsafe or unverifiable policy requires replacement and authorization.
+Security metadata is fingerprinted during preview and rechecked on the helper's captured native object.
+Native parents and fresh roots remain readable/searchable to ordinary callers. Existing Unix reader groups/read-only
 ACLs are preserved from the captured native root and recursively from verified prior archives during
 rollback; caller-owned staging cannot supply additional reader grants. Rollback uses an allowlisted,
 fingerprint-bound archive directly, verifies its administrator control recursively, retains a verified

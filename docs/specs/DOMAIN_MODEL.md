@@ -280,6 +280,10 @@ an outside edit stays intact for explicit recovery.
 Unix native/archive objects retain their trusted reader group and read-only ACL policy through system
 publication and rollback. The helper derives this policy from captured administrator-owned objects;
 staged metadata is not authority to widen native access.
+Installed system Skills are unchanged only when their canonical content and recursive administrator
+security policy both match. Safe reader groups/ACLs are allowed; unsafe or unverifiable policy requires
+authorized snapshot replacement. Preview fingerprints include owner/group/mode/ACL metadata, and the
+helper verifies the expected native security fingerprint again after capturing the actual object.
 System rollback restores the captured, verified administrator-controlled original archive object and
 retains an independent archive copy. Its preexisting link text, including external links, is preserved
 without reading link targets. New desired system snapshots never link to caller-owned artifacts.
