@@ -14,20 +14,13 @@ type TargetPaths struct {
 	SystemSkills string
 }
 
-func defaultTargetPaths() TargetPaths {
+func defaultTargetPaths() (TargetPaths, error) {
 	home, _ := os.UserHomeDir()
-	systemSkills := filepath.Join(string(filepath.Separator), "etc", "codex", "skills")
-	if runtime.GOOS == "windows" {
-		systemSkills = windowsSystemSkillsPath(os.Getenv("ProgramData"), os.TempDir())
+	systemSkills, err := nativeSystemSkillsPath()
+	if err != nil {
+		return TargetPaths{}, err
 	}
-	return TargetPaths{UserSkills: filepath.Join(home, ".agents", "skills"), SystemSkills: systemSkills}
-}
-
-func windowsSystemSkillsPath(programData, tempDir string) string {
-	if !filepath.IsAbs(programData) {
-		programData = filepath.Join(filepath.VolumeName(tempDir)+string(filepath.Separator), "ProgramData")
-	}
-	return filepath.Join(programData, "Codex", "skills")
+	return TargetPaths{UserSkills: filepath.Join(home, ".agents", "skills"), SystemSkills: systemSkills}, nil
 }
 
 type Paths struct {

@@ -47,7 +47,7 @@ type nativeSkillEntry struct {
 	name, linkTarget, contentHash string
 }
 
-func planSkills(ctx context.Context, paths Paths, target ManagedTarget, resources []SkillResource, ids []string, managed bool, configuredSystemRoots ...string) (SkillPlan, error) {
+func planSkills(ctx context.Context, paths Paths, target ManagedTarget, resources []SkillResource, ids []string, managed bool, authorities ...installedSystemAuthority) (SkillPlan, error) {
 	plan := SkillPlan{NativePath: target.Path, DesiredIDs: []string{}, Changes: []SkillChange{}, Warnings: []Issue{}, Blockers: []Issue{}}
 	if target.Kind == TargetDirectory {
 		plan.NativePath = filepath.Join(target.Path, ".agents", "skills")
@@ -57,11 +57,11 @@ func planSkills(ctx context.Context, paths Paths, target ManagedTarget, resource
 	}
 	h := sha256.New()
 	fingerprintPart(h, plan.NativePath)
-	systemRoot := ""
-	if len(configuredSystemRoots) > 0 {
-		systemRoot = configuredSystemRoots[0]
+	authority := installedSystemAuthority{}
+	if len(authorities) > 0 {
+		authority = authorities[0]
 	}
-	entries, err := inspectNativeSkills(ctx, paths, target, &plan, h, systemRoot)
+	entries, err := inspectNativeSkills(ctx, paths, target, &plan, h, authority)
 	if err != nil {
 		return SkillPlan{}, err
 	}
@@ -185,7 +185,7 @@ func skillPlanArtifact(ctx context.Context, paths Paths, resource SkillResource)
 	return filepath.Clean(artifact.Name()), nil
 }
 
-func inspectNativeSkills(ctx context.Context, paths Paths, target ManagedTarget, plan *SkillPlan, h hash.Hash, configuredSystemRoot string) ([]nativeSkillEntry, error) {
+func inspectNativeSkills(ctx context.Context, paths Paths, target ManagedTarget, plan *SkillPlan, h hash.Hash, authority installedSystemAuthority) ([]nativeSkillEntry, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -237,7 +237,7 @@ func inspectNativeSkills(ctx context.Context, paths Paths, target ManagedTarget,
 	fingerprintPart(h, info.Mode().String())
 	var security systemSecurityInspection
 	if target.Kind == TargetSystem {
-		security, err = inspectSystemSecurityPath(ctx, inspectionPath, configuredSystemRoot)
+		security, err = inspectSystemSecurityPath(ctx, inspectionPath, inspectionPath, authority)
 		if err == nil && (security.identity == nil || !os.SameFile(info, security.identity)) {
 			err = newError(ErrStalePlan, "system root identity changed during planning", inspectionPath)
 		}

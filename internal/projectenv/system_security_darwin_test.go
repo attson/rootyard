@@ -4,11 +4,91 @@ package projectenv
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
 )
+
+// Break: compensation compares bytes/modes but silently discards an ACL-only
+// edit made after publication. Both safe and unsafe edits belong to the editor.
+func TestSystemSecurityOnlyPublishedEditSurvivesCompensation(t *testing.T) {
+	for _, grant := range []string{"everyone allow read,readattr,readsecurity", "everyone allow write,writesecurity"} {
+		for _, relative := range []string{".", "review", "review/SKILL.md"} {
+			t.Run(grant+"/"+relative, func(t *testing.T) {
+				s, target, roots := installedSystemFixture(t)
+				artifactWrite(t, target.Path, "obsolete", "original native bytes", 0644)
+				plan := oneTargetPlan(t, s, target.ID)
+				var failure *privilegedFailure
+				var editedACL, archive string
+				s.privilegedWriter = privilegedWriterFunc(func(ctx context.Context, request PrivilegedRequest) error {
+					archive = request.Operations[0].Archive
+					x := privilegedTransaction{roots: roots, request: request}
+					err := x.apply(ctx, func() error {
+						before, err := privilegedFingerprint(ctx, target.Path)
+						if err != nil {
+							t.Fatal(err)
+						}
+						path := filepath.Join(target.Path, relative)
+						addSystemTestACL(t, path, grant)
+						editedACL = privilegedTestACL(t, path)
+						if after, err := privilegedFingerprint(ctx, target.Path); err != nil || after != before {
+							t.Fatalf("ACL-only edit changed raw fingerprint: %q, %v", after, err)
+						}
+						return errors.New("injected finish failure after outside ACL edit")
+					})
+					if !errors.As(err, &failure) {
+						t.Fatalf("missing outcome: %v", err)
+					}
+					return err
+				})
+				result := s.ApplyTargetPlans(context.Background(), []TargetPlan{plan})[0]
+				if result.Status != TargetApplyFailed || result.RolledBack || failure.Outcome.CompensationComplete || !failure.Outcome.PublicationStarted {
+					t.Fatalf("compensation discarded security-only outside edit: status=%s rolledBack=%v outcome=%+v", result.Status, result.RolledBack, failure.Outcome)
+				}
+				if got := privilegedTestACL(t, filepath.Join(target.Path, relative)); got != editedACL {
+					t.Fatalf("outside ACL not restored to publication path: %q, want %q", got, editedACL)
+				}
+				if data, err := os.ReadFile(filepath.Join(archive, "obsolete")); err != nil || string(data) != "original native bytes" {
+					t.Fatalf("original recovery archive lost: %q, %v", data, err)
+				}
+				if failure.Outcome.RecoveryPath == "" {
+					t.Fatal("missing retained recovery path")
+				}
+				if _, err := os.Stat(failure.Outcome.RecoveryPath); err != nil {
+					t.Fatal(err)
+				}
+			})
+		}
+	}
+}
+
+func TestSystemSecurityOnlyArchivedEditSurvivesCompensation(t *testing.T) {
+	for _, grant := range []string{"everyone allow read,readattr,readsecurity", "everyone allow write,writesecurity"} {
+		t.Run(grant, func(t *testing.T) {
+			roots, request := privilegedFixture(t)
+			path := filepath.Join(request.Operations[0].Archive, "old", "SKILL.md")
+			var editedACL string
+			x := privilegedTransaction{roots: roots, request: request}
+			err := x.apply(context.Background(), func() error {
+				addSystemTestACL(t, path, grant)
+				editedACL = privilegedTestACL(t, path)
+				return errors.New("injected finish failure after archived ACL edit")
+			})
+			var failure *privilegedFailure
+			if !errors.As(err, &failure) || failure.Outcome.CompensationComplete || failure.Outcome.RecoveryPath == "" {
+				t.Fatalf("compensation discarded archived security edit: %v", err)
+			}
+			if got := privilegedTestACL(t, path); got != editedACL {
+				t.Fatalf("archived ACL lost: %q, want %q", got, editedACL)
+			}
+			if data, err := os.ReadFile(path); err != nil || string(data) != "old" {
+				t.Fatalf("archived original lost: %q, %v", data, err)
+			}
+		})
+	}
+}
 
 func addSystemTestACL(t *testing.T, path, grant string) {
 	t.Helper()

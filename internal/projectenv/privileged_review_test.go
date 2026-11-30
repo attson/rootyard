@@ -271,6 +271,48 @@ func TestPrivilegedMoveImmediatelyGuardsCompensation(t *testing.T) {
 	}
 }
 
+// A native leaf can change type after preflight. Its metadata guard must still
+// describe that exact captured object so stale refusal returns the outside edit.
+func TestPrivilegedNativeSecurityGuardReturnsSubstitutedLeaf(t *testing.T) {
+	for _, kind := range []string{"file", "link"} {
+		t.Run(kind, func(t *testing.T) {
+			roots, request := privilegedFixture(t)
+			outside := filepath.Join(filepath.Dir(roots.Native), "outside")
+			artifactWrite(t, outside, "keep", "unfollowed outside content", 0644)
+			x := privilegedTransaction{roots: roots, request: request, beforeCapture: func(source string) {
+				if source != roots.Native {
+					return
+				}
+				if err := os.Rename(source, source+"-original"); err != nil {
+					t.Fatal(err)
+				}
+				if kind == "file" {
+					if err := os.WriteFile(source, []byte("outside replacement"), 0644); err != nil {
+						t.Fatal(err)
+					}
+				} else if err := os.Symlink(outside, source); err != nil {
+					t.Skipf("symlinks unavailable: %v", err)
+				}
+			}}
+			err := x.apply(context.Background(), nil)
+			var failure *privilegedFailure
+			if !errors.As(err, &failure) || !failure.Outcome.CompensationComplete {
+				t.Fatalf("security guard prevented return of changed native leaf: %v", err)
+			}
+			if kind == "file" {
+				if data, err := os.ReadFile(roots.Native); err != nil || string(data) != "outside replacement" {
+					t.Fatalf("replacement file lost: %q, %v", data, err)
+				}
+			} else if link, err := os.Readlink(roots.Native); err != nil || link != outside {
+				t.Fatalf("replacement link lost: %q, %v", link, err)
+			}
+			if data, err := os.ReadFile(filepath.Join(outside, "keep")); err != nil || string(data) != "unfollowed outside content" {
+				t.Fatalf("link target changed: %q, %v", data, err)
+			}
+		})
+	}
+}
+
 // An elevated publication must create administrator-owned objects, not move the
 // caller's existing writable directory/file handles into a system directory.
 func TestPrivilegedPublicationUsesIndependentAdministratorCopy(t *testing.T) {

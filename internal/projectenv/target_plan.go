@@ -81,7 +81,7 @@ func (s *Service) PlanTargets(ctx context.Context, request TargetPlanRequest) ([
 				}
 			}
 		}
-		plan.Skills, err = planSkills(ctx, s.store.paths, target, doc.Config.Resources.Skills, preset.SkillIDs, managed, s.store.targetPaths.SystemSkills)
+		plan.Skills, err = planSkills(ctx, s.store.paths, target, doc.Config.Resources.Skills, preset.SkillIDs, managed, s.store.systemAuthority)
 		if err != nil {
 			return nil, err
 		}

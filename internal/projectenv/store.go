@@ -16,24 +16,32 @@ import (
 )
 
 type Store struct {
-	paths       Paths
-	targetPaths TargetPaths
-	idGenerator func(string) (string, error)
-	now         func() time.Time
-	writeFile   func(string, []byte, os.FileMode) error
+	paths           Paths
+	targetPaths     TargetPaths
+	systemAuthority installedSystemAuthority
+	initErr         error
+	idGenerator     func(string) (string, error)
+	now             func() time.Time
+	writeFile       func(string, []byte, os.FileMode) error
 }
 
 func NewStore(configPath string, targetPaths ...TargetPaths) *Store {
-	roots := defaultTargetPaths()
+	roots, err := defaultTargetPaths()
+	authority := installedSystemAuthority{}
 	if len(targetPaths) > 0 {
 		roots = targetPaths[0]
+		// Explicit in-process constructor injection is the only source of this
+		// capability. Neither later path changes nor persisted targets inherit it.
+		authority.simulatedRoot = roots.SystemSkills
 	}
 	return &Store{
-		paths:       PathsForConfig(configPath),
-		targetPaths: roots,
-		idGenerator: generateOpaqueID,
-		now:         time.Now,
-		writeFile:   atomicWriteFile,
+		paths:           PathsForConfig(configPath),
+		targetPaths:     roots,
+		systemAuthority: authority,
+		initErr:         err,
+		idGenerator:     generateOpaqueID,
+		now:             time.Now,
+		writeFile:       atomicWriteFile,
 	}
 }
 
@@ -82,6 +90,9 @@ func (s *Store) Update(ctx context.Context, expectedRevision string, mutate func
 }
 
 func (s *Store) loadUnlocked() (Document, error) {
+	if s.initErr != nil {
+		return Document{}, s.initErr
+	}
 	data, err := os.ReadFile(s.paths.Config)
 	if errors.Is(err, os.ErrNotExist) {
 		cfg := emptyConfig()

@@ -28,6 +28,10 @@ func (e *privilegedFailure) Unwrap() error { return e.Err }
 type privilegedMove struct {
 	source, destination, fingerprint string
 	identity                         os.FileInfo
+	// Private inputs/manifests have no native security guard. A native move
+	// with an empty fingerprint is unknown state and cannot be undone.
+	nativeState         bool
+	securityFingerprint string
 }
 
 type privilegedTransaction struct {
@@ -38,6 +42,20 @@ type privilegedTransaction struct {
 	moves         []privilegedMove
 	created       []string
 	outcome       privilegedOutcome
+}
+
+func (x *privilegedTransaction) nativeStatePath(path string) bool {
+	if path == x.roots.Native || path == filepath.Dir(x.roots.Native) {
+		return true
+	}
+	for _, op := range x.request.Operations {
+		if op.Destination == x.roots.Native || op.Destination == filepath.Dir(x.roots.Native) {
+			if path == op.Archive || (op.RestoreSource != "" && path == op.Source) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // Capturing an untrusted leaf is not publication: move it into an administrator
@@ -55,7 +73,8 @@ func (x *privilegedTransaction) move(source, destination string) error {
 	var guardErr error
 	renameErr := privilegedRename(source, destination, func() {
 		index := len(x.moves)
-		x.moves = append(x.moves, privilegedMove{source: source, destination: destination, fingerprint: fingerprint})
+		x.moves = append(x.moves, privilegedMove{source: source, destination: destination, fingerprint: fingerprint,
+			nativeState: x.nativeStatePath(source) || x.nativeStatePath(destination)})
 		if source == x.roots.Native || destination == x.roots.Native || source == filepath.Dir(x.roots.Native) {
 			x.outcome.PublicationStarted = true
 		}
@@ -64,6 +83,11 @@ func (x *privilegedTransaction) move(source, destination string) error {
 			// Captured input may have changed before rename. Guard the actual
 			// captured object so a stale request can safely return it unchanged.
 			x.moves[index].fingerprint, guardErr = privilegedFingerprint(context.Background(), destination)
+		}
+		if guardErr == nil && x.moves[index].nativeState {
+			// Capture metadata on the actual moved object before a subsequent
+			// durability/finish failure can enter compensation.
+			x.moves[index].securityFingerprint, guardErr = systemSecurityFingerprint(context.Background(), destination)
 		}
 	})
 	return errors.Join(renameErr, guardErr)
@@ -112,6 +136,13 @@ func (x *privilegedTransaction) compensate() error {
 			fp, err = privilegedFingerprint(context.Background(), captured)
 			if err == nil && fp != m.fingerprint {
 				err = newError(ErrStalePlan, "published state changed; compensation refused", m.destination)
+			}
+		}
+		if err == nil && m.nativeState {
+			var fp string
+			fp, err = systemSecurityFingerprint(context.Background(), captured)
+			if err == nil && (m.securityFingerprint == "" || fp != m.securityFingerprint) {
+				err = newError(ErrStalePlan, "published security metadata changed; compensation refused", m.destination)
 			}
 		}
 		if err != nil {

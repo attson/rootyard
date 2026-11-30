@@ -19,8 +19,7 @@ func TestInstalledSystemProductionPolicyRequiresRootOwnership(t *testing.T) {
 		t.Fatalf("production owner policy = %+v, %v", strict, err)
 	}
 	s, target, _ := installedSystemFixture(t)
-	_ = s
-	policy, err := installedSystemPolicyFor(target.Path)
+	policy, err := installedSystemPolicyFor(target.Path, s.store.systemAuthority)
 	if err != nil || policy.unixUID != uint32(os.Geteuid()) {
 		t.Fatalf("injected root owner policy = %+v, %v", policy, err)
 	}

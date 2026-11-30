@@ -80,28 +80,14 @@ func TestDefaultTargetPathsAreAbsoluteNativeLocations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	roots := defaultTargetPaths()
+	roots, err := defaultTargetPaths()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if roots.UserSkills != filepath.Join(home, ".agents", "skills") || !filepath.IsAbs(roots.UserSkills) || !filepath.IsAbs(roots.SystemSkills) {
 		t.Fatalf("roots=%+v", roots)
 	}
 	if runtime.GOOS != "windows" && roots.SystemSkills != "/etc/codex/skills" {
 		t.Fatalf("system=%q", roots.SystemSkills)
-	}
-}
-
-func TestWindowsSystemSkillsPathUsesAbsoluteProgramDataOrVolumeFallback(t *testing.T) {
-	shared := filepath.Join(t.TempDir(), "shared")
-	temp := t.TempDir()
-	for _, tc := range []struct{ name, programData, want string }{
-		{"configured", shared, filepath.Join(shared, "Codex", "skills")},
-		{"missing", "", filepath.Join(filepath.VolumeName(temp)+string(filepath.Separator), "ProgramData", "Codex", "skills")},
-		{"relative", "relative", filepath.Join(filepath.VolumeName(temp)+string(filepath.Separator), "ProgramData", "Codex", "skills")},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			got := windowsSystemSkillsPath(tc.programData, temp)
-			if got != tc.want || !filepath.IsAbs(got) {
-				t.Fatalf("got=%q want=%q", got, tc.want)
-			}
-		})
 	}
 }

@@ -21,6 +21,14 @@ func TestPrivilegedWindowsRootIgnoresEnvironmentOverrides(t *testing.T) {
 	t.Setenv("ProgramData", t.TempDir())
 	t.Setenv("TMP", t.TempDir())
 	want := filepath.Join(known, "Codex", "skills")
+	store := NewStore(filepath.Join(t.TempDir(), "config.json"))
+	if store.targetPaths.SystemSkills != want {
+		t.Fatalf("default Store trusted ProgramData override: %q; want %q", store.targetPaths.SystemSkills, want)
+	}
+	doc, err := store.Load(context.Background())
+	if err != nil || doc.Config.Targets[1].Path != want {
+		t.Fatalf("built-in target trusted ProgramData override: %+v, %v", doc, err)
+	}
 	got, err := nativeSystemSkillsPath()
 	if err != nil || got != want {
 		t.Fatalf("native system root = %q, %v; want %q", got, err, want)

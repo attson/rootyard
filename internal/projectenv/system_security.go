@@ -16,15 +16,19 @@ type installedSystemPolicy struct {
 	windowsOwner string
 }
 
-// Only the trusted Store/helper root selects the temporary-root exception.
-// TargetPlan and privileged-request payloads never choose an administrator.
-func installedSystemPolicyFor(configuredRoot string) (installedSystemPolicy, error) {
+// This capability is established only by explicit Store constructor injection.
+// It is never serialized into targets, plans, environment, or helper requests.
+type installedSystemAuthority struct{ simulatedRoot string }
+
+func installedSystemPolicyFor(configuredRoot string, authorities ...installedSystemAuthority) (installedSystemPolicy, error) {
 	native, err := nativeSystemSkillsPath()
 	if err != nil {
 		return installedSystemPolicy{}, err
 	}
 	native = privilegedRootsFor(Paths{}, native).Native
-	simulated := configuredRoot != "" && normalizePath(privilegedRootsFor(Paths{}, configuredRoot).Native) != normalizePath(native)
+	configured := normalizePath(privilegedRootsFor(Paths{}, configuredRoot).Native)
+	simulated := len(authorities) > 0 && authorities[0].simulatedRoot != "" &&
+		configured == normalizePath(privilegedRootsFor(Paths{}, authorities[0].simulatedRoot).Native) && configured != normalizePath(native)
 	return installedSystemOwnerPolicy(simulated)
 }
 
@@ -117,34 +121,59 @@ func inspectInstalledSystemSecurity(ctx context.Context, root *os.File, policy i
 	return result, nil
 }
 
-func inspectSystemSecurityPath(ctx context.Context, path, configuredRoot string) (systemSecurityInspection, error) {
-	policy, err := installedSystemPolicyFor(configuredRoot)
+func inspectSystemSecurityPath(ctx context.Context, path, configuredRoot string, authorities ...installedSystemAuthority) (systemSecurityInspection, error) {
+	policy, err := installedSystemPolicyFor(configuredRoot, authorities...)
 	if err != nil {
 		return systemSecurityInspection{}, err
 	}
-	root, err := openTransactionDir(path, false)
+	return inspectSystemSecurityPathWithPolicy(ctx, path, policy)
+}
+
+func inspectSystemSecurityPathWithPolicy(ctx context.Context, path string, policy installedSystemPolicy) (systemSecurityInspection, error) {
+	parent, err := openTransactionDir(filepath.Dir(path), false)
 	if errors.Is(err, os.ErrNotExist) {
 		return systemSecurityInspection{Fingerprint: "missing", Safe: map[string]bool{}}, nil
 	}
 	if err != nil {
 		return systemSecurityInspection{}, err
 	}
-	defer root.Close()
-	before, err := root.Stat()
+	defer parent.Close()
+	before, err := transactionInfo(parent, filepath.Base(path))
+	if errors.Is(err, os.ErrNotExist) {
+		return systemSecurityInspection{Fingerprint: "missing", Safe: map[string]bool{}}, nil
+	}
 	if err != nil {
 		return systemSecurityInspection{}, err
 	}
-	result, err := inspectInstalledSystemSecurity(ctx, root, policy)
-	if err != nil {
-		return systemSecurityInspection{}, err
+	result := systemSecurityInspection{Safe: map[string]bool{}}
+	if before.IsDir() || before.Mode().IsRegular() {
+		root, err := openSkillChild(parent, filepath.Base(path), before.IsDir())
+		if err != nil {
+			return systemSecurityInspection{}, err
+		}
+		defer root.Close()
+		opened, err := root.Stat()
+		if err != nil || !sameNativeFileState(before, opened) {
+			return systemSecurityInspection{}, errors.Join(err, newError(ErrStalePlan, "system root replaced while opening security inspection", path))
+		}
+		result, err = inspectInstalledSystemSecurity(ctx, root, policy)
+		if err != nil {
+			return systemSecurityInspection{}, err
+		}
+	} else {
+		// A stale capture can be a link or other special leaf. Fingerprint its
+		// own no-follow metadata so refusal can return it without following it.
+		h := sha256.New()
+		fingerprintPart(h, []string{".", installedSystemSpecialSecurity(before)})
+		result.Fingerprint = hex.EncodeToString(h.Sum(nil))
 	}
 	result.identity = before
-	current, err := openTransactionDir(path, false)
+	current, err := openTransactionDir(filepath.Dir(path), false)
 	if err != nil {
 		return systemSecurityInspection{}, err
 	}
 	defer current.Close()
-	after, err := current.Stat()
+	after, err := transactionInfo(current, filepath.Base(path))
 	if err != nil || !sameNativeFileState(before, after) {
 		return systemSecurityInspection{}, errors.Join(err, newError(ErrStalePlan, "system root replaced during security inspection", path))
 	}
@@ -152,6 +181,8 @@ func inspectSystemSecurityPath(ctx context.Context, path, configuredRoot string)
 }
 
 func systemSecurityFingerprint(ctx context.Context, path string) (string, error) {
-	inspection, err := inspectSystemSecurityPath(ctx, path, path)
+	// Metadata equality is independent of trust. Compensation must preserve
+	// outside changes even when their resulting owner/ACL policy is unsafe.
+	inspection, err := inspectSystemSecurityPathWithPolicy(ctx, path, installedSystemPolicy{})
 	return inspection.Fingerprint, err
 }

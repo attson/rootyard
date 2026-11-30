@@ -330,6 +330,10 @@ Applicable to `internal/projectenv`, `internal/projectenv/gitadapter`,
     Unix owner/group/modes and access/default ACLs, or Windows owner/DACLs; links, set-ID modes and
     unsupported security policy cannot qualify. Safe reader groups/ACLs remain unchanged. Security
     metadata is part of the preview fingerprint, so metadata-only edits invalidate displayed plans.
+    Store defaults and helper roots share the OS-owned resolver (`FOLDERID_ProgramData` on Windows);
+    environment overrides never select system authority, and resolution errors fail closed. Simulated
+    administrator ownership requires an internal capability established by explicit Store constructor
+    root injection, scoped to that exact non-native root; paths or serialized data alone cannot grant it.
     Archive all changing native resources first; publish Git, Codex, then Skills; compensate started
     publications on failure. Never undo an outside edit or compensate a provider that never published.
     Native raw fingerprints include absence, mode, bytes and link text. Other targets remain independent.
@@ -380,9 +384,12 @@ Applicable to `internal/projectenv`, `internal/projectenv/gitadapter`,
     Fresh roots use the fixed administrator-owned `0755` policy. Windows also
     requires the elevated token's default creation owner to be Administrators or SYSTEM and rejects
     unsupported parent ACE layouts, so copied children are protected from their creation. Original archived
-    inodes preserve their ownership and metadata. Rename bookkeeping records identity and fingerprint
-    before subsequent durability steps. Compensation recaptures and verifies each actual output, stops
-    at the first changed object, and retains its administrator recovery directory. The protocol never
+    inodes preserve their ownership and metadata. Native rename bookkeeping records identity, raw
+    fingerprint and owner/group/ACL/DACL metadata fingerprint before subsequent durability steps.
+    Compensation recaptures and compares all three independently of policy safety. At the first
+    changed object it restores that edited object to the publication/archive path, refuses the inverse
+    move and retains its administrator recovery directory. Private staging/manifest moves do not
+    carry a native security fingerprint. The protocol never
     exposes arbitrary copy/delete/command operations. Native parent creation is registered immediately
     after mkdir, before ownership, ACL, chmod or fsync can fail, so compensation includes partial creation.
 18. Requests/results are strict JSON (unknown/duplicate fields and trailing values rejected), nonce-bound,

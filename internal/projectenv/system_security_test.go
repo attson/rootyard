@@ -4,8 +4,48 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 )
+
+// Break: a path mismatch grants the caller the simulated administrator identity
+// even though no trusted constructor supplied an isolated system root.
+func TestInstalledSystemConfiguredMismatchCannotSelectCaller(t *testing.T) {
+	native, err := nativeSystemSkillsPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	strict, err := installedSystemPolicyFor(native)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mismatched, err := installedSystemPolicyFor(filepath.Join(t.TempDir(), "system", "skills"))
+	if err != nil || !reflect.DeepEqual(mismatched, strict) {
+		t.Fatalf("configured mismatch selected caller policy: got %+v, want %+v; %v", mismatched, strict, err)
+	}
+	if safeWindowsSystemSnapshotPolicy("S-1-5-21-1000", nil, mismatched.windowsOwner) {
+		t.Fatal("configured mismatch accepted the ordinary Windows owner")
+	}
+}
+
+func TestInstalledSystemProductionStoreDoesNotInheritInjectedAuthority(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("ordinary owner regression requires an unelevated caller")
+	}
+	s, target, _ := installedSystemFixture(t)
+	before := oneTargetPlan(t, s, target.ID)
+	if before.AuthorizationRequired {
+		t.Fatal("explicit constructor fixture was not trusted")
+	}
+	// Persisted roots and later path changes carry no constructor capability.
+	roots := s.store.targetPaths
+	s.store = NewStore(s.store.paths.Config)
+	s.store.targetPaths = roots
+	plan := oneTargetPlan(t, s, target.ID)
+	if len(plan.Blockers) != 0 || !plan.AuthorizationRequired || plan.Skills.Changes[0].Operation != SkillReplaceSnapshot {
+		t.Fatalf("production Store accepted caller-owned configured tree: %+v", plan)
+	}
+}
 
 func installedSystemFixture(t *testing.T) (*Service, ManagedTarget, privilegedRoots) {
 	t.Helper()

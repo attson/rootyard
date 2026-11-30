@@ -253,8 +253,11 @@ New publication verifies full canonical Skill hashes on captured input and indep
 copies with administrator ownership and safe ACLs, so installed Skills survive caller artifact edits or
 removal. Preview/publication checks also reject any edited immutable artifact. Installed snapshots count
 as unchanged only after recursive no-follow owner/mode/ACL validation; production uses root on Unix
-and Administrators/SYSTEM on Windows. Only a trusted configured root different from the independently
-resolved native root permits the simulated administrator used in temporary fixtures. Safe reader
+and Administrators/SYSTEM on Windows. Store defaults and helper authority use the same OS-owned
+native-root resolver; Windows uses `FOLDERID_ProgramData`, never the environment, and resolution
+failure blocks Store use. Only an explicit in-process Store constructor root injection grants a
+simulation capability scoped to that exact non-native root. Persisted targets, plans, later path
+changes and helper requests cannot grant or transfer simulated administrator ownership. Safe reader
 groups/ACLs remain unchanged; unsafe or unverifiable policy requires replacement and authorization.
 Security metadata is fingerprinted during preview and rechecked on the helper's captured native object.
 Native parents and fresh roots remain readable/searchable to ordinary callers. Existing Unix reader groups/read-only
@@ -265,7 +268,10 @@ copy at the archive path and restores the original object. Preexisting external 
 without following it; new desired snapshots cannot contain links. Original objects retain metadata.
 Held no-follow parent handles and exclusive renames prevent traversal and accidental destination replacement.
 Result delivery remains inside the compensation scope. Failed multi-operation publication compensates in
-reverse order; compensation refuses changed output and keeps recovery files. Explicit publication and
+reverse order. Every native publication/displacement records identity, raw content and security
+metadata from the moved object. Compensation compares all three after recapture, regardless of
+whether an edited ACL is safe, restores changed objects to their publication/archive paths and keeps
+recovery files when it refuses. Private staging/manifest moves need only their raw guards. Explicit publication and
 compensation outcomes govern cleanup and permit later rollback of verified failed publications.
 The UI exposes confirmed rollback for those recoverable failures and displays their raw recovery paths.
 Non-system rollback compares each actual displaced object with its safety archive before restoring it;
