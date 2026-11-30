@@ -250,8 +250,9 @@ Applicable to `internal/projectenv`, `internal/projectenv/gitadapter`,
 `internal/projectenv/codexadapter`, `env_cli.go`, and `app_environments.go`.
 
 1. Load `environments.json` strictly. Versions 1/2 are migration inputs only: while holding the config
-   lock, retain a versioned backup, migrate concrete values/references and built-in Targets, and atomically
-   persist version 3. Every absent, newly created, or rewritten document is strict version 3. Reject unknown fields, trailing JSON,
+   lock, migrate concrete values/references and built-in Targets and atomically persist version 3.
+   Migration creates no versioned backup; a failure before replacement preserves the original document. Every absent,
+   newly created, or rewritten document is strict version 3. Reject unknown fields, trailing JSON,
    unsupported versions, invalid field intents, missing/mismatched pool references, duplicate active or
    ignored identities, active/ignored overlap, and duplicate canonical rule paths.
 2. Serialize config mutation with a sibling file lock. Under the lock, reload and compare the caller's
@@ -321,21 +322,33 @@ Applicable to `internal/projectenv`, `internal/projectenv/gitadapter`,
     archive all native entries. Desired names must be unique after portable filesystem normalization.
 14. Apply consumes the exact displayed TargetPlan, verifies config revision, target identity and full
     fingerprint, and holds target plus provider/native locks from final inspection through history.
+    Planning and publication rechecks verify each complete immutable Skill artifact against its canonical
+    content hash and file inventory, including executable bits and added/removed files. Edited artifacts
+    invalidate the preview and must be imported as a new version.
     Archive all changing native resources first; publish Git, Codex, then Skills; compensate started
     publications on failure. Never undo an outside edit or compensate a provider that never published.
     Native raw fingerprints include absence, mode, bytes and link text. Other targets remain independent.
 15. Every archive records original files/trees, modes, links, missing paths and created-parent markers.
     Rollback validates the selected successful archive, or a verified archive from a failed publication
     whose compensation is incomplete, creates a new safety archive, then restores raw state without
-    requiring valid current TOML. Neither archives nor history are automatically pruned.
+    requiring valid current TOML. Each provider restoration exclusively displaces the actual native
+    object and verifies it against the safety snapshot before publication. Compensation verifies its
+    own restored output in the same way; native locks do not authorize overwriting outside edits.
+    Neither archives nor history are automatically pruned. The UI offers confirmed rollback for a
+    successful archive or a failed, not-rolled-back record with started publication and an archive,
+    and preserves raw diagnostic detail, including administrator recovery paths.
 16. System preview and stage construction are unprivileged. Only final system publication and
-    rollback call the injected PrivilegedWriter. Denial returns `authorization_denied` without native,
+    rollback call the injected PrivilegedWriter. New system Skills stage readable regular-file snapshots,
+    never symlinks; Windows requires no preauthorization symlink privilege. User/directory targets keep
+    artifact links. System rollback names the retained archive directly for authorized construction.
+    Denial returns `authorization_denied` without native,
     archive or history changes; private staged inputs are cleaned. Other failures explicitly report
     whether publication started and compensation completed. Cleanup requires known no-publication or
     complete compensation; uncertain delivery and incomplete compensation retain recovery input even
     when the underlying error is `stale_plan`. History persistence failure compensates via the same
     writer, accepting only the fingerprint of the publication just produced, never a later outside edit.
-17. Privileged requests contain typed explicit paths/fingerprints and exact `target_system`/apply IDs;
+17. Privileged requests contain typed explicit paths/fingerprints, exact `target_system`/apply IDs and
+    per-Skill normalized names/resource IDs/content hashes for new publication (including an explicit empty set);
     never a command. Before launch and inside the helper, reject relative/unclean/out-of-root paths,
     duplicate destinations, symlink/reparse parents, missing/wrong-type sources and stale fingerprints.
     Native destination is exactly the configured system Skill root; storage is confined to Rootyard
@@ -343,16 +356,21 @@ Applicable to `internal/projectenv`, `internal/projectenv/gitadapter`,
     An originally absent native parent may be archived only after it becomes empty; unrelated siblings
     cause refusal. The elevated helper creates a private administrator-owned transaction directory on
     the native filesystem, captures each untrusted source/native leaf with an exclusive rename, and
-    validates the actual captured object. Native publication uses an independent verified copy in that
-    protected directory, so caller-owned staged inodes and retained writable handles cannot become
-    system directory control. Native parents/new roots are readable/searchable (`0755` on Unix;
+    validates the actual captured object. New publication requires an exact regular-directory Skill set
+    and verifies canonical hashes on both captured input and an independent protected copy. Installed
+    files are independent of the caller's private artifact store. Caller-owned staged inodes and retained
+    writable handles cannot become system directory control. Native parents/new roots and snapshot
+    directories are readable/searchable (`0755` on Unix; files `0644`/`0755`;
     protected admin/SYSTEM full-control and Users read/execute DACL on Windows); staging and archives
     remain private. Existing safe native modes are preserved, group/other-writable and set-ID payloads
     are rejected on Unix, and inherited ACLs cannot grant native write/control rights. Unix reader GIDs
     and read-only ACLs come from the helper-captured administrator-owned native root on apply, or from
     the verified prior archive recursively on rollback. Staged GIDs/ACLs cannot widen access. A rollback
-    request may name only a prior target archive entry whose raw payload matches the staged restoration;
-    the helper captures that entry before reading its access policy and returns it without consuming it.
+    request may use only the exact prior target archive entry as its source, bound to its raw fingerprint.
+    After capture and recursive administrator-control verification, the helper retains an independent
+    verified archive copy and publishes the original archived object. This exact restoration permits
+    preexisting internal or external symlink text without following the targets; new desired snapshots
+    never contain links. Caller-selected paths or link metadata cannot substitute for a trusted archive.
     Fresh roots use the fixed administrator-owned `0755` policy. Windows also
     requires the elevated token's default creation owner to be Administrators or SYSTEM and rejects
     unsupported parent ACE layouts, so copied children are protected from their creation. Original archived

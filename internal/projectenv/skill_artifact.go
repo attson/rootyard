@@ -141,6 +141,10 @@ func (s *SkillArtifactStore) inspectTree(ctx context.Context, root string) (skil
 	if err != nil {
 		return skillTree{}, err
 	}
+	return finishSkillTree(tree)
+}
+
+func finishSkillTree(tree skillTree) (skillTree, error) {
 	sort.Slice(tree.files, func(i, j int) bool { return tree.files[i].name < tree.files[j].name })
 	hash := sha256.New()
 	var markdown []byte

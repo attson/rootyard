@@ -3,6 +3,7 @@
 package projectenv
 
 import (
+	"context"
 	"path/filepath"
 	"testing"
 	"unsafe"
@@ -32,6 +33,34 @@ func TestPrivilegedWindowsRootIgnoresEnvironmentOverrides(t *testing.T) {
 	roots, err := SystemHelperRoots(filepath.Join(PathsForConfig(config).Resources, "requests", "unused.json"))
 	if err != nil || roots.Native != want {
 		t.Fatalf("helper trusted an environment override: %+v, %v", roots, err)
+	}
+}
+
+func TestPrivilegedWindowsArchiveRestoreRejectsCallerWriteRights(t *testing.T) {
+	_, request := privilegedFixture(t)
+	source := request.Operations[0].Source
+	owner, err := privilegedWindowsOwner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sd, err := windows.SecurityDescriptorFromString("O:" + owner + "D:P(A;;FA;;;" + owner + ")(A;;GRGW;;;BU)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	acl, _, err := sd.DACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := windows.SetNamedSecurityInfo(filepath.Join(source, "new", "SKILL.md"), windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, acl, nil); err != nil {
+		t.Fatal(err)
+	}
+	parent, err := openTransactionDir(filepath.Dir(source), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer parent.Close()
+	if err := preservePrivilegedReadAccess(context.Background(), parent, "", filepath.Base(source), true); err == nil {
+		t.Fatal("archive with caller write access could be restored as the original object")
 	}
 }
 

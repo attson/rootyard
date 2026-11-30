@@ -472,19 +472,38 @@ func TestEnvironmentTargetDirectoryPickerDoesNotRegister(t *testing.T) {
 		}
 		return root, nil
 	}
-	got, err := app.PickEnvironmentTargetDirectory()
+	got, err := app.PickEnvironmentTargetDirectory("en")
 	if err != nil || got != root {
 		t.Fatalf("picker = %q, %v", got, err)
 	}
 	app.environmentDirectoryDialog = func(context.Context, wailsruntime.OpenDialogOptions) (string, error) {
 		return "", errors.New("dialog unavailable")
 	}
-	if _, err := app.PickEnvironmentTargetDirectory(); err == nil {
+	if _, err := app.PickEnvironmentTargetDirectory("en"); err == nil {
 		t.Fatal("dialog error lost")
 	}
 	after, err := app.GetEnvironmentDocument()
 	if err != nil || !reflect.DeepEqual(before, after) {
 		t.Fatalf("picker changed document = %+v, %v", after, err)
+	}
+}
+
+func TestEnvironmentTargetDirectoryPickerLocalizedTitle(t *testing.T) {
+	app := newTestApp(t)
+	picker, ok := any(app.PickEnvironmentTargetDirectory).(func(string) (string, error))
+	if !ok {
+		t.Fatal("target picker does not accept the current effective locale")
+	}
+	for _, test := range []struct{ locale, title string }{{"en", "Select target directory"}, {"zh-CN", "选择目标目录"}, {"unknown", "Select target directory"}} {
+		app.environmentDirectoryDialog = func(_ context.Context, options wailsruntime.OpenDialogOptions) (string, error) {
+			if options.Title != test.title {
+				t.Errorf("locale %s title = %q, want %q", test.locale, options.Title, test.title)
+			}
+			return "", nil
+		}
+		if _, err := picker(test.locale); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

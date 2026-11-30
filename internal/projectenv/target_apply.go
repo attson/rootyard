@@ -331,7 +331,7 @@ func (x *targetExecutor) authorizationBlocked(result TargetApplyResult) TargetAp
 	return x.finish(result)
 }
 
-func (x *targetExecutor) compensate(result *TargetApplyResult, manifest ArchiveManifest, providers []string, targets []Target) {
+func (x *targetExecutor) compensate(result *TargetApplyResult, manifest ArchiveManifest, providers []string, targets []Target, guards ...map[string]string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	complete := true
@@ -366,7 +366,7 @@ func (x *targetExecutor) compensate(result *TargetApplyResult, manifest ArchiveM
 					return newError(ErrStalePlan, "Codex changed after transaction publication; restore codex refused", native.ConfigPath)
 				}
 			}
-			return restoreArchiveProvider(ctx, x.s.store.paths, manifest, providers[i], nil)
+			return restoreArchiveProvider(ctx, x.s.store.paths, manifest, providers[i], nil, guards...)
 		}()
 		if err != nil {
 			complete = false
@@ -601,11 +601,17 @@ func (x *targetExecutor) rollback(ctx context.Context, request RollbackTargetReq
 		return x.finish(r)
 	}
 	r.Archive = filepath.ToSlash(filepath.Join("archives", r.ApplyID, r.TargetID, "manifest.json"))
+	safetyGuards, err := archiveEntryFingerprints(ctx, x.s.store.paths, safety)
+	if err != nil {
+		r.Issues = append(r.Issues, transactionIssue("verify rollback safety archive", err))
+		return x.finish(r)
+	}
+	restoredGuards := map[string]string{}
 	touched := []string{}
 	fail := func(message string, err error) TargetApplyResult {
 		r.Status = TargetApplyFailed
 		r.Issues = append(r.Issues, transactionIssue(message, err))
-		x.compensate(&r, safety, touched, targets)
+		x.compensate(&r, safety, touched, targets, restoredGuards, safetyGuards)
 		return x.finish(r)
 	}
 	if err := x.stage(ctx, "archive"); err != nil {
@@ -622,6 +628,13 @@ func (x *targetExecutor) rollback(ctx context.Context, request RollbackTargetReq
 		if !present {
 			continue
 		}
+		providerGuards, err := archiveEntryFingerprints(ctx, x.s.store.paths, manifest, provider)
+		if err != nil {
+			return fail("verify rollback source archive", err)
+		}
+		for path, fingerprint := range providerGuards {
+			restoredGuards[path] = fingerprint
+		}
 		r.ProviderResults = append(r.ProviderResults, ApplyResult{NativeFingerprint: expectedNative[provider], Fingerprint: manifest.ProviderFingerprints[provider], Target: Target{Adapter: provider, ID: target.ID}, Status: ApplyFailed, Changes: []Change{}, Issues: []Issue{}})
 		index := len(r.ProviderResults) - 1
 		beforePublish := func() {
@@ -630,7 +643,7 @@ func (x *targetExecutor) rollback(ctx context.Context, request RollbackTargetReq
 				touched = append(touched, provider)
 			}
 		}
-		if err := restoreArchiveProvider(ctx, x.s.store.paths, manifest, provider, beforePublish); err != nil {
+		if err := restoreArchiveProvider(ctx, x.s.store.paths, manifest, provider, beforePublish, safetyGuards, restoredGuards); err != nil {
 			if !r.ProviderResults[index].PublicationStarted {
 				err = errors.Join(err, cleanupArchiveParents(x.s.store.paths, safety, provider))
 			}

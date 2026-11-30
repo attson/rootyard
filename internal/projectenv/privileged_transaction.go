@@ -200,6 +200,11 @@ func (x *privilegedTransaction) apply(ctx context.Context, finish func() error) 
 			if (native && !info.IsDir()) || (!native && !info.Mode().IsRegular()) {
 				return newError(ErrStalePlan, "captured source has invalid type", op.Source)
 			}
+			if native {
+				if err := validatePrivilegedNativeSource(ctx, input, x.request.Skills, op.RestoreSource != ""); err != nil {
+					return err
+				}
+			}
 			snapshot = filepath.Join(x.scratch.Name(), fmt.Sprintf("publish-%d", i))
 			if err := copyTransactionEntry(ctx, x.scratch, filepath.Base(input), x.scratch, filepath.Base(snapshot)); err != nil {
 				return err
@@ -208,11 +213,27 @@ func (x *privilegedTransaction) apply(ctx context.Context, finish func() error) 
 				return errors.Join(err, newError(ErrStalePlan, "protected copy differs from displayed source", op.Source))
 			}
 			if native {
+				if err := validatePrivilegedNativeSource(ctx, snapshot, x.request.Skills, op.RestoreSource != ""); err != nil {
+					return err
+				}
 				if err := securePrivilegedTree(ctx, x.scratch, filepath.Base(snapshot)); err != nil {
 					return err
 				}
 			} else if err := copyPrivilegedFileSecurity(x.scratch, filepath.Base(input), filepath.Base(snapshot)); err != nil {
 				return err
+			}
+			if op.RestoreSource != "" {
+				// Validate administrator control and preserve reader policy from
+				// the actual captured original. Retain the independent verified
+				// copy as the archive, then restore the original object itself,
+				// including its raw links without ever following their targets.
+				if err := preservePrivilegedReadAccess(ctx, x.scratch, filepath.Base(snapshot), filepath.Base(input), true); err != nil {
+					return err
+				}
+				if err := x.move(snapshot, op.Source); err != nil {
+					return err
+				}
+				snapshot = input
 			}
 		}
 		expected := op.ExpectedFingerprint
@@ -253,19 +274,7 @@ func (x *privilegedTransaction) apply(ctx context.Context, finish func() error) 
 		}
 		if snapshot != "" {
 			if op.Destination == x.roots.Native {
-				if op.RestoreSource != "" {
-					access, err := x.capture(ctx, op.RestoreSource, fmt.Sprintf("read-access-%d", i), op.SourceFingerprint)
-					if err != nil {
-						return err
-					}
-					if err := preservePrivilegedReadAccess(ctx, x.scratch, filepath.Base(snapshot), filepath.Base(access), true); err != nil {
-						return err
-					}
-					// Keep the selected archive available for subsequent rollback.
-					if err := x.move(access, op.RestoreSource); err != nil {
-						return err
-					}
-				} else if expected == "missing" {
+				if op.RestoreSource == "" && expected == "missing" {
 					if err := preservePrivilegedReadAccess(ctx, x.scratch, filepath.Base(snapshot), "", false); err != nil {
 						return err
 					}

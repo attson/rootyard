@@ -36,6 +36,30 @@ const plan = () => ({
   blockers: [], nativeDiff: ['-sandbox_mode = "read-only"', '+sandbox_mode = "danger-full-access" # 原始 @ {x}|'],
 })
 
+test('preview known issues follow locale and preserve native details and unknown messages', async () => {
+  const nativeDetail = '/tmp/recovery <native> @ {detail}|原始'
+  const rawUnknown = 'Native provider error @ {code}| 原样'
+  const target = { id: 'target', target: { id: 'target', kind: 'system', path: '/system/skills' }, settingPlans: [],
+    skills: { changes: [{ name: 'Review', path: '/system/skills/review', operation: 'add_snapshot' }] },
+    blockers: [{ code: 'skill_artifact_unavailable', message: 'Untranslated artifact text', detail: nativeDetail }],
+    warnings: [{ Code: 'dangerous_codex_permissions', Message: 'Untranslated warning text', Detail: nativeDetail }, { code: 'native_future_issue', message: rawUnknown }] }
+  const host = mountEnvironment('EnvironmentDiffPanel.vue', { plans: [target], results: [{ targetId: 'target', status: 'failed', issues: [{ Code: 'authorization_denied', Message: 'Untranslated result text', Detail: nativeDetail }] }] })
+  try {
+    assert.match(host.visibleText(), /Skill artifact is unavailable or has changed/)
+    assert.match(host.visibleText(), /System authorization was denied/)
+    assert.match(host.visibleText(), /Add snapshot/)
+    assert.ok(host.visibleText().includes(rawUnknown)); assert.ok(host.visibleText().includes(nativeDetail))
+    host.i18n.global.locale.value = 'zh-CN'; await vue.nextTick()
+    assert.match(host.visibleText(), /Skill 制品不可用或已更改/)
+    assert.match(host.visibleText(), /已拒绝系统授权/)
+    assert.match(host.visibleText(), /Codex 将在禁用沙箱和审批的情况下运行/)
+    assert.match(host.visibleText(), /添加快照/)
+    assert.ok(host.visibleText().includes(rawUnknown)); assert.ok(host.visibleText().includes(nativeDetail))
+    assert.doesNotMatch(host.visibleText(), /Untranslated/)
+    assert.equal(host.find((element) => element.type === 'native'), undefined)
+  } finally { host.unmount() }
+})
+
 test('open preview and both confirmations follow locale while exact plans and native diff remain raw', async () => {
   const plans = [plan()]
   const snapshot = structuredClone(plans)

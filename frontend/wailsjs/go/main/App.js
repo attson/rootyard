@@ -210,8 +210,8 @@ export function PickDirectoryFrom(arg1) {
   return window['go']['main']['App']['PickDirectoryFrom'](arg1);
 }
 
-export function PickEnvironmentTargetDirectory() {
-  return window['go']['main']['App']['PickEnvironmentTargetDirectory']();
+export function PickEnvironmentTargetDirectory(arg1) {
+  return window['go']['main']['App']['PickEnvironmentTargetDirectory'](arg1);
 }
 
 export function PlanEnvironmentRepositories(arg1) {

@@ -32,7 +32,16 @@ type PrivilegedOperation struct {
 type PrivilegedRequest struct {
 	TargetID   string                `json:"targetId"`
 	ApplyID    string                `json:"applyId"`
+	Skills     []PrivilegedSkill     `json:"skills"`
 	Operations []PrivilegedOperation `json:"operations"`
+}
+
+// Names select only direct children of the fixed native root. Content hashes
+// bind the complete canonical Skill payload; no extra privileged paths follow.
+type PrivilegedSkill struct {
+	Name        string `json:"name"`
+	ResourceID  string `json:"resourceId"`
+	ContentHash string `json:"contentHash"`
 }
 type PrivilegedWriter interface {
 	Apply(context.Context, PrivilegedRequest) error
@@ -104,6 +113,10 @@ func privilegedFingerprint(ctx context.Context, path string) (string, error) {
 		return "", err
 	}
 	defer parent.Close()
+	return transactionEntryFingerprint(ctx, parent, filepath.Base(path))
+}
+
+func transactionEntryFingerprint(ctx context.Context, parent *os.File, name string) (string, error) {
 	h := sha256.New()
 	var walk func(*os.File, string, string) error
 	walk = func(dir *os.File, name, relative string) error {
@@ -157,7 +170,7 @@ func privilegedFingerprint(ctx context.Context, path string) (string, error) {
 		fingerprintPart(h, hex.EncodeToString(content.Sum(nil)))
 		return nil
 	}
-	if err := walk(parent, filepath.Base(path), "."); errors.Is(err, os.ErrNotExist) {
+	if err := walk(parent, name, "."); errors.Is(err, os.ErrNotExist) {
 		return "missing", nil
 	} else if err != nil {
 		return "", err
@@ -212,6 +225,9 @@ func validatePrivilegedRequest(ctx context.Context, roots privilegedRoots, r Pri
 		}
 		if op.Source != "" {
 			expected := filepath.Join(stage, "native")
+			if native && op.RestoreSource != "" {
+				expected = op.RestoreSource
+			}
 			if !native {
 				expected = filepath.Join(stage, "manifest.json")
 			}
@@ -252,6 +268,11 @@ func validatePrivilegedRequest(ctx context.Context, roots privilegedRoots, r Pri
 			}
 			if fp, err := privilegedFingerprint(ctx, op.RestoreSource); err != nil || fp != op.SourceFingerprint {
 				return errors.Join(err, newError(ErrStalePlan, "read-access archive differs from staged restoration", op.RestoreSource))
+			}
+		}
+		if native {
+			if err := validatePrivilegedNativeSource(ctx, op.Source, r.Skills, op.RestoreSource != ""); err != nil {
+				return err
 			}
 		}
 		fp, err := privilegedFingerprint(ctx, op.Destination)

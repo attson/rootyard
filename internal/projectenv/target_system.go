@@ -9,8 +9,8 @@ import (
 	"path/filepath"
 )
 
-// System targets manage only Skills. Building links and reading archives happen
-// as the ordinary user; the privileged writer receives final explicit renames.
+// System targets publish independent regular-file snapshots. Only the helper
+// copies archived links during rollback; ordinary staging never creates links.
 func (x *targetExecutor) prepareSystemRequest(ctx context.Context, r TargetApplyResult, target ManagedTarget, plan *TargetPlan, restore *ArchiveManifest) (PrivilegedRequest, ArchiveManifest, func(), error) {
 	roots := privilegedRootsFor(x.s.store.paths, x.s.store.targetPaths.SystemSkills)
 	request := PrivilegedRequest{TargetID: target.ID, ApplyID: r.ApplyID, Operations: []PrivilegedOperation{}}
@@ -68,20 +68,24 @@ func (x *targetExecutor) prepareSystemRequest(ctx context.Context, r TargetApply
 			}
 			archivePath := filepath.Join(x.s.store.paths.Resources, filepath.FromSlash(entry.StoredPath))
 			restoreSource = archivePath
-			archived, err := openTransactionDir(filepath.Dir(archivePath), false)
-			if err != nil {
-				return fail(err)
-			}
-			err = copyTransactionEntry(ctx, archived, filepath.Base(archivePath), stage, "native")
-			archived.Close()
-			if err != nil {
-				return fail(err)
-			}
+			source = archivePath
 		} else {
 			source = ""
 		}
 	} else {
 		manifest.SelectedSkillIDs = append([]string{}, plan.Skills.DesiredIDs...)
+		request.Skills = []PrivilegedSkill{}
+		doc, err := x.s.store.Load(ctx)
+		if err != nil {
+			return fail(err)
+		}
+		if doc.Revision != plan.Revision {
+			return fail(newError(ErrStalePlan, "Skill resources changed before staging", ""))
+		}
+		resources := make(map[string]SkillResource, len(doc.Config.Resources.Skills))
+		for _, resource := range doc.Config.Resources.Skills {
+			resources[resource.ID] = resource
+		}
 		if err := transactionMkdir(stage, "native", 0755); err != nil {
 			return fail(err)
 		}
@@ -93,14 +97,16 @@ func (x *targetExecutor) prepareSystemRequest(ctx context.Context, r TargetApply
 			if change.Operation == SkillArchiveEntry {
 				continue
 			}
-			if change.ResourceID == "" || change.LinkTarget == "" {
+			resource, ok := resources[change.ResourceID]
+			if !ok || change.Name != skillLinkName(resource.Name) {
 				native.Close()
 				return fail(fmt.Errorf("missing desired Skill artifact"))
 			}
-			if err := transactionSymlink(native, change.Name, change.LinkTarget); err != nil {
+			if err := stageSystemSkill(ctx, x.s.store.paths, native, change.Name, resource); err != nil {
 				native.Close()
 				return fail(err)
 			}
+			request.Skills = append(request.Skills, PrivilegedSkill{Name: change.Name, ResourceID: resource.ID, ContentHash: resource.ContentHash})
 		}
 		mode := os.FileMode(0755)
 		if info, err := os.Lstat(roots.Native); err == nil {

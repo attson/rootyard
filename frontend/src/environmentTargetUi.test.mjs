@@ -325,3 +325,39 @@ test('open target drawer merges a newly completed apply into visible history', a
     assert.ok(history); assert.match(text(history), /apply-new/)
   } finally { host.unmount() }
 })
+
+// Break: an incomplete compensation has a verified archive but no recovery
+// action, and its administrator recovery path disappears from history.
+test('failed published history exposes confirmed recovery and safe diagnostic detail', async () => {
+  const recoveryPath = '/system/.rootyard-transaction-raw <recovery> @ {path}|'
+  const records = [
+    { ApplyID: 'recoverable', Status: 'failed', Archive: 'archives/recoverable', RolledBack: false, ProviderResults: [{ PublicationStarted: true }], Issues: [{ Code: 'apply_failed', Message: 'Administrator recovery retained', Detail: recoveryPath }] },
+    { applyId: 'not-started', status: 'failed', archive: 'archives/not-started', providerResults: [{ publicationStarted: false }] },
+    { applyId: 'compensated', status: 'failed', archive: 'archives/compensated', rolledBack: true, providerResults: [{ publicationStarted: true }] },
+    { applyId: 'no-archive', status: 'failed', providerResults: [{ publicationStarted: true }] },
+  ]
+  const { host, calls } = await workspace({ GetEnvironmentTargetHistory: async () => records })
+  try {
+    await click(host, 'Targets'); await click(host, 'History Notes')
+    assert.ok(host.visibleText().includes(recoveryPath))
+    assert.equal(host.find((e) => e.type === 'recovery'), undefined)
+    for (const id of ['not-started', 'compensated', 'no-archive']) assert.equal(button(host, `Rollback ${id}`), undefined)
+    await click(host, 'Rollback recoverable'); assert.deepEqual(calls.rollbacks, [])
+    await click(host, 'Cancel'); assert.deepEqual(calls.rollbacks, [])
+    await click(host, 'Rollback recoverable'); await click(host, 'Confirm rollback')
+    assert.deepEqual(calls.rollbacks, [{ targetId: 'notes', applyId: 'recoverable' }])
+    assert.equal(button(host, 'Rollback recoverable'), undefined)
+    assert.ok(host.visibleText().includes(recoveryPath))
+  } finally { host.unmount() }
+})
+
+test('target folder picker receives the current effective locale on each open', async () => {
+  const locales = []
+  const { host, i18n } = await workspace({ PickEnvironmentTargetDirectory: async (locale) => { locales.push(locale); return '/folder' } })
+  try {
+    await click(host, 'Targets'); await click(host, 'Add target'); await click(host, 'Cancel')
+    i18n.global.locale.value = 'zh-CN'; await flush()
+    await click(host, '添加目标'); await click(host, '取消')
+    assert.deepEqual(locales, ['en', 'zh-CN'])
+  } finally { host.unmount() }
+})

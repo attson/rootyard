@@ -231,6 +231,17 @@ func TestTargetPlanSelectionOrderMissingTargetsAndAuthorization(t *testing.T) {
 	if err := os.Symlink(filepath.Join(s.store.paths.Skills, resource.ID), filepath.Join(s.store.targetPaths.SystemSkills, "review")); err != nil {
 		t.Fatal(err)
 	}
+	legacy := oneTargetPlan(t, s, SystemTargetID)
+	if !legacy.AuthorizationRequired || legacy.Skills.Changes[0].Operation != SkillReplaceSnapshot {
+		t.Fatalf("legacy system link does not require authorized snapshot replacement: %+v", legacy)
+	}
+	roots := privilegedRootsFor(s.store.paths, s.store.targetPaths.SystemSkills)
+	s.privilegedWriter = privilegedWriterFunc(func(ctx context.Context, request PrivilegedRequest) error {
+		return applyPrivilegedRequest(ctx, roots, request)
+	})
+	if result := s.ApplyTargetPlans(context.Background(), []TargetPlan{legacy})[0]; result.Status != TargetApplySuccess {
+		t.Fatalf("replace legacy system link: %+v", result)
+	}
 	if plan := oneTargetPlan(t, s, SystemTargetID); plan.AuthorizationRequired {
 		t.Fatalf("unchanged system requires authorization: %+v", plan)
 	}

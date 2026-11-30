@@ -297,7 +297,7 @@ func TestPrivilegedPublicationUsesIndependentAdministratorCopy(t *testing.T) {
 	if _, err := file.WriteAt([]byte("unapproved"), 0); err != nil {
 		t.Fatal(err)
 	}
-	if data, err := os.ReadFile(filepath.Join(roots.Native, "new/SKILL.md")); err != nil || string(data) != "new" {
+	if data, err := os.ReadFile(filepath.Join(roots.Native, "new/SKILL.md")); err != nil || string(data) != privilegedSkillMarkdown {
 		t.Fatalf("caller's retained writable handle changed the publication: %q, %v", data, err)
 	}
 }

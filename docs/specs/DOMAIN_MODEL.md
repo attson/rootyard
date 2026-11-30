@@ -205,8 +205,9 @@ running -> error
 
 `environments.json` schema version 3 owns `resources.settings`, `resources.ignoredSettings`,
 `resources.skills`, Global Defaults, Presets, Directory Rules, and durable Targets. Version 1/2 are
-migration inputs, never new-write formats. Migration retains a versioned backup, deduplicates legacy
-concrete preset values, preserves IDs/references, and adds the built-in Targets. Launcher config and
+migration inputs, never new-write formats. Migration atomically replaces the document under its lock,
+deduplicates legacy concrete preset values, preserves IDs/references, and adds the built-in Targets.
+It creates no separate backup; a failure before replacement preserves the original document. Launcher config and
 rebuildable state keep their independent schema versions.
 
 A **Resource** is either a **Setting** or a **Skill**. Setting identity is the exact
@@ -220,7 +221,9 @@ contains an opaque ID, name, description, SHA256 hash, relative artifact path, s
 creation time. The authoritative copy lives at `environment-resources/skills/<id>/`; `SKILL.md` contains
 validated name/description frontmatter. Import may resolve the selected native folder link once, but
 nested links must stay within the artifact. Unsafe links, special files, traversal and over-limit content
-are rejected. Reads use held directory handles and reject link traversal. Scanning does not execute any
+are rejected. Reads use held directory handles and reject link traversal. Planning and publication checks
+verify all canonical bytes, executable modes and the exact file inventory against the stored version;
+edited content requires a new import. Scanning does not execute any
 Skill script. Same-name different-content artifacts coexist; a Preset cannot select conflicting native
 link names. In-use Skills cannot be removed.
 
@@ -240,7 +243,9 @@ An explicit Target `presetId` selects exactly that Preset and takes precedence o
 setting. Otherwise a directory uses the deepest matching Directory Rule and its normal resolution;
 built-ins never inherit Directory Rules. An unbound Target is unmanaged, including its Skill directory.
 A bound Preset with an empty `skillIds` is a deliberate empty strict set: every existing native Skill is
-archived. Desired Skill links are created/replaced, unchanged links remain unchanged, and every
+archived. User/directory Targets create or replace artifact links. System Targets publish independent
+administrator-owned, hash-verified regular directories with readable files; matching snapshot content
+remains unchanged. Every
 unselected native entry is archived. No unmanaged native Skill is silently retained in a bound strict set.
 
 A **Directory Rule** owns one canonical path; it can match that path alone or descendants when recursive.
@@ -263,6 +268,8 @@ An **ArchiveManifest** records previous native paths, bytes/trees, modes, link t
 created-parent markers, selected Skill IDs and transaction identity. Archives live at
 `environment-resources/archives/<applyId>/<targetId>/`; history retains their relative manifest paths.
 Rollback creates a new safety archive and restores the selected successful apply without consuming it.
+It verifies every actual displaced provider object against that safety archive before publication and
+verifies its own restored output before compensation, preserving outside edits regardless of locks.
 A failed apply is also recoverable when it records a started publication, incomplete compensation and
 a verified retained archive. A stale error alone does not imply that publication never began.
 System publication and rollback use the same result/history shape through the privileged writer.
@@ -273,6 +280,9 @@ an outside edit stays intact for explicit recovery.
 Unix native/archive objects retain their trusted reader group and read-only ACL policy through system
 publication and rollback. The helper derives this policy from captured administrator-owned objects;
 staged metadata is not authority to widen native access.
+System rollback restores the captured, verified administrator-controlled original archive object and
+retains an independent archive copy. Its preexisting link text, including external links, is preserved
+without reading link targets. New desired system snapshots never link to caller-owned artifacts.
 
 #### Field Intent
 

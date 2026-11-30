@@ -5,7 +5,7 @@ import { RotateCcw } from 'lucide-vue-next'
 import AppIcon from '../ui/AppIcon.vue'
 import AppButton from '../ui/AppButton.vue'
 import ConfirmDialog from '../ConfirmDialog.vue'
-import { mergeTargetHistory, isEnvironmentStaleError } from '../../projectEnvironmentUi.js'
+import { mergeTargetHistory, canRollbackTarget, isEnvironmentStaleError } from '../../projectEnvironmentUi.js'
 const props = defineProps({ targetId: { type: String, required: true }, history: { type: Array, default: () => [] }, rollback: { type: Function, required: true } })
 const { t } = useI18n()
 const pending = ref(null)
@@ -18,7 +18,8 @@ const rows = computed(() => mergeTargetHistory(props.history, localResults.value
   applyId: get(row, 'applyId', 'ApplyID'), status: get(row, 'status', 'Status'),
   archive: get(row, 'archive', 'Archive'), rollbackOf: get(row, 'rollbackOf', 'RollbackOf'),
   createdAt: get(row, 'createdAt', 'CreatedAt'), rolledBack: get(row, 'rolledBack', 'RolledBack'),
-  issues: (get(row, 'issues', 'Issues') || []).map((issue) => ({ code: get(issue, 'code', 'Code'), message: issue.message ?? issue.Message })),
+  providerResults: get(row, 'providerResults', 'ProviderResults') || [],
+  issues: (get(row, 'issues', 'Issues') || []).map((issue) => ({ code: get(issue, 'code', 'Code'), message: issue.message ?? issue.Message, detail: get(issue, 'detail', 'Detail') })),
 })))
 const statuses = { success: 'environments.status.success', unchanged: 'environments.status.unchanged', stale: 'environments.status.stale', blocked: 'environments.status.blocked', failed: 'environments.status.failed', rolled_back: 'environments.status.rolled_back' }
 const statusLabel = (value) => Object.hasOwn(statuses, value) ? t(statuses[value]) : value
@@ -41,13 +42,13 @@ async function confirmRollback() {
     <div v-for="row in rows" :key="row.applyId" class="history-row">
       <code :title="row.applyId">{{ row.applyId }}</code>
       <span>{{ statusLabel(row.status) }}</span>
-      <AppButton v-if="row.status === 'success' && row.archive && !rows.some((item) => item.rollbackOf === row.applyId && item.status === 'rolled_back')" icon-only size="sm" :disabled="busy" :title="t('environments.targets.rollbackAction', { id: row.applyId })" :aria-label="t('environments.targets.rollbackAction', { id: row.applyId })" @click="pending = row">
+      <AppButton v-if="canRollbackTarget(row, rows)" icon-only size="sm" :disabled="busy" :title="t('environments.targets.rollbackAction', { id: row.applyId })" :aria-label="t('environments.targets.rollbackAction', { id: row.applyId })" @click="pending = row">
         <template #icon><AppIcon :icon="RotateCcw" :size="14" /></template>
       </AppButton>
       <span v-if="row.rolledBack" class="history-detail">{{ t('environments.status.rolled_back') }}</span>
       <time>{{ row.createdAt }}</time>
       <code v-if="row.rollbackOf" :title="row.rollbackOf">{{ t('environments.targets.rollbackOf', { id: row.rollbackOf }) }}</code>
-      <div v-for="(issue, index) in row.issues || []" :key="index" class="history-issue"><strong>{{ issue.code }}</strong> {{ issue.message }}</div>
+      <div v-for="(issue, index) in row.issues || []" :key="index" class="history-issue"><strong>{{ issue.code }}</strong> {{ issue.message }}<pre v-if="issue.detail">{{ issue.detail }}</pre></div>
     </div>
     <ConfirmDialog :show="Boolean(pending)" :title="t('environments.targets.rollback')" :message="t('environments.targets.rollbackConfirm', { id: get(pending, 'applyId', 'ApplyID') })" :confirm-text="t('environments.targets.confirmRollback')" danger @close="pending = null" @confirm="confirmRollback" />
   </section>
@@ -60,4 +61,5 @@ code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: now
 time, .history-detail, .history-issue { grid-column: 1 / -1; color: var(--text-muted); overflow-wrap: anywhere; }
 .history-empty { color: var(--text-muted); font-size: var(--fs-xs); }
 .history-issue, [role='alert'] { color: var(--danger); }
+.history-issue pre { margin: var(--space-2) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
 </style>

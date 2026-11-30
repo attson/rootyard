@@ -231,29 +231,40 @@ Project-environment files are siblings of the resolved `config.json` path:
 | `environment-resources/requests/` | Ephemeral private protocol | Single-use nonce-bound helper request/result files |
 
 `ROOTYARD_CONFIG` and `--config` relocate the sibling files with `config.json`; the launcher schema is
-unchanged. Valid version 1/2 environment documents migrate under the file lock to strict version 3 with a
-versioned backup, preserved references and fixed built-in Targets. All new environment documents
+unchanged. Valid version 1/2 environment documents migrate atomically under the file lock to strict
+version 3 with preserved references and fixed built-in Targets. Migration creates no separate backup;
+a failure before replacement leaves the original document intact. All new environment documents
 and rewrites are version 3. Config updates are strict, revision checked, lock protected, and atomically
 replaced. Invalid derived state is quarantined and rebuilt rather than influencing resolution.
 
 System preview and staging run as the ordinary user. `PrivilegedWriter` is injected into Service by the
 application/CLI assembly and is used only for final system archive/swap and recovery publication.
-The helper mode is dispatched before Wails startup. Its typed request contains only explicit source,
-destination, archive and fingerprint fields plus target/apply identities. Platform launchers use
+The helper mode is dispatched before Wails startup. Its typed request contains explicit source,
+destination, archive and fingerprint fields, target/apply identities and exact Skill name/ID/hash
+descriptors. System staging materializes regular files, so it requires no Windows symlink privilege.
+User/directory targets retain artifact links. Platform launchers use
 Security.framework argv on macOS, `pkexec` argv on Linux and ShellExecuteExW `runas` with tested Windows
 argv encoding and process wait. No shell or arbitrary command surface is available. The helper derives
 system authority independently (`/etc/codex/skills` on Unix, the Windows ProgramData known-folder API,
 never a request or environment override), requires an elevated identity, revalidates paths/raw fingerprints,
 consumes the nonce once, and returns a private identity-bound result. It captures input and native leaves
 inside an administrator-private directory on the native filesystem before verifying the moved objects.
-Publication uses independent verified copies with administrator ownership and safe ACLs; native parents
+New publication verifies full canonical Skill hashes on captured input and independent regular-file
+copies with administrator ownership and safe ACLs, so installed Skills survive caller artifact edits or
+removal. Preview/publication checks also reject any edited immutable artifact. Native parents
 and fresh roots remain readable/searchable to ordinary callers. Existing Unix reader groups/read-only
 ACLs are preserved from the captured native root and recursively from verified prior archives during
-rollback; caller-owned staging cannot supply additional reader grants. Original archived objects retain metadata.
+rollback; caller-owned staging cannot supply additional reader grants. Rollback uses an allowlisted,
+fingerprint-bound archive directly, verifies its administrator control recursively, retains a verified
+copy at the archive path and restores the original object. Preexisting external symlink text is restored
+without following it; new desired snapshots cannot contain links. Original objects retain metadata.
 Held no-follow parent handles and exclusive renames prevent traversal and accidental destination replacement.
 Result delivery remains inside the compensation scope. Failed multi-operation publication compensates in
 reverse order; compensation refuses changed output and keeps recovery files. Explicit publication and
 compensation outcomes govern cleanup and permit later rollback of verified failed publications.
+The UI exposes confirmed rollback for those recoverable failures and displays their raw recovery paths.
+Non-system rollback compares each actual displaced object with its safety archive before restoring it;
+compensation likewise refuses an outside edit even when the adapter lock is held.
 Cross-filesystem capture/archive rename fails safely; private snapshot copying is never its fallback.
 
 ## 7. Engineering Constraints

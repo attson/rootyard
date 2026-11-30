@@ -4,7 +4,7 @@ import { computed, ref, watch } from 'vue'
 import { AlertTriangle, CheckCircle2, RefreshCw, ShieldAlert, X } from 'lucide-vue-next'
 import AppButton from '../ui/AppButton.vue'
 import AppIcon from '../ui/AppIcon.vue'
-import { planChangeCount, plansHaveIssueCode, sharedTargetConflict, summarizeApplyResults, targetPlanSummary, canApplyTarget } from '../../projectEnvironmentUi.js'
+import { planChangeCount, plansHaveIssueCode, sharedTargetConflict, summarizeApplyResults, targetPlanSummary, canApplyTarget, environmentIssueMessage } from '../../projectEnvironmentUi.js'
 
 const { t } = useI18n()
 
@@ -52,6 +52,7 @@ const operationKeys = {
   set: 'environments.operation.set', replace: 'environments.operation.replace',
   clear: 'environments.operation.clear', unchanged: 'environments.operation.unchanged',
   unmanaged: 'environments.operation.unmanaged', blocked: 'environments.operation.blocked',
+  add_snapshot: 'environments.operation.add_snapshot', replace_snapshot: 'environments.operation.replace_snapshot',
   add_link: 'environments.operation.add_link', replace_link: 'environments.operation.replace_link', archive_entry: 'environments.operation.archive_entry',
 }
 function operationLabel(operation) {
@@ -125,7 +126,7 @@ watch(() => props.plans, () => {
     <div v-if="blockers.length" class="diff-blockers" :aria-label="t('environments.diff.blockers')">
       <AppIcon :icon="ShieldAlert" :size="16" />
       <div>
-        <span v-for="(blocker, index) in blockers" :key="index">{{ blocker.message || blocker.Message }}</span>
+        <div v-for="(blocker, index) in blockers" :key="index">{{ environmentIssueMessage(blocker, t) }}<pre v-if="blocker.detail || blocker.Detail">{{ blocker.detail || blocker.Detail }}</pre></div>
       </div>
     </div>
 
@@ -165,11 +166,11 @@ watch(() => props.plans, () => {
           <div v-for="change in skillChanges(group.skills)" :key="change.path" class="skill-change">
             <strong :title="change.name">{{ change.name }}</strong><span>{{ operationLabel(change.operation) }}</span>
             <code :title="change.path">{{ change.path }}</code>
-            <code v-if="change.linkTarget" :title="change.linkTarget">{{ change.linkTarget }}</code>
+            <code v-if="change.linkTarget && ['add_link', 'replace_link'].includes(change.operation)" :title="change.linkTarget">{{ change.linkTarget }}</code>
             <code v-if="change.resourceId" :title="change.resourceId">{{ change.resourceId }}</code>
           </div>
         </section>
-        <div v-for="(issue, index) in valueFor(group.targetPlan, 'warnings', 'Warnings', [])" :key="index" class="plan-warning"><strong>{{ issue.code || issue.Code }}</strong> {{ issue.message || issue.Message }}</div>
+        <div v-for="(issue, index) in group.targetPlan ? valueFor(group.targetPlan, 'warnings', 'Warnings', []) : group.plans.flatMap((plan) => valueFor(plan, 'warnings', 'Warnings', []))" :key="index" class="plan-warning"><strong>{{ issue.code || issue.Code }}</strong> {{ environmentIssueMessage(issue, t) }}<pre v-if="issue.detail || issue.Detail">{{ issue.detail || issue.Detail }}</pre></div>
       </section>
     </div>
 
@@ -179,7 +180,7 @@ watch(() => props.plans, () => {
         <code :title="result.targetId || result.TargetID || (result.target || result.Target)?.id || (result.target || result.Target)?.ID">{{ result.targetId || result.TargetID || (result.target || result.Target)?.id || (result.target || result.Target)?.ID }}</code>
         <strong :class="result.status || result.Status">{{ statusLabel(result.status || result.Status) }}</strong>
         <span v-if="result.rolledBack || result.RolledBack" class="result-detail">{{ t('environments.status.rolled_back') }}</span>
-        <div v-for="(issue, index) in result.issues || result.Issues || []" :key="index" class="result-detail"><strong>{{ issue.code || issue.Code }}</strong> {{ issue.message || issue.Message }}</div>
+        <div v-for="(issue, index) in result.issues || result.Issues || []" :key="index" class="result-detail"><strong>{{ issue.code || issue.Code }}</strong> {{ environmentIssueMessage(issue, t) }}<pre v-if="issue.detail || issue.Detail">{{ issue.detail || issue.Detail }}</pre></div>
       </div>
       <AppButton v-if="summary.stale" variant="secondary" size="sm" @click="$emit('repreview')">
         <template #icon><AppIcon :icon="RefreshCw" :size="14" /></template>
@@ -207,6 +208,7 @@ watch(() => props.plans, () => {
 </template>
 
 <style scoped>
+.diff-blockers pre, .plan-warning pre, .result-detail pre { margin: var(--space-2) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
 .diff-panel { min-width: 0; min-height: 0; display: flex; flex-direction: column; border-left: 1px solid var(--border); background: var(--surface); }
 .diff-heading { height: 48px; display: flex; align-items: center; justify-content: space-between; padding: 0 var(--space-7); border-bottom: 1px solid var(--border); }
 .diff-heading div { display: flex; gap: var(--space-4); align-items: baseline; }

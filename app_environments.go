@@ -347,6 +347,10 @@ func (a *App) OpenEnvironmentSkillArtifact(request EnvironmentSkillArtifactReque
 	return a.environmentOpen(path)
 }
 
-func (a *App) PickEnvironmentTargetDirectory() (string, error) {
-	return a.environmentDirectoryDialog(a.environmentContext(), runtime.OpenDialogOptions{Title: "选择工作区根目录"})
+func (a *App) PickEnvironmentTargetDirectory(locale string) (string, error) {
+	title := "Select target directory"
+	if locale == "zh-CN" {
+		title = "选择目标目录"
+	}
+	return a.environmentDirectoryDialog(a.environmentContext(), runtime.OpenDialogOptions{Title: title})
 }

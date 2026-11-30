@@ -793,3 +793,61 @@ export function mergeTargetHistory(history = [], result) {
     return date || String(valueFor(a, 'applyId', 'ApplyID', '')).localeCompare(String(valueFor(b, 'applyId', 'ApplyID', '')))
   })
 }
+
+export function canRollbackTarget(record, history = []) {
+  const id = valueFor(record, 'applyId', 'ApplyID', '')
+  if (!id || !valueFor(record, 'archive', 'Archive', '')) return false
+  const status = valueFor(record, 'status', 'Status', '')
+  const recoverable = status === 'failed' && !valueFor(record, 'rolledBack', 'RolledBack', false)
+    && (valueFor(record, 'providerResults', 'ProviderResults', []) || []).some((provider) => valueFor(provider, 'publicationStarted', 'PublicationStarted', false) === true)
+  return (status === 'success' || recoverable) && !history.some((item) => valueFor(item, 'rollbackOf', 'RollbackOf', '') === id && valueFor(item, 'status', 'Status', '') === 'rolled_back')
+}
+
+const environmentIssueKeys = Object.freeze({
+  resource_not_found: 'environments.issues.resource_not_found',
+  skill_not_found: 'environments.issues.skill_not_found',
+  skill_in_use: 'environments.issues.skill_in_use',
+  duplicate_skill: 'environments.issues.duplicate_skill',
+  skill_name_conflict: 'environments.issues.skill_name_conflict',
+  invalid_skill: 'environments.issues.invalid_skill',
+  skill_link_unsafe: 'environments.issues.skill_link_unsafe',
+  skill_artifact_unavailable: 'environments.issues.skill_artifact_unavailable',
+  skill_archive_failed: 'environments.issues.skill_archive_failed',
+  invalid_environment: 'environments.issues.invalid_environment',
+  target_not_found: 'environments.issues.target_not_found',
+  duplicate_target: 'environments.issues.duplicate_target',
+  target_unavailable: 'environments.issues.target_unavailable',
+  unsupported_environment_version: 'environments.issues.unsupported_environment_version',
+  duplicate_rule_path: 'environments.issues.duplicate_rule_path',
+  preset_not_found: 'environments.issues.preset_not_found',
+  environment_stale: 'environments.issues.environment_stale',
+  lock_timeout: 'environments.issues.lock_timeout',
+  external_local_origin: 'environments.issues.external_local_origin',
+  shared_target_conflict: 'environments.issues.shared_target_conflict',
+  scan_warning: 'environments.issues.scan_warning',
+  git_unavailable: 'environments.issues.git_unavailable',
+  invalid_repository: 'environments.issues.invalid_repository',
+  invalid_git_config: 'environments.issues.invalid_git_config',
+  invalid_codex_config: 'environments.issues.invalid_codex_config',
+  unsafe_codex_config_path: 'environments.issues.unsafe_codex_config_path',
+  dangerous_codex_permissions: 'environments.issues.dangerous_codex_permissions',
+  codex_unavailable: 'environments.issues.codex_unavailable',
+  stale_plan: 'environments.issues.stale_plan',
+  apply_failed: 'environments.issues.apply_failed',
+  signing_key_unavailable: 'environments.issues.signing_key_unavailable',
+  signing_program_unavailable: 'environments.issues.signing_program_unavailable',
+  preset_in_use: 'environments.issues.preset_in_use',
+  rule_not_found: 'environments.issues.rule_not_found',
+  pool_item_not_found: 'environments.issues.pool_item_not_found',
+  pool_item_in_use: 'environments.issues.pool_item_in_use',
+  duplicate_pool_item: 'environments.issues.duplicate_pool_item',
+  pool_reference_mismatch: 'environments.issues.pool_reference_mismatch',
+  ignored_pool_item_not_found: 'environments.issues.ignored_pool_item_not_found',
+  authorization_required: 'environments.issues.authorization_required',
+  authorization_denied: 'environments.issues.authorization_denied',
+})
+
+export function environmentIssueMessage(issue, t) {
+  const code = valueFor(issue, 'code', 'Code', '')
+  return Object.hasOwn(environmentIssueKeys, code) ? t(environmentIssueKeys[code]) : valueFor(issue, 'message', 'Message', '')
+}

@@ -429,7 +429,7 @@ func swapTransactionEntry(parent *os.File, stage, name string, beforePublish fun
 	return errors.Join(err, syncTransactionDir(parent))
 }
 
-func restoreArchiveProvider(ctx context.Context, paths Paths, manifest ArchiveManifest, provider string, beforePublish func()) error {
+func restoreArchiveProvider(ctx context.Context, paths Paths, manifest ArchiveManifest, provider string, beforePublish func(), guards ...map[string]string) error {
 	var errs []error
 	for _, entry := range manifest.Entries {
 		if entry.Provider != provider {
@@ -444,6 +444,17 @@ func restoreArchiveProvider(ctx context.Context, paths Paths, manifest ArchiveMa
 			continue
 		}
 		name := filepath.Base(entry.NativePath)
+		var entryGuards []string
+		if !(os.FileMode(entry.Mode).IsDir() && entry.StoredPath == "") {
+			for _, guard := range guards {
+				fingerprint, ok := guard[entry.NativePath]
+				if !ok {
+					parent.Close()
+					return fmt.Errorf("rollback safety fingerprint missing: %s", entry.NativePath)
+				}
+				entryGuards = append(entryGuards, fingerprint)
+			}
+		}
 		if os.FileMode(entry.Mode).IsDir() && entry.StoredPath == "" && entry.Existed {
 			var held *os.File
 			held, err = openTransactionDir(entry.NativePath, true)
@@ -451,7 +462,9 @@ func restoreArchiveProvider(ctx context.Context, paths Paths, manifest ArchiveMa
 				_ = held.Close()
 			}
 		} else if !entry.Existed {
-			if os.FileMode(entry.Mode).IsDir() {
+			if len(entryGuards) > 0 {
+				err = swapTransactionEntryGuarded(ctx, parent, "", name, entryGuards[0], beforePublish)
+			} else if os.FileMode(entry.Mode).IsDir() {
 				err = transactionRemove(parent, name, true)
 				if errors.Is(err, os.ErrNotExist) {
 					err = nil
@@ -468,7 +481,7 @@ func restoreArchiveProvider(ctx context.Context, paths Paths, manifest ArchiveMa
 				}
 			}
 		} else {
-			err = restoreArchiveEntry(ctx, paths, entry, parent, name, beforePublish)
+			err = restoreArchiveEntry(ctx, paths, entry, parent, name, beforePublish, entryGuards...)
 		}
 		if err == nil {
 			err = syncTransactionDir(parent)
@@ -518,7 +531,7 @@ func cleanupArchiveParents(_ Paths, manifest ArchiveManifest, provider string) e
 	return errors.Join(errs...)
 }
 
-func restoreArchiveEntry(ctx context.Context, paths Paths, entry ArchiveEntry, parent *os.File, name string, beforePublish func()) error {
+func restoreArchiveEntry(ctx context.Context, paths Paths, entry ArchiveEntry, parent *os.File, name string, beforePublish func(), guards ...string) error {
 	root, err := archiveRoot(paths, false)
 	if err != nil {
 		return err
@@ -564,6 +577,15 @@ func restoreArchiveEntry(ctx context.Context, paths Paths, entry ArchiveEntry, p
 	}
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if len(guards) > 1 {
+		fp, err := transactionEntryFingerprint(ctx, parent, stage)
+		if err != nil || fp != guards[1] {
+			return errors.Join(err, newError(ErrStalePlan, "rollback archive changed while staging", entry.StoredPath))
+		}
+	}
+	if len(guards) > 0 {
+		return swapTransactionEntryGuarded(ctx, parent, stage, name, guards[0], beforePublish)
 	}
 	return swapTransactionEntry(parent, stage, name, beforePublish)
 }

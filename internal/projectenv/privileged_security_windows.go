@@ -208,8 +208,63 @@ func securePrivilegedTree(ctx context.Context, parent *os.File, name string) err
 	return nil
 }
 
-// Windows publication retains its explicit protected administrator/Users DACL.
-func preservePrivilegedReadAccess(context.Context, *os.File, string, string, bool) error { return nil }
+// New Windows snapshots retain their explicit administrator/Users DACL.
+// Exact rollback publishes the captured original, so verify its owner/DACL at
+// every entry first, including reparse-point handles without following links.
+func preservePrivilegedReadAccess(ctx context.Context, parent *os.File, _, source string, recursive bool) error {
+	if !recursive {
+		return nil
+	}
+	var validate func(*os.File, string) error
+	validate = func(dir *os.File, name string) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		release, err := transactionParent(dir)
+		if err != nil {
+			return err
+		}
+		defer release()
+		info, err := transactionInfo(dir, name)
+		if err != nil {
+			return err
+		}
+		path := filepath.Join(dir.Name(), name)
+		wide, err := windows.UTF16PtrFromString(path)
+		if err != nil {
+			return err
+		}
+		handle, err := windows.CreateFile(wide, windows.READ_CONTROL|windows.FILE_READ_ATTRIBUTES|windows.FILE_LIST_DIRECTORY, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+		if err != nil {
+			return err
+		}
+		file := os.NewFile(uintptr(handle), path)
+		defer file.Close()
+		opened, err := file.Stat()
+		if err != nil {
+			return err
+		}
+		if !os.SameFile(info, opened) || info.Mode() != opened.Mode() {
+			return newError(ErrStalePlan, "archive identity changed while validating access", path)
+		}
+		if err := validatePrivilegedAnchor(file); err != nil {
+			return err
+		}
+		if info.IsDir() && info.Mode()&os.ModeSymlink == 0 {
+			entries, err := file.ReadDir(-1)
+			if err != nil {
+				return err
+			}
+			for _, entry := range entries {
+				if err := validate(file, entry.Name()); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+	return validate(parent, source)
+}
 
 func copyPrivilegedFileSecurity(parent *os.File, source, destination string) error {
 	file, err := openSkillChild(parent, source, false)

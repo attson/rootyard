@@ -112,7 +112,7 @@ export function PickDirectory():Promise<string>;
 
 export function PickDirectoryFrom(arg1:string):Promise<string>;
 
-export function PickEnvironmentTargetDirectory():Promise<string>;
+export function PickEnvironmentTargetDirectory(arg1:string):Promise<string>;
 
 export function PlanEnvironmentRepositories(arg1:projectenv.PlanRequest):Promise<Array<projectenv.ChangePlan>>;
 

@@ -50,12 +50,14 @@ func TestSystemApplyDenialChangesNothing(t *testing.T) {
 	}
 }
 
+const privilegedSkillMarkdown = "---\nname: New\n---\nNew instructions\n"
+
 func privilegedFixture(t *testing.T) (privilegedRoots, PrivilegedRequest) {
 	t.Helper()
 	base := targetTestDirectory(t)
 	roots := privilegedRootsFor(PathsForConfig(filepath.Join(base, "config.json")), filepath.Join(base, "system", "skills"))
 	source := filepath.Join(roots.Staging, "apply_test", SystemTargetID, "native")
-	artifactWrite(t, source, "new/SKILL.md", "new", 0644)
+	artifactWrite(t, source, "new/SKILL.md", privilegedSkillMarkdown, 0644)
 	artifactWrite(t, roots.Native, "old/SKILL.md", "old", 0640)
 	fp, err := privilegedFingerprint(context.Background(), roots.Native)
 	if err != nil {
@@ -65,7 +67,11 @@ func privilegedFixture(t *testing.T) (privilegedRoots, PrivilegedRequest) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return roots, PrivilegedRequest{TargetID: SystemTargetID, ApplyID: "apply_test", Operations: []PrivilegedOperation{{Source: source, Destination: roots.Native, Archive: filepath.Join(roots.Archives, "apply_test", SystemTargetID, "entries", "0000"), ExpectedFingerprint: fp, SourceFingerprint: sfp}}}
+	tree, err := NewSkillArtifactStore(Paths{}).Inspect(context.Background(), filepath.Join(source, "new"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return roots, PrivilegedRequest{Skills: []PrivilegedSkill{{Name: "new", ResourceID: "skill_new", ContentHash: tree.ContentHash}}, TargetID: SystemTargetID, ApplyID: "apply_test", Operations: []PrivilegedOperation{{Source: source, Destination: roots.Native, Archive: filepath.Join(roots.Archives, "apply_test", SystemTargetID, "entries", "0000"), ExpectedFingerprint: fp, SourceFingerprint: sfp}}}
 }
 
 // Break: path or identity validation lets a privileged mutation escape its declared roots.
@@ -174,7 +180,7 @@ func TestSystemHelperAppliesOnlyDeclaredArchiveSwap(t *testing.T) {
 	if err := applyPrivilegedRequest(context.Background(), roots, r); err != nil {
 		t.Fatal(err)
 	}
-	if b, err := os.ReadFile(filepath.Join(roots.Native, "new/SKILL.md")); err != nil || string(b) != "new" {
+	if b, err := os.ReadFile(filepath.Join(roots.Native, "new/SKILL.md")); err != nil || string(b) != privilegedSkillMarkdown {
 		t.Fatalf("publication %q %v", b, err)
 	}
 	if !reflect.DeepEqual(before, filesystemSnapshot(t, r.Operations[0].Archive)) {
@@ -427,6 +433,7 @@ func TestSystemHelperAbsentRestoreDoesNotCreateParents(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.Operations[0].Source = ""
+	r.Skills = nil
 	r.Operations[0].SourceFingerprint = "missing"
 	r.Operations[0].ExpectedFingerprint = "missing"
 	if err := applyPrivilegedRequest(context.Background(), roots, r); err != nil {

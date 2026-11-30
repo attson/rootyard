@@ -18,10 +18,12 @@ import (
 type SkillOperation string
 
 const (
-	SkillUnchanged    SkillOperation = "unchanged"
-	SkillAddLink      SkillOperation = "add_link"
-	SkillReplaceLink  SkillOperation = "replace_link"
-	SkillArchiveEntry SkillOperation = "archive_entry"
+	SkillUnchanged       SkillOperation = "unchanged"
+	SkillAddLink         SkillOperation = "add_link"
+	SkillReplaceLink     SkillOperation = "replace_link"
+	SkillAddSnapshot     SkillOperation = "add_snapshot"
+	SkillReplaceSnapshot SkillOperation = "replace_snapshot"
+	SkillArchiveEntry    SkillOperation = "archive_entry"
 )
 
 type SkillChange struct {
@@ -42,7 +44,7 @@ type SkillPlan struct {
 }
 
 type nativeSkillEntry struct {
-	name, linkTarget string
+	name, linkTarget, contentHash string
 }
 
 func planSkills(ctx context.Context, paths Paths, target ManagedTarget, resources []SkillResource, ids []string, managed bool) (SkillPlan, error) {
@@ -89,18 +91,28 @@ func planSkills(ctx context.Context, paths Paths, target ManagedTarget, resource
 	for _, name := range names {
 		resource := desired[name]
 		linkTarget, err := skillPlanArtifact(ctx, paths, resource)
+		fingerprintPart(h, []string{resource.ID, resource.ContentHash})
 		if err != nil {
+			fingerprintPart(h, []string{"artifact-unavailable", err.Error()})
 			plan.Blockers = append(plan.Blockers, skillPlanIssue(ErrSkillArtifactUnavailable, filepath.Join(paths.Skills, resource.ID), err))
 			continue
 		}
 		operation := SkillAddLink
+		if target.Kind == TargetSystem {
+			operation = SkillAddSnapshot
+		}
 		for _, entry := range entries {
 			if entry.name != name && skillLinkName(entry.name) == name {
 				plan.Blockers = append(plan.Blockers, Issue{Code: ErrSkillNameConflict, Message: "native entry conflicts with selected Skill name", Path: filepath.Join(plan.NativePath, entry.name), Detail: name, Blocking: true})
 			}
 			if entry.name == name {
 				operation = SkillReplaceLink
-				if sameSkillPlanPath(entry.linkTarget, linkTarget, runtime.GOOS == "windows") {
+				if target.Kind == TargetSystem {
+					operation = SkillReplaceSnapshot
+					if entry.contentHash == resource.ContentHash {
+						operation = SkillUnchanged
+					}
+				} else if sameSkillPlanPath(entry.linkTarget, linkTarget, runtime.GOOS == "windows") {
 					operation = SkillUnchanged
 				}
 			}
@@ -112,6 +124,7 @@ func planSkills(ctx context.Context, paths Paths, target ManagedTarget, resource
 			plan.Changes = append(plan.Changes, SkillChange{Name: entry.name, Path: filepath.Join(plan.NativePath, entry.name), LinkTarget: entry.linkTarget, Operation: SkillArchiveEntry})
 		}
 	}
+	plan.Fingerprint = hex.EncodeToString(h.Sum(nil))
 	return plan, nil
 }
 
@@ -162,16 +175,8 @@ func skillPlanArtifact(ctx context.Context, paths Paths, resource SkillResource)
 		return "", err
 	}
 	defer artifact.Close()
-	var remaining = maxSkillArtifactBytes
-	for _, name := range resource.Files {
-		if err := ctx.Err(); err != nil {
-			return "", err
-		}
-		data, err := readSkillArtifact(artifact, name, remaining)
-		if err != nil {
-			return "", err
-		}
-		remaining -= int64(len(data))
+	if _, err := verifyCanonicalSkillTree(ctx, artifact, resource); err != nil {
+		return "", err
 	}
 	return filepath.Clean(artifact.Name()), nil
 }
@@ -249,7 +254,21 @@ func inspectNativeSkills(ctx context.Context, paths Paths, target ManagedTarget,
 			plan.Blockers = append(plan.Blockers, skillPlanIssue(ErrSkillArchiveFailed, filepath.Join(plan.NativePath, name), err))
 			fingerprintPart(h, err.Error())
 		}
-		result = append(result, nativeSkillEntry{name: name, linkTarget: link})
+		native := nativeSkillEntry{name: name, linkTarget: link}
+		if target.Kind == TargetSystem && entry.IsDir() {
+			if dir, err := openSkillChild(root, name, true); err == nil {
+				if tree, err := readCanonicalSkillTree(ctx, dir); err == nil {
+					if modes, err := openSkillChild(root, name, true); err == nil {
+						if validateSystemSnapshotModes(ctx, modes) == nil {
+							native.contentHash = tree.inspection.ContentHash
+						}
+						modes.Close()
+					}
+				}
+				dir.Close()
+			}
+		}
+		result = append(result, native)
 	}
 	return result, nil
 }

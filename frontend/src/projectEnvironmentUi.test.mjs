@@ -38,6 +38,20 @@ import {
   poolItemsForField,
 } from './projectEnvironmentUi.js'
 
+test('rollback eligibility requires a successful archive or an uncompensated started publication', () => {
+  const successful = { applyId: 'original', status: 'success', archive: 'archives/original' }
+  assert.equal(resourceUi.canRollbackTarget(successful), true)
+  assert.equal(resourceUi.canRollbackTarget({ ...successful, archive: '' }), false)
+  assert.equal(resourceUi.canRollbackTarget({ ...successful, status: 'failed' }), false)
+  const failed = { ...successful, status: 'failed', providerResults: [{ publicationStarted: true }] }
+  assert.equal(resourceUi.canRollbackTarget(failed), true)
+  assert.equal(resourceUi.canRollbackTarget({ ...failed, rolledBack: true }), false)
+  assert.equal(resourceUi.canRollbackTarget({ ...failed, status: 'stale' }), false)
+  assert.equal(resourceUi.canRollbackTarget({ ApplyID: 'upper', Status: 'failed', Archive: 'archive', ProviderResults: [{ PublicationStarted: true }] }), true)
+  assert.equal(resourceUi.canRollbackTarget(failed, [{ rollbackOf: 'original', status: 'failed' }]), true)
+  assert.equal(resourceUi.canRollbackTarget(failed, [{ RollbackOf: 'original', Status: 'rolled_back' }]), false)
+})
+
 function poolFixture() {
   return normalizeEnvironmentDocument({ config: {
     version: 2,

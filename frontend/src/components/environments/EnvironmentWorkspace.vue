@@ -47,7 +47,7 @@ import {
 import { EventsOff, EventsOn } from '../../../wailsjs/runtime/runtime'
 import { codexModelSuggestions, isEnvironmentStaleError, normalizeEnvironmentDocument, canApplyTarget, normalizeTargetView } from '../../projectEnvironmentUi.js'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 
 const document = ref(normalizeEnvironmentDocument())
 const state = ref({ version: 1, ruleScans: [], repositories: [] })
@@ -518,7 +518,7 @@ onUnmounted(() => {
           <div v-if="targetErrorMessage" class="target-error" role="alert">{{ targetErrorMessage }}</div>
           <EnvironmentTargetManager
             :targets="targets" :document="document" :plans="plans" :results="applyResults" :planning="planning || applying"
-            :pick-directory="PickEnvironmentTargetDirectory" :add-target="addTarget" :save-target="saveTarget" :remove-target="removeTarget"
+            :pick-directory="() => PickEnvironmentTargetDirectory(locale)" :add-target="addTarget" :save-target="saveTarget" :remove-target="removeTarget"
             :refresh-targets="refreshTargets" :load-history="loadTargetHistory" :rollback="rollbackTarget"
             @preview="previewTargets"
           />
