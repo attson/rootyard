@@ -182,6 +182,11 @@ func (s *Service) DeletePreset(ctx context.Context, request DeletePresetRequest)
 				return newError(ErrPresetInUse, "environment preset is referenced by a directory rule", rule.ID)
 			}
 		}
+		for _, target := range cfg.Targets {
+			if target.PresetID == request.ID {
+				return newError(ErrPresetInUse, "environment preset is referenced by a managed target", target.ID)
+			}
+		}
 		for index, preset := range cfg.Presets {
 			if preset.ID == request.ID {
 				cfg.Presets = append(cfg.Presets[:index], cfg.Presets[index+1:]...)

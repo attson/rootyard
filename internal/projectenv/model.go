@@ -159,6 +159,7 @@ const (
 	SourcePreset  SourceKind = "preset"
 	SourceRule    SourceKind = "rule"
 	SourceSession SourceKind = "session"
+	SourceTarget  SourceKind = "target"
 )
 
 type Source struct {
