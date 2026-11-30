@@ -288,3 +288,70 @@ for (const action of ['Register', 'Ignore']) {
     } finally { host.unmount() }
   })
 }
+
+// Production break: remounted Register treats an in-flight duplicate as success and loses a later rejection.
+for (const outcome of ['rejection', 'success']) {
+  test(`duplicate Register after navigation shares delayed ${outcome} and consumes only authoritative success`, async () => {
+    const accepts = []
+    let resolveAcceptance, rejectAcceptance
+    const pendingAcceptance = new Promise((resolve, reject) => { resolveAcceptance = resolve; rejectAcceptance = reject })
+    const acceptedDocument = { revision: 'accepted-after-delay', config: { targets: [{ id: 'accepted-target', path: '/delayed-target', kind: 'directory' }] } }
+    const { host, events, vue } = await mountResourceWorkspace({
+      StartEnvironmentResourceScan: async () => 'delayed-scan',
+      AcceptEnvironmentTargetCandidate: (request) => {
+        accepts.push(request)
+        return accepts.length === 1 ? pendingAcceptance : Promise.resolve(acceptedDocument)
+      },
+    }, { realResourcePool: true })
+    const flush = async () => { for (let i = 0; i < 12; i++) await vue.nextTick() }
+    const elementText = (element) => element.type === '#comment' ? '' : element.text + element.children.map(elementText).join('')
+    const button = (label) => host.find((e) => e.type === 'button' && (e.props['aria-label'] === label || elementText(e).trim() === label))
+    const click = async (label) => { assert.ok(button(label), `button ${label} exists`); button(label).props.onClick(); await flush() }
+    const candidateVisible = () => Boolean(host.find((e) => e.type === 'code' && e.props.title === '/delayed-target'))
+    let consumptions = 0
+    const stop = vue.watch(() => host.state.resourceScanResult, (result) => {
+      if (result && !result.candidates.some((candidate) => candidate.id === 'delayed')) consumptions++
+    }, { flush: 'sync' })
+    try {
+      await click('Resource Pool'); await click('Skills')
+      await host.state.startResourceScan({ roots: [] })
+      await events.get('projectenv:scan-complete')({ scanId: 'delayed-scan', result: { candidates: [
+        { id: 'delayed', path: '/delayed-target', skills: [{ path: '/delayed-target/review', name: 'Delayed Review', contentHash: 'hash', files: ['SKILL.md'] }] },
+      ] } })
+      await flush()
+      await click('Register')
+      await click('Overview'); await click('Resource Pool'); await click('Skills')
+      await click('Register')
+      const remainedPending = candidateVisible()
+      const disabledWhilePending = button('Register')?.props.disabled
+      const prematureConsumptions = consumptions
+      if (outcome === 'rejection') rejectAcceptance(new Error('Registration failed; retry available'))
+      else resolveAcceptance(acceptedDocument)
+      await flush()
+      assert.equal(accepts.length, 1, 'duplicates must share one backend acceptance')
+      assert.equal(remainedPending, true, 'duplicate registration must not dismiss an unresolved candidate')
+      assert.equal(disabledWhilePending, true, 'remounted Register must await the shared outcome')
+      assert.equal(prematureConsumptions, 0)
+      if (outcome === 'rejection') {
+        assert.equal(candidateVisible(), true, 'rejection keeps the candidate actionable')
+        const alert = host.find((e) => e.props.role === 'alert' && elementText(e).includes('Registration failed; retry available'))
+        assert.ok(alert, 'the remounted caller must display the shared rejection')
+        assert.equal(button('Register').props.disabled, false)
+        assert.equal(consumptions, 0)
+        await click('Register')
+        assert.equal(accepts.length, 2, 'rejected acceptance can be retried')
+        assert.doesNotMatch(host.visibleText(), /Registration failed; retry available/)
+      }
+      assert.equal(candidateVisible(), false)
+      assert.equal(consumptions, 1, 'consume the workspace candidate once after authoritative success')
+      assert.equal(host.state.document.revision, 'accepted-after-delay')
+      assert.equal(host.state.document.config.targets[0].id, 'accepted-target')
+      await click('Overview'); await click('Resource Pool'); await click('Skills')
+      assert.equal(candidateVisible(), false, 'successful consumption survives another remount')
+    } finally {
+      resolveAcceptance(acceptedDocument)
+      await flush()
+      stop(); host.unmount()
+    }
+  })
+}

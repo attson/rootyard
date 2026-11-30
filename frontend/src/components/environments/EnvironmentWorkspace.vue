@@ -57,7 +57,7 @@ const scanKind = ref('')
 const poolScanSummary = ref(null)
 const resourceScanResult = ref(null)
 const pendingScanCompletions = new Map()
-const acceptingCandidates = new Set()
+const acceptingCandidates = new Map()
 let scanGeneration = 0
 const scanProgress = ref({})
 const plans = ref([])
@@ -159,20 +159,25 @@ function dismissCandidate(id) {
   const result = resourceScanResult.value
   if (!result) return
   const key = Array.isArray(result.candidates) ? 'candidates' : 'Candidates'
-  resourceScanResult.value = { ...result, [key]: (result[key] || []).filter((candidate) => (candidate.id ?? candidate.ID) !== id) }
+  const candidates = result[key] || []
+  const remaining = candidates.filter((candidate) => (candidate.id ?? candidate.ID) !== id)
+  if (remaining.length === candidates.length) return
+  resourceScanResult.value = { ...result, [key]: remaining }
 }
 
-async function acceptCandidate(request) {
+function acceptCandidate(request) {
+  const pending = acceptingCandidates.get(request.candidateId)
+  if (pending) return pending
   const candidates = resourceScanResult.value?.candidates || resourceScanResult.value?.Candidates || []
-  if (acceptingCandidates.has(request.candidateId) || !candidates.some((candidate) => (candidate.id ?? candidate.ID) === request.candidateId)) return document.value
-  acceptingCandidates.add(request.candidateId)
-  try {
-    const saved = await acceptDocumentMutation(() => AcceptEnvironmentTargetCandidate({ ...request, revision: document.value.revision }))
-    dismissCandidate(request.candidateId)
-    return saved
-  } finally {
-    acceptingCandidates.delete(request.candidateId)
-  }
+  if (!candidates.some((candidate) => (candidate.id ?? candidate.ID) === request.candidateId)) return Promise.resolve(document.value)
+  const acceptance = acceptDocumentMutation(() => AcceptEnvironmentTargetCandidate({ ...request, revision: document.value.revision }))
+    .then((saved) => {
+      dismissCandidate(request.candidateId)
+      return saved
+    })
+    .finally(() => acceptingCandidates.delete(request.candidateId))
+  acceptingCandidates.set(request.candidateId, acceptance)
+  return acceptance
 }
 
 function readSkillFile(request) {
