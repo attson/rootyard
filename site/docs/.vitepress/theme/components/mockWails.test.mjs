@@ -257,6 +257,47 @@ test('mock pool replacement rejects the source identity', async () => {
   assert.deepEqual(await mock.GetEnvironmentDocument(), before)
 })
 
+test('mock pool scan roots persist selections and protect workspace records', async () => {
+  const initial = await mock.GetEnvironmentPoolScanRoots()
+  const restore = structuredClone(initial)
+  try {
+    assert.ok(initial.some((root) => root.path === '/Users/demo/workspaces' && root.workspace))
+    initial[0].selected = !initial[0].selected
+    assert.notDeepEqual(await mock.GetEnvironmentPoolScanRoots(), initial)
+
+    await mock.SaveEnvironmentPoolScanRoots([
+      { path: '/Users/demo/workspaces', selected: false },
+      { path: '/Users/demo/custom-scan-root', selected: true },
+    ])
+    const saved = await mock.GetEnvironmentPoolScanRoots()
+    assert.deepEqual(saved.find((root) => root.path === '/Users/demo/workspaces'), {
+      path: '/Users/demo/workspaces',
+      selected: false,
+      workspace: true,
+      available: true,
+    })
+    assert.deepEqual(saved.find((root) => root.path === '/Users/demo/custom-scan-root'), {
+      path: '/Users/demo/custom-scan-root',
+      selected: true,
+      workspace: false,
+      available: true,
+    })
+    assert.ok(saved.some((root) => root.path === '/Users/demo/sandboxes' && root.workspace))
+
+    await assert.rejects(
+      mock.DeleteEnvironmentPoolScanRoot('/Users/demo/workspaces'),
+      /workspace scan root cannot be deleted/,
+    )
+    await mock.DeleteEnvironmentPoolScanRoot('/Users/demo/custom-scan-root')
+    assert.equal(
+      (await mock.GetEnvironmentPoolScanRoots()).some((root) => root.path === '/Users/demo/custom-scan-root'),
+      false,
+    )
+  } finally {
+    await mock.SaveEnvironmentPoolScanRoots(restore)
+  }
+})
+
 test('mock environment scans complete asynchronously and support cancellation', async () => {
   let finish
   const completion = new Promise((resolve) => { finish = resolve })
@@ -278,7 +319,7 @@ test('mock environment scans complete asynchronously and support cancellation', 
       })
     })
     const document = await mock.GetEnvironmentDocument()
-    const poolScanId = await mock.StartEnvironmentPoolScan([], document.revision)
+    const poolScanId = await mock.StartEnvironmentPoolScan(['/Users/demo/workspaces'], document.revision)
     const poolPayload = await poolCompletion
     assert.equal(poolPayload.scanId, poolScanId)
     assert.deepEqual(poolPayload.result.poolImport, {

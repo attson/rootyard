@@ -2,6 +2,8 @@ import { EventsEmit } from './mockWailsRuntime.mjs'
 
 const clone = (value) => JSON.parse(JSON.stringify(value))
 
+const demoWorkspaces = ['/Users/demo/workspaces', '/Users/demo/sandboxes']
+
 const projects = [
   {
     id: 'atlas-api',
@@ -289,7 +291,7 @@ function idleUpdateState(extra = {}) {
 export async function ListProjects() { return clone(projects) }
 export async function ListGroups() { return clone(groups) }
 export async function ListMissingProjectIDs() { return [] }
-export async function GetWorkspaces() { return ['/Users/demo/workspaces', '/Users/demo/sandboxes'] }
+export async function GetWorkspaces() { return clone(demoWorkspaces) }
 export async function SetWorkspaces() {}
 let demoSettings = {
   shell: '', autoShell: '/bin/zsh', availableShells: ['/bin/zsh', '/bin/bash'],
@@ -350,6 +352,50 @@ let environmentRevision = 0
 let environmentId = 0
 const environmentScans = new Map()
 const environmentResourceScans = new Set()
+let environmentPoolScanRoots = []
+
+function environmentPoolScanRootPath(value) {
+  const path = String(value ?? '')
+  return path.trim() ? path : ''
+}
+
+export async function GetEnvironmentPoolScanRoots() {
+  const workspacePaths = new Set(demoWorkspaces)
+  const records = []
+  const seen = new Set()
+  for (const root of [...environmentPoolScanRoots, ...demoWorkspaces.map((path) => ({ path, selected: true }))]) {
+    const path = environmentPoolScanRootPath(root.path ?? root.Path)
+    if (!path || seen.has(path)) continue
+    seen.add(path)
+    records.push({
+      path,
+      selected: Boolean(root.selected ?? root.Selected),
+      workspace: workspacePaths.has(path),
+      available: true,
+    })
+  }
+  return clone(records)
+}
+
+export async function SaveEnvironmentPoolScanRoots(roots) {
+  const next = []
+  const seen = new Set()
+  for (const root of roots || []) {
+    const path = environmentPoolScanRootPath(root.path ?? root.Path)
+    if (!path || seen.has(path)) continue
+    seen.add(path)
+    next.push({ path, selected: Boolean(root.selected ?? root.Selected) })
+  }
+  environmentPoolScanRoots = next
+}
+
+export async function DeleteEnvironmentPoolScanRoot(value) {
+  const path = environmentPoolScanRootPath(value)
+  if (!path) throw new Error('scan root path is required')
+  if (demoWorkspaces.includes(path)) throw new Error('workspace scan root cannot be deleted')
+  environmentPoolScanRoots = environmentPoolScanRoots.filter((root) => root.path !== path)
+}
+
 function editEnvironment(request, edit) {
   if (request.revision !== demoEnvironment.revision) throw new Error('environment_stale')
   const previousConfig = clone(demoEnvironment.config)
@@ -525,7 +571,7 @@ export async function StartEnvironmentScan() {
   }, 0))
   return scanId
 }
-export async function StartEnvironmentPoolScan(_ruleIds, revision) {
+export async function StartEnvironmentPoolScan(_roots, revision) {
   if (revision !== demoEnvironment.revision) throw new Error('environment_stale')
   const scanId = `demo-env-pool-scan-${++environmentId}`
   environmentScans.set(scanId, setTimeout(() => {

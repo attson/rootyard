@@ -4,21 +4,26 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { FolderTree, GitBranch, LayoutDashboard, Library, SlidersHorizontal } from 'lucide-vue-next'
 import AppIcon from '../ui/AppIcon.vue'
 import EnvironmentOverview from './EnvironmentOverview.vue'
-import EnvironmentPoolManager from './EnvironmentPoolManager.vue'
+import EnvironmentResourcePoolManager from './EnvironmentResourcePoolManager.vue'
 import EnvironmentPresetManager from './EnvironmentPresetManager.vue'
 import EnvironmentRuleManager from './EnvironmentRuleManager.vue'
 import EnvironmentRepositoryManager from './EnvironmentRepositoryManager.vue'
 import EnvironmentDiffPanel from './EnvironmentDiffPanel.vue'
 import {
+  AcceptEnvironmentTargetCandidate,
   ApplyEnvironmentPlans,
   CancelEnvironmentScan,
   CloneEnvironmentPreset,
   DeleteEnvironmentPoolItem,
+  DeleteEnvironmentPoolScanRoot,
   DeleteEnvironmentPreset,
   DeleteEnvironmentRule,
   GetEnvironmentDocument,
+  GetEnvironmentPoolScanRoots,
   GetEnvironmentState,
   IgnoreEnvironmentPoolItem,
+  OpenEnvironmentSkillArtifact,
+  ReadEnvironmentSkillFile,
   DoctorEnvironments,
   PickDirectoryFrom,
   PlanEnvironmentRepositories,
@@ -26,9 +31,11 @@ import {
   RestoreIgnoredEnvironmentPoolItem,
   SaveEnvironmentDefaults,
   SaveEnvironmentPoolItem,
+  SaveEnvironmentPoolScanRoots,
   SaveEnvironmentPreset,
   SaveEnvironmentRule,
   StartEnvironmentPoolScan,
+  StartEnvironmentResourceScan,
   StartEnvironmentScan,
 } from '../../../wailsjs/go/main/App'
 import { EventsOff, EventsOn } from '../../../wailsjs/runtime/runtime'
@@ -41,10 +48,12 @@ const state = ref({ version: 1, ruleScans: [], repositories: [] })
 const activeView = ref('overview')
 const loading = ref(true)
 const error = ref('')
+const errorMessage = computed(() => isEnvironmentStaleError(error.value) ? t('environments.pool.errors.stale') : error.value)
 const scanID = ref('')
 const scanStarting = ref(false)
 const scanKind = ref('')
 const poolScanSummary = ref(null)
+const resourceScanResult = ref(null)
 const pendingScanCompletions = new Map()
 let scanGeneration = 0
 const scanProgress = ref({})
@@ -98,7 +107,7 @@ async function startScan(ruleIDs = []) {
   }
 }
 
-async function startPoolScan(ruleIDs = []) {
+async function startPoolScan(roots = []) {
   if (scanStarting.value || scanID.value) return
   scanGeneration++
   scanStarting.value = true
@@ -107,7 +116,7 @@ async function startPoolScan(ruleIDs = []) {
   error.value = ''
   scanProgress.value = {}
   try {
-    scanID.value = await StartEnvironmentPoolScan(ruleIDs, document.value.revision)
+    scanID.value = await StartEnvironmentPoolScan(roots, document.value.revision)
     const completion = pendingScanCompletions.get(scanID.value)
     if (completion) await onScanComplete(completion)
   } catch (cause) {
@@ -119,13 +128,47 @@ async function startPoolScan(ruleIDs = []) {
   }
 }
 
+async function startResourceScan(scope) {
+  if (scanStarting.value || scanID.value) return
+  scanGeneration++
+  scanStarting.value = true
+  scanKind.value = 'resources'
+  resourceScanResult.value = null
+  error.value = ''
+  scanProgress.value = {}
+  try {
+    scanID.value = await StartEnvironmentResourceScan({ ...scope, revision: document.value.revision })
+    const completion = pendingScanCompletions.get(scanID.value)
+    if (completion) await onScanComplete(completion)
+  } catch (cause) {
+    scanKind.value = ''
+    // Keep the Resource Pool mounted so pending candidates and local dismissal survive errors.
+    throw cause
+  } finally {
+    scanStarting.value = false
+    pendingScanCompletions.clear()
+  }
+}
+
+function acceptCandidate(request) {
+  return acceptDocumentMutation(() => AcceptEnvironmentTargetCandidate({ ...request, revision: document.value.revision }))
+}
+
+function readSkillFile(request) {
+  return ReadEnvironmentSkillFile(request)
+}
+
+function openSkillArtifact(request) {
+  return OpenEnvironmentSkillArtifact(request)
+}
+
 async function acceptDocumentMutation(operation) {
   try {
     const next = await operation()
     document.value = normalizeEnvironmentDocument(next)
     return document.value
   } catch (cause) {
-    if (String(cause).includes('environment_stale') || String(cause).includes('configuration changed')) await refreshEnvironmentData()
+    if (isEnvironmentStaleError(cause)) await refreshEnvironmentData()
     throw cause
   }
 }
@@ -136,6 +179,7 @@ function savePreset(draft) {
     id: draft.id || '',
     name: draft.name,
     description: draft.description || '',
+    skillIds: draft.skillIds ?? document.value.config.presets.find((preset) => preset.id === draft.id)?.skillIds ?? [],
     git: draft.git || {},
     codex: draft.codex || {},
   }))
@@ -205,6 +249,22 @@ function pickDirectory(path) {
   return PickDirectoryFrom(path || '')
 }
 
+function loadPoolScanRoots() {
+  return GetEnvironmentPoolScanRoots()
+}
+
+function savePoolScanRoots(roots) {
+  return SaveEnvironmentPoolScanRoots(roots)
+}
+
+function deletePoolScanRoot(path) {
+  return DeleteEnvironmentPoolScanRoot(path)
+}
+
+function pickPoolScanRoot() {
+  return PickDirectoryFrom('')
+}
+
 async function previewRepositories(paths) {
   planning.value = true
   error.value = ''
@@ -260,12 +320,11 @@ async function onScanComplete(payload) {
   scanID.value = ''
   scanKind.value = ''
   if (completedKind === 'pool') poolScanSummary.value = payload.result?.poolImport || payload.result?.PoolImport || null
+  if (completedKind === 'resources') resourceScanResult.value = payload.result || null
   await refreshEnvironmentData(generation)
   if (generation !== scanGeneration) return
   if (payload.error && !payload.result?.canceled) {
-    error.value = completedKind === 'pool' && isEnvironmentStaleError(payload.error)
-      ? t('environments.pool.errors.stale')
-      : payload.error
+    error.value = payload.error
   }
 }
 
@@ -302,7 +361,7 @@ onUnmounted(() => {
 
     <div class="environment-content">
       <div v-if="loading" class="environment-state-message">{{ t('environments.loading') }}</div>
-      <div v-else-if="error" class="environment-state-message error" role="alert">{{ error }}</div>
+      <div v-else-if="errorMessage" class="environment-state-message error" role="alert">{{ errorMessage }}</div>
       <EnvironmentOverview
         v-else-if="activeView === 'overview'"
         :document="document"
@@ -313,7 +372,7 @@ onUnmounted(() => {
         @scan="startScan"
         @open-repositories="activeView = 'repositories'"
       />
-      <EnvironmentPoolManager
+      <EnvironmentResourcePoolManager
         v-else-if="activeView === 'pool'"
         :document="document"
         :save-item="savePoolItem"
@@ -323,6 +382,16 @@ onUnmounted(() => {
         :replace-item="replacePoolItem"
         :save-preset="savePreset"
         :start-scan="startPoolScan"
+        :start-resource-scan="startResourceScan"
+        :accept-candidate="acceptCandidate"
+        :read-skill-file="readSkillFile"
+        :open-skill-artifact="openSkillArtifact"
+        :resource-scan-result="resourceScanResult"
+        :resource-scanning="scanKind === 'resources' && (scanStarting || Boolean(scanID))"
+        :load-scan-roots="loadPoolScanRoots"
+        :save-scan-roots="savePoolScanRoots"
+        :delete-scan-root="deletePoolScanRoot"
+        :pick-scan-root="pickPoolScanRoot"
         :scan-summary="poolScanSummary"
         :scanning="scanKind === 'pool' && (scanStarting || Boolean(scanID))"
       />

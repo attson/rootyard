@@ -41,7 +41,7 @@ test('environment navigation exposes exactly five stable views in order', async 
   const viewBlock = workspace.match(/const views = \[([\s\S]*?)\n\]/)?.[1] || ''
   const viewIDs = [...viewBlock.matchAll(/id: '([^']+)'/g)].map((match) => match[1])
   assert.deepEqual(viewIDs, ['overview', 'pool', 'presets', 'rules', 'repositories'])
-  assert.match(workspace, /EnvironmentPoolManager/)
+  assert.match(workspace, /EnvironmentResourcePoolManager/)
 })
 
 test('repository scans stay read-only while pool import remains explicit', async () => {
@@ -51,7 +51,14 @@ test('repository scans stay read-only while pool import remains explicit', async
 
   assert.match(repositoryScan, /StartEnvironmentScan\(ruleIDs\)/)
   assert.doesNotMatch(repositoryScan, /StartEnvironmentPoolScan|CollectPool/)
-  assert.match(poolScan, /StartEnvironmentPoolScan\(ruleIDs, document\.value\.revision\)/)
+  assert.match(poolScan, /StartEnvironmentPoolScan\(roots, document\.value\.revision\)/)
+  assert.match(workspace, /GetEnvironmentPoolScanRoots/)
+  assert.match(workspace, /SaveEnvironmentPoolScanRoots/)
+  assert.match(workspace, /DeleteEnvironmentPoolScanRoot/)
+  assert.match(workspace, /:load-scan-roots="loadPoolScanRoots"/)
+  assert.match(workspace, /:save-scan-roots="savePoolScanRoots"/)
+  assert.match(workspace, /:delete-scan-root="deletePoolScanRoot"/)
+  assert.match(workspace, /:pick-scan-root="pickPoolScanRoot"/)
 })
 
 test('preset editing uses pool references and apply forwards displayed plans unchanged', async () => {
@@ -63,4 +70,114 @@ test('preset editing uses pool references and apply forwards displayed plans unc
   assert.doesNotMatch(presetManager, /import (?:Codex)?EnvironmentFieldEditor/)
   assert.match(apply, /ApplyEnvironmentPlans\(displayedPlans\)/)
   assert.doesNotMatch(apply, /PlanEnvironmentRepositories/)
+})
+
+async function mountResourceWorkspace(overrides = {}) {
+  const vue = await import('vue')
+  const { createI18n, useI18n } = await import('vue-i18n')
+  const icons = await import('lucide-vue-next')
+  const ui = await import('./projectEnvironmentUi.js')
+  const { compileComponent, mountVueComponent } = await import('./testUtils/vueComponentHarness.mjs')
+  const en = (await import('./i18n/messages/en.js')).default
+  const zhCN = (await import('./i18n/messages/zh-CN.js')).default
+  const document = { revision: 'rev-1', config: { version: 3, resources: { skills: [] }, presets: [{ id: 'preset', name: 'Work', skillIds: ['existing-skill'] }] } }
+  const events = new Map()
+  const wails = {
+    GetEnvironmentDocument: async () => document, GetEnvironmentState: async () => ({}),
+    CancelEnvironmentScan: () => true, ...overrides,
+  }
+  const child = vue.defineComponent({ props: ['document'], setup: (props) => () => vue.h('div', {}, props.document?.config.resources.skills.map((skill) => skill.name).join(',')) })
+  const deps = { vue, 'vue-i18n': { useI18n }, 'lucide-vue-next': icons,
+    '../../../wailsjs/go/main/App': wails, '../../../wailsjs/runtime/runtime': { EventsOn: (key, fn) => events.set(key, fn), EventsOff: (key) => events.delete(key) },
+    '../../projectEnvironmentUi.js': ui, '../ui/AppIcon.vue': child }
+  for (const name of ['EnvironmentOverview', 'EnvironmentPoolManager', 'EnvironmentResourcePoolManager', 'EnvironmentPresetManager', 'EnvironmentRuleManager', 'EnvironmentRepositoryManager', 'EnvironmentDiffPanel']) deps[`./${name}.vue`] = child
+  const component = compileComponent(await readFile(new URL('./components/environments/EnvironmentWorkspace.vue', import.meta.url), 'utf8'), deps)
+  const i18n = createI18n({ legacy: false, locale: 'en', messages: { en, 'zh-CN': zhCN } })
+  const host = mountVueComponent(component, { props: {}, i18n })
+  await vue.nextTick(); await vue.nextTick(); await vue.nextTick()
+  return { host, events, document, vue, i18n }
+}
+
+// Production breaks: Skills have no independent protocol, completion state or revision-safe registration.
+test('workspace skill scans publish pending candidates and accept authoritative registration without applying', async () => {
+  const requests = [], poolScans = [], applies = [], accepts = []
+  let revision = 'rev-1'
+  const { host, events, vue } = await mountResourceWorkspace({
+    StartEnvironmentResourceScan: async (request) => { requests.push(request); return 'skills-scan' },
+    StartEnvironmentPoolScan: async (...args) => { poolScans.push(args); return 'settings-scan' },
+    GetEnvironmentDocument: async () => ({ revision, config: { resources: { skills: [] } } }),
+    AcceptEnvironmentTargetCandidate: async (request) => { accepts.push(request); return { revision: 'registered', config: {
+      resources: { skills: [{ id: 'new-skill', name: 'Registered Review', files: ['SKILL.md'] }] },
+      targets: [{ id: 'new-target', kind: 'directory', path: '/new' }],
+    } } },
+    ApplyEnvironmentPlans: async (...args) => { applies.push(args) },
+  })
+  try {
+    assert.equal(typeof host.state.startResourceScan, 'function')
+    host.state.activeView = 'pool'
+    const scope = { includeUser: true, includeSystem: false, targetIds: ['known'], roots: ['/one-time'], maxDepth: 4 }
+    await host.state.startResourceScan(scope)
+    assert.deepEqual(requests, [{ ...scope, revision: 'rev-1' }])
+    assert.deepEqual(poolScans, [])
+    assert.equal(host.state.scanKind, 'resources')
+    revision = 'rev-after-import'
+    await events.get('projectenv:scan-complete')({ scanId: 'different', result: { candidates: [] } })
+    assert.equal(host.state.scanID, 'skills-scan')
+    const result = { candidates: [{ id: 'candidate', path: '/new', skills: [] }], imported: [] }
+    await events.get('projectenv:scan-complete')({ scanId: 'skills-scan', result })
+    assert.equal(host.state.document.revision, 'rev-after-import')
+    assert.deepEqual(host.state.resourceScanResult, result)
+    await host.state.acceptCandidate({ candidateId: 'candidate', skillPaths: ['/new/review'] })
+    assert.deepEqual(accepts, [{ revision: 'rev-after-import', candidateId: 'candidate', skillPaths: ['/new/review'] }])
+    await vue.nextTick()
+    assert.equal(host.state.document.revision, 'registered')
+    assert.equal(host.state.document.config.targets[0].path, '/new')
+    assert.match(host.visibleText(), /Registered Review/)
+    assert.deepEqual(applies, [])
+    await host.state.startPoolScan(['/settings'])
+    assert.deepEqual(poolScans, [[['/settings'], 'registered']])
+    assert.equal(requests.length, 1)
+  } finally { host.unmount() }
+})
+
+// Production break: Settings saves currently drop existing v3 Skill selections.
+test('workspace preset saves preserve skill selections in settings mutations', async () => {
+  const requests = []
+  const { host } = await mountResourceWorkspace({ SaveEnvironmentPreset: async (request) => {
+    requests.push(request)
+    return { revision: 'saved', config: { presets: [request] } }
+  } })
+  try {
+    await host.state.savePreset({ id: 'preset', name: 'Work', git: {}, codex: {} })
+    assert.deepEqual(requests[0].skillIds, ['existing-skill'])
+    assert.deepEqual(host.state.document.config.presets[0].skillIds, ['existing-skill'])
+  } finally { host.unmount() }
+})
+
+
+// Production break: scan-completion stale copy is frozen in the language active when the event arrived.
+test('resource scan stale completion follows a later locale change', async () => {
+  const { host, events, vue, i18n } = await mountResourceWorkspace({ StartEnvironmentResourceScan: async () => 'scan' })
+  try {
+    await host.state.startResourceScan({ roots: [] })
+    await events.get('projectenv:scan-complete')({ scanId: 'scan', error: 'environment_stale' })
+    await vue.nextTick()
+    assert.match(host.visibleText(), /Configuration changed/)
+    i18n.global.locale.value = 'zh-CN'
+    await vue.nextTick()
+    assert.match(host.visibleText(), /配置已更改/)
+  } finally { host.unmount() }
+})
+
+// Production break: structured Go stale errors skip the document refresh used by candidate registration.
+test('candidate registration refreshes authoritative revision after a structured stale error', async () => {
+  let revision = 'before'
+  const { host } = await mountResourceWorkspace({
+    GetEnvironmentDocument: async () => ({ revision, config: {} }),
+    AcceptEnvironmentTargetCandidate: async () => { revision = 'reloaded'; throw { Code: 'environment_stale' } },
+  })
+  try {
+    await assert.rejects(host.state.acceptCandidate({ candidateId: 'candidate', skillPaths: [] }), (cause) => cause.Code === 'environment_stale')
+    assert.equal(host.state.document.revision, 'reloaded')
+  } finally { host.unmount() }
 })

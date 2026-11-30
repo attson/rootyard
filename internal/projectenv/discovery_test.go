@@ -63,6 +63,24 @@ func TestDiscoverFindsGitDirectoriesAndFilesAndPrunesRepositories(t *testing.T) 
 	}
 }
 
+func TestDiscoverRootsFindsRepositoriesWithoutDirectoryRules(t *testing.T) {
+	root := t.TempDir()
+	repository := filepath.Join(root, "repository")
+	makeRepositoryMarker(t, repository, false)
+
+	result := DiscoverRoots(context.Background(), []string{root}, nil)
+
+	if result.Canceled || len(result.Warnings) != 0 {
+		t.Fatalf("result = %+v", result)
+	}
+	if got, want := repositoryPaths(result), []string{canonicalTestPath(t, repository)}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("repositories = %#v, want %#v", got, want)
+	}
+	if len(result.Repositories[0].RuleIDs) != 0 {
+		t.Fatalf("explicit-root repository has rule IDs: %+v", result.Repositories[0])
+	}
+}
+
 func TestDiscoverExactRuleDoesNotWalkDescendants(t *testing.T) {
 	root := t.TempDir()
 	child := filepath.Join(root, "child")

@@ -4,10 +4,116 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
+	"os"
+	"strings"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 	"rootyard/internal/projectenv"
+	"rootyard/internal/store"
 )
+
+type EnvironmentPoolScanRoot struct {
+	Path      string `json:"path"`
+	Selected  bool   `json:"selected"`
+	Workspace bool   `json:"workspace"`
+	Available bool   `json:"available"`
+}
+
+func (a *App) GetEnvironmentPoolScanRoots() ([]EnvironmentPoolScanRoot, error) {
+	cfg, err := a.store.Load()
+	if err != nil {
+		return nil, err
+	}
+	workspacePaths := make(map[string]struct{}, len(cfg.Workspaces))
+	for _, path := range cfg.Workspaces {
+		path = normalizeEnvironmentPoolScanRootPath(path)
+		if path != "" {
+			workspacePaths[path] = struct{}{}
+		}
+	}
+	records := make([]store.EnvironmentPoolScanRoot, 0, len(cfg.EnvironmentPoolScanRoots)+len(workspacePaths))
+	seen := make(map[string]struct{}, cap(records))
+	for _, record := range cfg.EnvironmentPoolScanRoots {
+		path := normalizeEnvironmentPoolScanRootPath(record.Path)
+		if path == "" {
+			continue
+		}
+		if _, exists := seen[path]; exists {
+			continue
+		}
+		seen[path] = struct{}{}
+		records = append(records, store.EnvironmentPoolScanRoot{Path: path, Selected: record.Selected})
+	}
+	for _, path := range cfg.Workspaces {
+		path = normalizeEnvironmentPoolScanRootPath(path)
+		if path == "" {
+			continue
+		}
+		if _, exists := seen[path]; exists {
+			continue
+		}
+		seen[path] = struct{}{}
+		records = append(records, store.EnvironmentPoolScanRoot{Path: path, Selected: true})
+	}
+	result := make([]EnvironmentPoolScanRoot, 0, len(records))
+	for _, record := range records {
+		_, workspace := workspacePaths[record.Path]
+		info, statErr := os.Stat(record.Path)
+		result = append(result, EnvironmentPoolScanRoot{
+			Path: record.Path, Selected: record.Selected, Workspace: workspace,
+			Available: statErr == nil && info.IsDir(),
+		})
+	}
+	return result, nil
+}
+
+func (a *App) SaveEnvironmentPoolScanRoots(roots []EnvironmentPoolScanRoot) error {
+	records := make([]store.EnvironmentPoolScanRoot, 0, len(roots))
+	seen := make(map[string]struct{}, len(roots))
+	for _, root := range roots {
+		path := normalizeEnvironmentPoolScanRootPath(root.Path)
+		if path == "" {
+			continue
+		}
+		if _, exists := seen[path]; exists {
+			continue
+		}
+		seen[path] = struct{}{}
+		records = append(records, store.EnvironmentPoolScanRoot{Path: path, Selected: root.Selected})
+	}
+	return a.store.SetEnvironmentPoolScanRoots(records)
+}
+
+func (a *App) DeleteEnvironmentPoolScanRoot(path string) error {
+	path = normalizeEnvironmentPoolScanRootPath(path)
+	if path == "" {
+		return errors.New("scan root path is required")
+	}
+	cfg, err := a.store.Load()
+	if err != nil {
+		return err
+	}
+	for _, workspace := range cfg.Workspaces {
+		if normalizeEnvironmentPoolScanRootPath(workspace) == path {
+			return errors.New("workspace scan root cannot be deleted")
+		}
+	}
+	records := make([]store.EnvironmentPoolScanRoot, 0, len(cfg.EnvironmentPoolScanRoots))
+	for _, record := range cfg.EnvironmentPoolScanRoots {
+		if normalizeEnvironmentPoolScanRootPath(record.Path) != path {
+			records = append(records, record)
+		}
+	}
+	return a.store.SetEnvironmentPoolScanRoots(records)
+}
+
+func normalizeEnvironmentPoolScanRootPath(path string) string {
+	if strings.TrimSpace(path) == "" {
+		return ""
+	}
+	return normalizePath(path)
+}
 
 func (a *App) GetEnvironmentDocument() (projectenv.Document, error) {
 	return a.envService.GetDocument(a.environmentContext())
@@ -81,8 +187,8 @@ func (a *App) StartEnvironmentScan(ruleIDs []string) (string, error) {
 	return a.startEnvironmentScan(projectenv.ScanRequest{RuleIDs: ruleIDs})
 }
 
-func (a *App) StartEnvironmentPoolScan(ruleIDs []string, revision string) (string, error) {
-	return a.startEnvironmentScan(projectenv.ScanRequest{RuleIDs: ruleIDs, CollectPool: true, Revision: revision})
+func (a *App) StartEnvironmentPoolScan(roots []string, revision string) (string, error) {
+	return a.startEnvironmentScan(projectenv.ScanRequest{RepositoryRoots: roots, CollectPool: true, Revision: revision})
 }
 
 func (a *App) CancelEnvironmentScan(scanID string) bool {

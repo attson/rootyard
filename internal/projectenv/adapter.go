@@ -11,6 +11,14 @@ type Adapter interface {
 	Doctor(context.Context, Target, ResolvedEnvironment) []Issue
 }
 
+type PoolDefaultsInspector interface {
+	InspectPoolDefaults(context.Context) (Snapshot, error)
+}
+
+type PoolRepositoryInspector interface {
+	InspectPoolRepository(context.Context, string) (Snapshot, error)
+}
+
 type Target struct {
 	Adapter      string `json:"adapter"`
 	ID           string `json:"id"`

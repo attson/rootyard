@@ -28,6 +28,23 @@ func (s *Service) collectPoolCandidates(ctx context.Context, repos []RepositoryC
 	sort.Slice(ordered, func(i, j int) bool { return ordered[i].Path < ordered[j].Path })
 	candidates := make([]poolCandidate, 0)
 	warnings := make([]Issue, 0)
+	for _, adapter := range s.adapters {
+		inspector, ok := adapter.(PoolDefaultsInspector)
+		if !ok {
+			continue
+		}
+		snapshot, err := inspector.InspectPoolDefaults(ctx)
+		if err != nil {
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				return candidates, warnings
+			}
+			warnings = append(warnings, poolScanIssue("", AdapterName(adapter.Name()), "inspect global environment configuration", "", err))
+			continue
+		}
+		extracted, invalid := snapshotPoolCandidates(AdapterName(adapter.Name()), snapshot)
+		candidates = append(candidates, extracted...)
+		warnings = append(warnings, invalid...)
+	}
 	for _, repo := range ordered {
 		for _, adapter := range s.adapters {
 			if ctx.Err() != nil {
@@ -37,20 +54,12 @@ func (s *Service) collectPoolCandidates(ctx context.Context, repos []RepositoryC
 			if adapterName != AdapterGit && adapterName != AdapterCodex {
 				continue
 			}
-			target, err := adapter.Identify(ctx, repo.Path)
+			snapshot, operation, err := inspectPoolRepository(ctx, adapter, repo.Path)
 			if err != nil {
 				if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 					return candidates, warnings
 				}
-				warnings = append(warnings, poolScanIssue(repo.Path, adapterName, "identify repository environment", "", err))
-				continue
-			}
-			snapshot, err := adapter.Inspect(ctx, target)
-			if err != nil {
-				if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-					return candidates, warnings
-				}
-				warnings = append(warnings, poolScanIssue(repo.Path, adapterName, "inspect repository environment", "", err))
+				warnings = append(warnings, poolScanIssue(repo.Path, adapterName, operation, "", err))
 				continue
 			}
 			extracted, invalid := snapshotPoolCandidates(adapterName, snapshot)
@@ -77,6 +86,19 @@ func (s *Service) collectPoolCandidates(ctx context.Context, repos []RepositoryC
 		lastIdentity = identity
 	}
 	return unique, warnings
+}
+
+func inspectPoolRepository(ctx context.Context, adapter Adapter, path string) (Snapshot, string, error) {
+	if inspector, ok := adapter.(PoolRepositoryInspector); ok {
+		snapshot, err := inspector.InspectPoolRepository(ctx, path)
+		return snapshot, "inspect repository environment", err
+	}
+	target, err := adapter.Identify(ctx, path)
+	if err != nil {
+		return Snapshot{}, "identify repository environment", err
+	}
+	snapshot, err := adapter.Inspect(ctx, target)
+	return snapshot, "inspect repository environment", err
 }
 
 func snapshotPoolCandidates(adapter AdapterName, snapshot Snapshot) ([]poolCandidate, []Issue) {

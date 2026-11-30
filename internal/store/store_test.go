@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 )
 
@@ -139,6 +140,30 @@ func TestSetSettingsRoundTrips(t *testing.T) {
 	}
 	if cfg.Settings != want {
 		t.Fatalf("settings = %+v, want %+v", cfg.Settings, want)
+	}
+}
+
+func TestSetEnvironmentPoolScanRootsRoundTripsAndPreservesOtherConfig(t *testing.T) {
+	s := newTestStore(t)
+	if err := s.SetWorkspaces([]string{"/workspace"}); err != nil {
+		t.Fatal(err)
+	}
+	want := []EnvironmentPoolScanRoot{
+		{Path: "/workspace", Selected: false},
+		{Path: "/custom", Selected: true},
+	}
+	if err := s.SetEnvironmentPoolScanRoots(want); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := s.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(cfg.EnvironmentPoolScanRoots, want) {
+		t.Fatalf("scan roots = %+v, want %+v", cfg.EnvironmentPoolScanRoots, want)
+	}
+	if !reflect.DeepEqual(cfg.Workspaces, []string{"/workspace"}) {
+		t.Fatalf("workspaces = %+v", cfg.Workspaces)
 	}
 }
 

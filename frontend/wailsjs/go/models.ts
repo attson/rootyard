@@ -265,6 +265,24 @@ export namespace main {
 	        this.isDefault = source["isDefault"];
 	    }
 	}
+	export class EnvironmentPoolScanRoot {
+	    path: string;
+	    selected: boolean;
+	    workspace: boolean;
+	    available: boolean;
+
+	    static createFrom(source: any = {}) {
+	        return new EnvironmentPoolScanRoot(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.selected = source["selected"];
+	        this.workspace = source["workspace"];
+	        this.available = source["available"];
+	    }
+	}
 	export class EnvironmentSkillArtifactRequest {
 	    skillId: string;
 	

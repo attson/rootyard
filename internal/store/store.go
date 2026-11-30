@@ -44,6 +44,9 @@ func (s *Store) Load() (Config, error) {
 	if cfg.Groups == nil {
 		cfg.Groups = []LaunchGroup{}
 	}
+	if cfg.EnvironmentPoolScanRoots == nil {
+		cfg.EnvironmentPoolScanRoots = []EnvironmentPoolScanRoot{}
+	}
 	for i := range cfg.Projects {
 		cfg.Projects[i] = NormalizeProjectCommands(cfg.Projects[i])
 	}
@@ -150,6 +153,15 @@ func (s *Store) SetSettings(settings AppSettings) error {
 		return err
 	}
 	cfg.Settings = settings
+	return s.save(cfg)
+}
+
+func (s *Store) SetEnvironmentPoolScanRoots(roots []EnvironmentPoolScanRoot) error {
+	cfg, err := s.Load()
+	if err != nil {
+		return err
+	}
+	cfg.EnvironmentPoolScanRoots = append([]EnvironmentPoolScanRoot(nil), roots...)
 	return s.save(cfg)
 }
 

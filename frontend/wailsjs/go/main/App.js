@@ -74,6 +74,10 @@ export function DeleteEnvironmentPoolItem(arg1) {
   return window['go']['main']['App']['DeleteEnvironmentPoolItem'](arg1);
 }
 
+export function DeleteEnvironmentPoolScanRoot(arg1) {
+  return window['go']['main']['App']['DeleteEnvironmentPoolScanRoot'](arg1);
+}
+
 export function DeleteEnvironmentPreset(arg1) {
   return window['go']['main']['App']['DeleteEnvironmentPreset'](arg1);
 }
@@ -108,6 +112,10 @@ export function GetAppSettings() {
 
 export function GetEnvironmentDocument() {
   return window['go']['main']['App']['GetEnvironmentDocument']();
+}
+
+export function GetEnvironmentPoolScanRoots() {
+  return window['go']['main']['App']['GetEnvironmentPoolScanRoots']();
 }
 
 export function GetEnvironmentState() {
@@ -300,6 +308,10 @@ export function SaveEnvironmentDefaults(arg1) {
 
 export function SaveEnvironmentPoolItem(arg1) {
   return window['go']['main']['App']['SaveEnvironmentPoolItem'](arg1);
+}
+
+export function SaveEnvironmentPoolScanRoots(arg1) {
+  return window['go']['main']['App']['SaveEnvironmentPoolScanRoots'](arg1);
 }
 
 export function SaveEnvironmentPreset(arg1) {

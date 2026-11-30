@@ -357,7 +357,7 @@ export default {
   environments: {
     "views": {
       "overview": "概览",
-      "pool": "配置池",
+      "pool": "资源池",
       "presets": "预设",
       "rules": "目录规则",
       "repositories": "仓库",
@@ -462,6 +462,40 @@ export default {
       "warningCount": "{count} 条警告",
       "awaitingReview": "待检查的仓库"
     },
+    "resources": {
+      "kind": "资源类型",
+      "kinds": {
+        "setting": "配置",
+        "skill": "技能"
+      },
+      "name": "名称",
+      "hash": "内容哈希",
+      "files": "文件",
+      "presets": "预设",
+      "targets": "目标",
+      "search": "搜索技能",
+      "scan": "扫描技能",
+      "empty": "暂无技能",
+      "skillDetails": "技能详情",
+      "openArtifact": "在文件管理器中打开",
+      "closeDetails": "关闭技能详情",
+      "inventory": "文件清单",
+      "markdown": "SKILL.md",
+      "noPresets": "无预设引用",
+      "noTargets": "无生效目标",
+      "fileGroups": {
+        "markdown": "SKILL.md",
+        "scripts": "脚本",
+        "references": "参考资料",
+        "assets": "资源文件",
+        "other": "其他文件"
+      },
+      "candidates": "待注册目标",
+      "register": "注册",
+      "ignore": "忽略",
+      "importSkill": "导入 {name}",
+      "imported": "已导入 {count} 项"
+    },
     "pool": {
       "search": "搜索配置池",
       "filters": {
@@ -496,7 +530,21 @@ export default {
         "restore": "恢复配置项",
         "close": "关闭配置项对话框",
         "addToPreset": "将选中项加入预设",
-        "replace": "替换配置项"
+        "replace": "替换配置项",
+        "viewDetails": "查看 {value} 的详情",
+        "closeDetails": "关闭配置详情"
+      },
+      "list": {
+        "label": "配置池",
+        "configuration": "配置",
+        "value": "配置值",
+        "directories": "使用目录",
+        "resizeConfiguration": "调整配置列宽",
+        "resizeValue": "调整配置值列宽",
+        "resizePresets": "调整预设列宽"
+      },
+      "drawer": {
+        "label": "配置项详情"
       },
       "references": {
         "select": "配置值",
@@ -542,7 +590,9 @@ export default {
         "presets": "预设",
         "defaults": "全局默认值",
         "rules": "目录规则",
-        "unused": "未被任何预设或目录引用。"
+        "unused": "未被任何预设或目录引用。",
+        "listPresetAria": "预设引用：{count}；{names}",
+        "listDirectoryAria": "目录引用：{count}；{paths}"
       },
       "empty": {
         "active": "没有有效配置项",
@@ -554,6 +604,27 @@ export default {
         "existing": "已有 {count} 项",
         "ignored": "忽略 {count} 项",
         "invalid": "无效 {count} 项"
+      },
+      "scanDialog": {
+        "user": "用户目标",
+        "system": "系统目标",
+        "registered": "已注册",
+        "selectTarget": "扫描目标 {path}",
+        "depth": "最大深度",
+        "oneTime": "单次目录",
+        "addOneTime": "添加单次目录",
+        "title": "扫描范围",
+        "folders": "扫描文件夹",
+        "loading": "正在加载扫描文件夹...",
+        "empty": "尚未记录扫描文件夹",
+        "addFolder": "添加文件夹",
+        "workspace": "工作区",
+        "saved": "已记录",
+        "unavailable": "目录不可用",
+        "removeFolder": "移除 {path}",
+        "selectFolder": "扫描 {path}",
+        "start": "开始扫描",
+        "close": "关闭扫描范围"
       },
       "errors": {
         "stale": "配置已更改。已重新加载最新配置池，请检查后重试。",

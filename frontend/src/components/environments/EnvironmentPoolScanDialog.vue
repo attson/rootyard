@@ -1,0 +1,230 @@
+<script setup>
+import { computed, ref, watch } from 'vue'
+import { FolderPlus, Radar, Trash2, TriangleAlert, X } from 'lucide-vue-next'
+import { useI18n } from 'vue-i18n'
+import AppButton from '../ui/AppButton.vue'
+import AppIcon from '../ui/AppIcon.vue'
+
+const { t } = useI18n()
+
+const props = defineProps({
+  open: { type: Boolean, default: false },
+  scanning: { type: Boolean, default: false },
+  resourceMode: { type: Boolean, default: false },
+  targets: { type: Array, default: () => [] },
+  loadRoots: { type: Function, required: true },
+  saveRoots: { type: Function, required: true },
+  deleteRoot: { type: Function, required: true },
+  pickDirectory: { type: Function, required: true },
+})
+const emit = defineEmits(['scan', 'close'])
+
+const roots = ref([])
+const includeUser = ref(true)
+const includeSystem = ref(false)
+const selectedTargets = ref(new Set())
+const maxDepth = ref(3)
+const directoryTargets = computed(() => props.targets.filter((target) => target.kind === 'directory'))
+const selectedRoots = ref(new Set())
+const loading = ref(false)
+const submitting = ref(false)
+const error = ref('')
+const canScan = computed(() => !loading.value && !submitting.value && !props.scanning && (
+  roots.value.some((root) => root.available && selectedRoots.value.has(root.path)) ||
+  (props.resourceMode && (includeUser.value || includeSystem.value || selectedTargets.value.size > 0))
+))
+
+function normalizedRootPath(value) {
+  const path = String(value ?? '')
+  return path.trim() ? path : ''
+}
+
+function normalizedRoots(values) {
+  const result = []
+  const seen = new Set()
+  for (const value of values || []) {
+    const source = typeof value === 'string' ? { path: value } : (value || {})
+    const path = normalizedRootPath(source.path ?? source.Path)
+    if (!path || seen.has(path)) continue
+    seen.add(path)
+    const selected = source.selected ?? source.Selected
+    const workspace = source.workspace ?? source.Workspace
+    const available = source.available ?? source.Available
+    result.push({
+      path,
+      selected: selected === undefined ? true : Boolean(selected),
+      workspace: workspace === undefined ? false : Boolean(workspace),
+      available: available === undefined ? true : Boolean(available),
+    })
+  }
+  return result
+}
+
+async function load() {
+  if (!props.open) return
+  loading.value = true
+  error.value = ''
+  includeUser.value = true
+  includeSystem.value = false
+  maxDepth.value = 3
+  selectedTargets.value = new Set(directoryTargets.value.map((target) => target.id))
+  try {
+    const loaded = normalizedRoots(await props.loadRoots())
+    roots.value = loaded
+    selectedRoots.value = new Set(loaded.filter((root) => root.selected).map((root) => root.path))
+  } catch (cause) {
+    roots.value = []
+    selectedRoots.value = new Set()
+    error.value = String(cause?.message || cause || '')
+  } finally {
+    loading.value = false
+  }
+}
+
+function toggleRoot(root) {
+  const next = new Set(selectedRoots.value)
+  if (next.has(root)) next.delete(root)
+  else next.add(root)
+  selectedRoots.value = next
+}
+
+function toggleTarget(id) {
+  const next = new Set(selectedTargets.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  selectedTargets.value = next
+}
+
+async function addOneTimeFolder() {
+  await addFolder(true)
+}
+
+async function addFolder(oneTime = false) {
+  error.value = ''
+  try {
+    const root = normalizedRootPath(await props.pickDirectory())
+    if (!root) return
+    const existing = roots.value.find((entry) => entry.path === root)
+    if (existing) roots.value = roots.value.map((entry) => entry.path === root ? { ...entry, selected: true, available: true } : entry)
+    else roots.value = [...roots.value, { path: root, selected: true, workspace: false, available: true, oneTime }]
+    selectedRoots.value = new Set([...selectedRoots.value, root])
+  } catch (cause) {
+    error.value = String(cause?.message || cause || '')
+  }
+}
+
+async function removeRoot(root) {
+  if (!root || root.workspace || props.scanning || submitting.value) return
+  error.value = ''
+  roots.value = roots.value.filter((entry) => entry.path !== root.path)
+  const next = new Set(selectedRoots.value)
+  next.delete(root.path)
+  selectedRoots.value = next
+}
+
+async function submit() {
+  if (!canScan.value) return
+  submitting.value = true
+  error.value = ''
+  try {
+    await props.saveRoots(roots.value.filter((root) => !root.oneTime).map((root) => ({ path: root.path, selected: selectedRoots.value.has(root.path) })))
+    const selectedPaths = roots.value.filter((root) => root.available && selectedRoots.value.has(root.path)).map((root) => root.path)
+    if (props.resourceMode) {
+      const depth = Number(maxDepth.value)
+      emit('scan', {
+        includeUser: includeUser.value,
+        includeSystem: includeSystem.value,
+        targetIds: directoryTargets.value.filter((target) => selectedTargets.value.has(target.id)).map((target) => target.id),
+        roots: selectedPaths,
+        maxDepth: Number.isFinite(depth) ? Math.max(1, Math.min(6, Math.trunc(depth))) : 3,
+      })
+    } else emit('scan', selectedPaths)
+  } catch (cause) {
+    error.value = String(cause?.message || cause || '')
+  } finally {
+    submitting.value = false
+  }
+}
+
+watch(() => props.open, load, { immediate: true })
+</script>
+
+<template>
+  <div v-if="open" class="pool-scan-backdrop" @click.self="emit('close')">
+    <section class="pool-scan-dialog" role="dialog" aria-modal="true" :aria-label="t('environments.pool.scanDialog.title')">
+      <header>
+        <h2>{{ t('environments.pool.scanDialog.title') }}</h2>
+        <AppButton icon-only size="sm" :disabled="scanning" :title="t('environments.pool.scanDialog.close')" :aria-label="t('environments.pool.scanDialog.close')" @click="emit('close')">
+          <template #icon><AppIcon :icon="X" :size="14" /></template>
+        </AppButton>
+      </header>
+
+      <div v-if="resourceMode" class="pool-scan-targets">
+        <label><input v-model="includeUser" type="checkbox" :disabled="scanning || submitting" :aria-label="t('environments.pool.scanDialog.user')">{{ t('environments.pool.scanDialog.user') }}</label>
+        <label><input v-model="includeSystem" type="checkbox" :disabled="scanning || submitting" :aria-label="t('environments.pool.scanDialog.system')">{{ t('environments.pool.scanDialog.system') }}</label>
+        <label v-for="target in directoryTargets" :key="target.id" class="pool-scan-target"><input type="checkbox" :checked="selectedTargets.has(target.id)" :disabled="scanning || submitting" :aria-label="t('environments.pool.scanDialog.selectTarget', { path: target.path })" @change="toggleTarget(target.id)"><code :title="target.path">{{ target.name || target.path }}</code><span>{{ t('environments.pool.scanDialog.registered') }}</span></label>
+        <label class="pool-scan-depth">{{ t('environments.pool.scanDialog.depth') }}<input v-model.number="maxDepth" type="number" min="1" max="6" :disabled="scanning || submitting" :aria-label="t('environments.pool.scanDialog.depth')"></label>
+      </div>
+
+      <div class="pool-scan-roots" role="group" :aria-label="t('environments.pool.scanDialog.folders')">
+        <p v-if="loading" class="pool-scan-empty">{{ t('environments.pool.scanDialog.loading') }}</p>
+        <p v-else-if="!roots.length" class="pool-scan-empty">{{ t('environments.pool.scanDialog.empty') }}</p>
+        <div v-for="root in roots" :key="root.path" class="pool-scan-root-record" :class="{ unavailable: !root.available }">
+          <label class="pool-scan-root">
+            <input type="checkbox" :checked="selectedRoots.has(root.path)" :disabled="scanning || submitting || !root.available" :aria-label="t('environments.pool.scanDialog.selectFolder', { path: root.path })" @change="toggleRoot(root.path)">
+            <code :title="root.path">{{ root.path }}</code>
+            <span class="pool-scan-source">{{ t(root.oneTime ? 'environments.pool.scanDialog.oneTime' : root.workspace ? 'environments.pool.scanDialog.workspace' : 'environments.pool.scanDialog.saved') }}</span>
+            <span v-if="!root.available" class="pool-scan-unavailable"><AppIcon :icon="TriangleAlert" :size="13" />{{ t('environments.pool.scanDialog.unavailable') }}</span>
+          </label>
+          <AppButton v-if="!root.workspace" icon-only size="sm" :disabled="scanning || submitting" :title="t('environments.pool.scanDialog.removeFolder', { path: root.path })" :aria-label="t('environments.pool.scanDialog.removeFolder', { path: root.path })" @click="removeRoot(root)">
+            <template #icon><AppIcon :icon="Trash2" :size="14" /></template>
+          </AppButton>
+        </div>
+      </div>
+
+      <p v-if="error" class="pool-scan-error" role="alert">{{ error }}</p>
+
+      <footer>
+        <AppButton size="sm" :disabled="scanning || submitting" @click="addFolder()">
+          <template #icon><AppIcon :icon="FolderPlus" :size="14" /></template>
+          {{ t('environments.pool.scanDialog.addFolder') }}
+        </AppButton>
+        <AppButton v-if="resourceMode" size="sm" :disabled="scanning || submitting" @click="addOneTimeFolder">{{ t('environments.pool.scanDialog.addOneTime') }}</AppButton>
+        <span class="pool-scan-spacer"></span>
+        <AppButton size="sm" :disabled="scanning || submitting" @click="emit('close')">{{ t('common.cancel') }}</AppButton>
+        <AppButton variant="primary" size="sm" :disabled="!canScan" :aria-label="t('environments.pool.scanDialog.start')" @click="submit">
+          <template #icon><AppIcon :icon="Radar" :size="14" /></template>
+          {{ t('environments.pool.scanDialog.start') }}
+        </AppButton>
+      </footer>
+    </section>
+  </div>
+</template>
+
+<style scoped>
+.pool-scan-targets { display: grid; gap: var(--space-4); font-size: var(--fs-sm); }
+.pool-scan-targets label { min-width: 0; display: flex; align-items: center; gap: var(--space-3); }
+.pool-scan-target code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pool-scan-target span { margin-left: auto; color: var(--text-muted); font-size: var(--fs-xs); }
+.pool-scan-depth input { width: 60px; min-width: 0; padding: var(--space-2); color: var(--text); background: var(--bg); border: 1px solid var(--border); }
+.pool-scan-backdrop { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; padding: var(--space-8); background: rgba(0, 0, 0, .48); }
+.pool-scan-dialog { width: min(620px, 100%); max-height: calc(100vh - 64px); overflow: auto; display: grid; gap: var(--space-6); padding: var(--space-8); border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow-lg); box-sizing: border-box; }
+.pool-scan-dialog header, .pool-scan-dialog footer { display: flex; align-items: center; gap: var(--space-4); }
+.pool-scan-dialog header { justify-content: space-between; }
+.pool-scan-dialog h2 { margin: 0; font-size: var(--fs-lg); letter-spacing: 0; }
+.pool-scan-roots { min-height: 112px; max-height: min(360px, 45vh); overflow: auto; border-block: 1px solid var(--border); }
+.pool-scan-root-record { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) 32px; align-items: center; gap: var(--space-3); padding: var(--space-3); border-bottom: 1px solid var(--border); }
+.pool-scan-root-record:last-child { border-bottom: 0; }
+.pool-scan-root-record:hover { background: var(--elevated); }
+.pool-scan-root-record.unavailable { color: var(--text-muted); }
+.pool-scan-root { min-width: 0; display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); color: inherit; cursor: pointer; }
+.pool-scan-root input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.pool-scan-root code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); }
+.pool-scan-source { color: var(--text-muted); font-size: var(--fs-xs); }
+.pool-scan-unavailable { grid-column: 2 / -1; display: flex; align-items: center; gap: var(--space-2); color: var(--warning); font-size: var(--fs-xs); }
+.pool-scan-empty { margin: 0; padding: var(--space-8); color: var(--text-muted); text-align: center; font-size: var(--fs-sm); }
+.pool-scan-error { margin: 0; color: var(--danger); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.pool-scan-dialog footer { flex-wrap: wrap; }
+.pool-scan-spacer { flex: 1; }
+@media (max-width: 560px) { .pool-scan-backdrop { padding: var(--space-5); } .pool-scan-dialog { padding: var(--space-6); } .pool-scan-spacer { display: none; } .pool-scan-dialog footer > * { flex: 1; } }
+</style>

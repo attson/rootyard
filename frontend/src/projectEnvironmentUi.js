@@ -15,6 +15,86 @@ export const environmentCodexKeys = [
   'web_search',
 ]
 
+const poolColumnKeys = ['configuration', 'value', 'presets', 'directories']
+const poolColumnMinimumPixels = [100, 140, 72, 80]
+const poolColumnStorageKey = 'environmentPool.columnWidths'
+const defaultPoolColumnWidths = {
+  configuration: 180,
+  value: 360,
+  presets: 205,
+  directories: 255,
+}
+
+export function normalizePoolColumnWidths(widths) {
+  if (!widths || poolColumnKeys.some((key) => !Number.isFinite(widths[key]) || widths[key] <= 0)) {
+    return { ...defaultPoolColumnWidths }
+  }
+
+  const total = poolColumnKeys.reduce((sum, key) => sum + widths[key], 0)
+  if (!Number.isFinite(total) || total <= 0) return { ...defaultPoolColumnWidths }
+
+  let allocated = 0
+  const normalized = {}
+  poolColumnKeys.forEach((key, index) => {
+    const value = index === poolColumnKeys.length - 1
+      ? 1000 - allocated
+      : Math.round(widths[key] / total * 1000)
+    normalized[key] = value
+    allocated += value
+  })
+  if (poolColumnKeys.some((key) => normalized[key] <= 0)) return { ...defaultPoolColumnWidths }
+  return normalized
+}
+
+export function resizePoolColumns(widths, separatorIndex, deltaPixels, containerWidth) {
+  const normalized = normalizePoolColumnWidths(widths)
+  if (!Number.isInteger(separatorIndex) || separatorIndex < 0 || separatorIndex >= poolColumnKeys.length - 1) return normalized
+  if (!Number.isFinite(deltaPixels) || !Number.isFinite(containerWidth) || containerWidth <= 0) return normalized
+
+  const leftKey = poolColumnKeys[separatorIndex]
+  const rightKey = poolColumnKeys[separatorIndex + 1]
+  const pairTotal = normalized[leftKey] + normalized[rightKey]
+  const leftMinimum = Math.ceil(poolColumnMinimumPixels[separatorIndex] / containerWidth * 1000)
+  const rightMinimum = Math.ceil(poolColumnMinimumPixels[separatorIndex + 1] / containerWidth * 1000)
+  const minimumLeft = Math.min(leftMinimum, Math.max(1, pairTotal - rightMinimum))
+  const maximumLeft = Math.max(minimumLeft, pairTotal - Math.min(rightMinimum, pairTotal - 1))
+  const requestedLeft = normalized[leftKey] + Math.round(deltaPixels / containerWidth * 1000)
+  const nextLeft = Math.min(maximumLeft, Math.max(minimumLeft, requestedLeft))
+
+  return {
+    ...normalized,
+    [leftKey]: nextLeft,
+    [rightKey]: pairTotal - nextLeft,
+  }
+}
+
+export function readPoolColumnWidths(storage) {
+  try {
+    const saved = storage?.getItem?.(poolColumnStorageKey)
+    return saved ? normalizePoolColumnWidths(JSON.parse(saved)) : normalizePoolColumnWidths(null)
+  } catch {
+    return normalizePoolColumnWidths(null)
+  }
+}
+
+export function writePoolColumnWidths(storage, widths) {
+  const normalized = normalizePoolColumnWidths(widths)
+  try {
+    storage?.setItem?.(poolColumnStorageKey, JSON.stringify(normalized))
+  } catch {
+    // Browser storage can be unavailable in restricted desktop contexts.
+  }
+  return normalized
+}
+
+export function resolveBrowserStorage(browser = globalThis) {
+  try {
+    return browser?.localStorage || null
+  } catch {
+    return null
+  }
+}
+
 const codexFieldMetadata = {
   model: { labelKey: 'environments.fields.model.label', descriptionKey: 'environments.fields.model.description', control: 'input', suggestions: [] },
   model_reasoning_effort: {
@@ -79,6 +159,7 @@ function normalizePreset(preset) {
     id: valueFor(preset, 'id', 'ID', ''),
     name: valueFor(preset, 'name', 'Name', ''),
     description: valueFor(preset, 'description', 'Description', ''),
+    skillIds: [...(valueFor(preset, 'skillIds', 'SkillIDs', []) || [])],
     git: normalizeFields(valueFor(preset, 'git', 'Git', {})),
     codex: normalizeFields(valueFor(preset, 'codex', 'Codex', {})),
   }
@@ -119,18 +200,47 @@ function normalizeIgnoredPoolItem(item) {
   }
 }
 
+function normalizeSkill(skill) {
+  return {
+    id: valueFor(skill, 'id', 'ID', ''),
+    name: valueFor(skill, 'name', 'Name', ''),
+    description: valueFor(skill, 'description', 'Description', ''),
+    contentHash: valueFor(skill, 'contentHash', 'ContentHash', ''),
+    artifact: valueFor(skill, 'artifact', 'Artifact', ''),
+    files: [...(valueFor(skill, 'files', 'Files', []) || [])],
+    createdAt: valueFor(skill, 'createdAt', 'CreatedAt', ''),
+  }
+}
+
+function normalizeTarget(target) {
+  return {
+    id: valueFor(target, 'id', 'ID', ''),
+    kind: valueFor(target, 'kind', 'Kind', ''),
+    path: valueFor(target, 'path', 'Path', ''),
+    name: valueFor(target, 'name', 'Name', ''),
+    presetId: valueFor(target, 'presetId', 'PresetID', ''),
+    createdAt: valueFor(target, 'createdAt', 'CreatedAt', ''),
+  }
+}
+
 export function normalizeEnvironmentDocument(document = {}) {
   const config = valueFor(document, 'config', 'Config', {}) || {}
   const defaults = valueFor(config, 'defaults', 'Defaults', {}) || {}
   const pool = valueFor(config, 'pool', 'Pool', {}) || {}
+  const resources = valueFor(config, 'resources', 'Resources', null)
+  const settings = (resources
+    ? valueFor(resources, 'settings', 'Settings', []) || []
+    : valueFor(pool, 'items', 'Items', []) || []).map(normalizePoolItem)
+  const ignoredSettings = (resources
+    ? valueFor(resources, 'ignoredSettings', 'IgnoredSettings', []) || []
+    : valueFor(pool, 'ignored', 'Ignored', []) || []).map(normalizeIgnoredPoolItem)
   return {
     revision: valueFor(document, 'revision', 'Revision', ''),
     config: {
-      version: valueFor(config, 'version', 'Version', 2) || 2,
-      pool: {
-        items: (valueFor(pool, 'items', 'Items', []) || []).map(normalizePoolItem),
-        ignored: (valueFor(pool, 'ignored', 'Ignored', []) || []).map(normalizeIgnoredPoolItem),
-      },
+      version: 3,
+      resources: { settings, ignoredSettings, skills: (valueFor(resources, 'skills', 'Skills', []) || []).map(normalizeSkill) },
+      pool: { items: settings, ignored: ignoredSettings },
+      targets: (valueFor(config, 'targets', 'Targets', []) || []).map(normalizeTarget),
       defaults: {
         presetId: valueFor(defaults, 'presetId', 'PresetID', ''),
         git: normalizeFields(valueFor(defaults, 'git', 'Git', {})),
@@ -140,6 +250,49 @@ export function normalizeEnvironmentDocument(document = {}) {
       rules: (valueFor(config, 'rules', 'Rules', []) || []).map(normalizeRule),
     },
   }
+}
+
+export function filterResources(document, { kind = 'setting', search = '' } = {}) {
+  const { resources } = normalizeEnvironmentDocument(document).config
+  const entries = kind === 'skill' ? resources.skills : resources.settings
+  const query = search.trim().toLowerCase()
+  return entries.filter((item) => !query || [item.name, item.description, item.contentHash, item.field, item.value]
+    .some((value) => String(value || '').toLowerCase().includes(query)))
+}
+
+export function groupSkillVersions(skills = []) {
+  const groups = new Map()
+  for (const skill of skills) {
+    if (!groups.has(skill.name)) groups.set(skill.name, [])
+    groups.get(skill.name).push(skill)
+  }
+  return [...groups].sort(([a], [b]) => a.localeCompare(b)).map(([name, versions]) => ({
+    name, versions: versions.sort((a, b) => a.contentHash.localeCompare(b.contentHash) || a.id.localeCompare(b.id)),
+  }))
+}
+
+export function skillResourceUsage(document, skillID) {
+  const { resources, presets, targets, rules } = normalizeEnvironmentDocument(document).config
+  if (!resources.skills.some((skill) => skill.id === skillID)) return { presets: [], targets: [] }
+  const selected = presets.filter((preset) => preset.skillIds.includes(skillID))
+  const presetIDs = new Set(selected.map((preset) => preset.id))
+  const seen = new Set()
+  const effectiveTargets = targets.filter((target) => {
+    if (seen.has(target.id)) return false
+    seen.add(target.id)
+    let presetID = target.presetId
+    if (!presetID && target.kind === 'directory') {
+      const clean = (path) => path.replace(/\\/g, '/').replace(/\/$/, '')
+      const path = clean(target.path)
+      const matching = rules.filter((rule) => {
+        const root = clean(rule.path)
+        return path === root || (rule.recursive && path.startsWith(root + '/'))
+      }).sort((a, b) => clean(a.path).length - clean(b.path).length || clean(a.path).localeCompare(clean(b.path)))
+      for (const rule of matching) if (rule.presetId) presetID = rule.presetId
+    }
+    return presetIDs.has(presetID)
+  })
+  return { presets: selected, targets: effectiveTargets }
 }
 
 export function poolIdentity(item = {}) {

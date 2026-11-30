@@ -86,3 +86,78 @@ func TestInspectBlocksManagedValuesFromIncludedLocalConfig(t *testing.T) {
 		t.Fatalf("issues = %+v", snapshot.Issues)
 	}
 }
+
+func TestInspectPoolDefaultsReadsSupportedGlobalValuesAndIncludes(t *testing.T) {
+	home := t.TempDir()
+	globalConfig := filepath.Join(home, ".gitconfig")
+	includedConfig := filepath.Join(home, "identity.gitconfig")
+	if err := os.WriteFile(includedConfig, []byte("[user]\n\temail = global@example.com\n[core]\n\teditor = vim\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	config := "[user]\n\tname = Global\\nUser\n[include]\n\tpath = " + includedConfig + "\n"
+	if err := os.WriteFile(globalConfig, []byte(config), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_CONFIG_GLOBAL", globalConfig)
+	adapter := New()
+
+	snapshot, err := adapter.InspectPoolDefaults(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := snapshot.Values["user.name"]; len(got) != 1 || got[0].Value != "Global\nUser" || !got[0].MainConfig {
+		t.Fatalf("global user.name = %+v", got)
+	}
+	if got := snapshot.Values["user.email"]; len(got) != 1 || got[0].Value != "global@example.com" || !got[0].MainConfig {
+		t.Fatalf("included global user.email = %+v", got)
+	}
+	if _, ok := snapshot.Values["core.editor"]; ok {
+		t.Fatalf("unsupported core.editor was inspected: %+v", snapshot.Values)
+	}
+}
+
+func TestInspectPoolRepositoryIgnoresMalformedGlobalConfig(t *testing.T) {
+	repo := newGitRepository(t)
+	runGit(t, repo, "config", "--local", "user.email", "local@example.com")
+	malformedGlobal := filepath.Join(t.TempDir(), "broken.gitconfig")
+	if err := os.WriteFile(malformedGlobal, []byte("[broken\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_CONFIG_GLOBAL", malformedGlobal)
+	adapter := New()
+
+	if _, err := adapter.InspectPoolDefaults(context.Background()); err == nil {
+		t.Fatal("global inspection unexpectedly succeeded")
+	}
+	snapshot, err := adapter.InspectPoolRepository(context.Background(), repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := snapshot.Values["user.email"]; len(got) != 1 || got[0].Value != "local@example.com" || !got[0].MainConfig {
+		t.Fatalf("local user.email = %+v", got)
+	}
+}
+
+func TestInspectPoolRepositoryPreservesGlobalSafeDirectory(t *testing.T) {
+	repo := newGitRepository(t)
+	runGit(t, repo, "config", "--local", "user.email", "safe@example.com")
+	globalConfig := filepath.Join(t.TempDir(), "global.gitconfig")
+	config := "[safe]\n\tdirectory = " + repo + "\n"
+	if err := os.WriteFile(globalConfig, []byte(config), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_CONFIG_GLOBAL", globalConfig)
+	t.Setenv("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1")
+	adapter := New()
+
+	snapshot, err := adapter.InspectPoolRepository(context.Background(), repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := snapshot.Values["user.email"]; len(got) != 1 || got[0].Value != "safe@example.com" {
+		t.Fatalf("local user.email = %+v", got)
+	}
+}

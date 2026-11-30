@@ -357,7 +357,7 @@ export default {
   environments: {
     "views": {
       "overview": "Overview",
-      "pool": "Configuration Pool",
+      "pool": "Resource Pool",
       "presets": "Presets",
       "rules": "Directory Rules",
       "repositories": "Repositories",
@@ -462,6 +462,40 @@ export default {
       "warningCount": "{count} warning | {count} warnings",
       "awaitingReview": "Repositories awaiting review"
     },
+    "resources": {
+      "kind": "Resource kind",
+      "kinds": {
+        "setting": "Settings",
+        "skill": "Skills"
+      },
+      "name": "Name",
+      "hash": "Content hash",
+      "files": "Files",
+      "presets": "Presets",
+      "targets": "Targets",
+      "search": "Search Skills",
+      "scan": "Scan Skills",
+      "empty": "No Skills",
+      "skillDetails": "Skill details",
+      "openArtifact": "Open in file manager",
+      "closeDetails": "Close Skill details",
+      "inventory": "File inventory",
+      "markdown": "SKILL.md",
+      "noPresets": "No Preset references",
+      "noTargets": "No effective targets",
+      "fileGroups": {
+        "markdown": "SKILL.md",
+        "scripts": "Scripts",
+        "references": "References",
+        "assets": "Assets",
+        "other": "Other files"
+      },
+      "candidates": "Pending targets",
+      "register": "Register",
+      "ignore": "Ignore",
+      "importSkill": "Import {name}",
+      "imported": "{count} imported"
+    },
     "pool": {
       "search": "Search configuration pool",
       "filters": {
@@ -496,7 +530,21 @@ export default {
         "restore": "Restore pool item",
         "close": "Close pool item dialog",
         "addToPreset": "Add selected items to preset",
-        "replace": "Replace pool item"
+        "replace": "Replace pool item",
+        "viewDetails": "View details for {value}",
+        "closeDetails": "Close configuration details"
+      },
+      "list": {
+        "label": "Configuration pool",
+        "configuration": "Configuration",
+        "value": "Value",
+        "directories": "Directories",
+        "resizeConfiguration": "Adjust Configuration column width",
+        "resizeValue": "Adjust Value column width",
+        "resizePresets": "Adjust Presets column width"
+      },
+      "drawer": {
+        "label": "Configuration item details"
       },
       "references": {
         "select": "Configuration value",
@@ -542,7 +590,9 @@ export default {
         "presets": "Presets",
         "defaults": "Global Defaults",
         "rules": "Directory Rules",
-        "unused": "Not referenced by any preset or directory."
+        "unused": "Not referenced by any preset or directory.",
+        "listPresetAria": "Preset references: {count}; {names}",
+        "listDirectoryAria": "Directory references: {count}; {paths}"
       },
       "empty": {
         "active": "No active configuration items",
@@ -554,6 +604,27 @@ export default {
         "existing": "{count} existing",
         "ignored": "{count} ignored",
         "invalid": "{count} invalid"
+      },
+      "scanDialog": {
+        "user": "User target",
+        "system": "System target",
+        "registered": "Registered",
+        "selectTarget": "Scan target {path}",
+        "depth": "Maximum depth",
+        "oneTime": "One-time folder",
+        "addOneTime": "Add one-time folder",
+        "title": "Scan scope",
+        "folders": "Folders to scan",
+        "loading": "Loading scan folders...",
+        "empty": "No scan folders recorded",
+        "addFolder": "Add folder",
+        "workspace": "Workspace",
+        "saved": "Saved",
+        "unavailable": "Unavailable",
+        "removeFolder": "Remove {path}",
+        "selectFolder": "Scan {path}",
+        "start": "Start scan",
+        "close": "Close scan scope"
       },
       "errors": {
         "stale": "Configuration changed. Reloaded the latest pool; review and retry.",

@@ -28,6 +28,30 @@ func TestInspectTreatsMissingProjectConfigAsDistinctEmptySnapshot(t *testing.T) 
 	}
 }
 
+func TestInspectPoolRepositoryIgnoresMalformedGlobalGitConfig(t *testing.T) {
+	repo := makeRepository(t)
+	writeCodexConfig(t, repo, "model = \"local-model\"\n")
+	malformedGlobal := filepath.Join(t.TempDir(), "broken.gitconfig")
+	if err := os.WriteFile(malformedGlobal, []byte("[broken\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_CONFIG_GLOBAL", malformedGlobal)
+	adapter := New()
+	inspector, ok := any(adapter).(projectenv.PoolRepositoryInspector)
+	if !ok {
+		t.Fatal("Codex adapter does not isolate pool repository inspection")
+	}
+
+	snapshot, err := inspector.InspectPoolRepository(context.Background(), repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := snapshot.Values["model"]; len(got) != 1 || got[0].Value != "local-model" || !got[0].MainConfig {
+		t.Fatalf("local model = %+v", got)
+	}
+}
+
 func TestInspectReadsOnlyManagedRootStringsAndRetainsExactBytes(t *testing.T) {
 	repo := makeRepository(t)
 	fixture := "# keep heading\nmodel   = \"old-model\" # keep inline\ncustom = { token = \"secret\" }\n\n[features]\nmulti_agent = true # keep table comment\n"
@@ -114,6 +138,108 @@ func TestInspectRejectsCodexDirectoryAndConfigSymlinks(t *testing.T) {
 		target, _ := adapter.Identify(context.Background(), repo)
 		_, err := adapter.Inspect(context.Background(), target)
 		if !projectenv.IsCode(err, projectenv.ErrUnsafeCodexConfigPath) {
+			t.Fatalf("err = %v", err)
+		}
+	})
+}
+
+func TestInspectPoolDefaultsReadsSupportedUserConfigValues(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("CODEX_HOME", "")
+	configPath := filepath.Join(home, ".codex", "config.toml")
+	if err := os.MkdirAll(filepath.Dir(configPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	fixture := "model = \"gpt-test\"\nmodel_reasoning_effort = \"high\"\napproval_policy = \"never\"\nsandbox_mode = \"workspace-write\"\nweb_search = \"live\"\ncustom = \"ignore\"\n\n[features]\nmulti_agent = true\n"
+	if err := os.WriteFile(configPath, []byte(fixture), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	adapter := New()
+
+	snapshot, err := adapter.InspectPoolDefaults(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !snapshot.Exists || snapshot.Target.ConfigPath != configPath || len(snapshot.Values) != len(projectenv.SupportedCodexKeys) {
+		t.Fatalf("snapshot = %+v", snapshot)
+	}
+	for key, want := range map[string]string{
+		"model": "gpt-test", "model_reasoning_effort": "high", "approval_policy": "never",
+		"sandbox_mode": "workspace-write", "web_search": "live",
+	} {
+		got := snapshot.Values[key]
+		if len(got) != 1 || got[0].Value != want || got[0].Origin != configPath || !got[0].MainConfig {
+			t.Fatalf("%s = %+v", key, got)
+		}
+	}
+	if _, exists := snapshot.Values["custom"]; exists {
+		t.Fatalf("unmanaged value leaked into snapshot: %+v", snapshot.Values)
+	}
+}
+
+func TestInspectPoolDefaultsPreservesWhitespaceInCodexHome(t *testing.T) {
+	codexHome := filepath.Join(t.TempDir(), " codex-home ")
+	t.Setenv("CODEX_HOME", codexHome)
+	if err := os.MkdirAll(codexHome, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(codexHome, "config.toml"), []byte("model = \"spaced-home-model\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	snapshot, err := New().InspectPoolDefaults(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := snapshot.Values["model"]; len(got) != 1 || got[0].Value != "spaced-home-model" {
+		t.Fatalf("snapshot = %+v", snapshot)
+	}
+}
+
+func TestInspectPoolDefaultsHonorsCodexHome(t *testing.T) {
+	home := t.TempDir()
+	codexHome := filepath.Join(t.TempDir(), "custom-codex-home")
+	t.Setenv("HOME", home)
+	t.Setenv("CODEX_HOME", codexHome)
+	if err := os.MkdirAll(codexHome, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	configPath := filepath.Join(codexHome, "config.toml")
+	if err := os.WriteFile(configPath, []byte("model = \"custom-home-model\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	adapter := New()
+
+	snapshot, err := adapter.InspectPoolDefaults(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := snapshot.Values["model"]; snapshot.Target.ConfigPath != configPath || len(got) != 1 || got[0].Value != "custom-home-model" {
+		t.Fatalf("snapshot = %+v", snapshot)
+	}
+}
+
+func TestInspectPoolDefaultsHandlesMissingAndInvalidUserConfig(t *testing.T) {
+	t.Run("missing", func(t *testing.T) {
+		codexHome := t.TempDir()
+		t.Setenv("CODEX_HOME", codexHome)
+		snapshot, err := New().InspectPoolDefaults(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if snapshot.Exists || len(snapshot.Values) != 0 || snapshot.Target.ConfigPath != filepath.Join(codexHome, "config.toml") {
+			t.Fatalf("snapshot = %+v", snapshot)
+		}
+	})
+	t.Run("invalid", func(t *testing.T) {
+		codexHome := t.TempDir()
+		t.Setenv("CODEX_HOME", codexHome)
+		if err := os.WriteFile(filepath.Join(codexHome, "config.toml"), []byte("model = [\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := New().InspectPoolDefaults(context.Background()); !projectenv.IsCode(err, projectenv.ErrInvalidCodexConfig) {
 			t.Fatalf("err = %v", err)
 		}
 	})

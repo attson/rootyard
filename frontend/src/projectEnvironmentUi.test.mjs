@@ -1,4 +1,5 @@
 import test from 'node:test'
+import * as resourceUi from './projectEnvironmentUi.js'
 import assert from 'node:assert/strict'
 import {
   environmentCodexKeys,
@@ -65,7 +66,7 @@ test('normalizes v2 pool items and preset references from Go casing', () => {
     Items: [{ ID: 'pool', Adapter: 'git', Field: 'user.email', Value: 'dev@example.com', CreatedAt: '2026-11-28T09:00:00Z' }],
     Ignored: [{ Adapter: 'git', Field: 'user.email', Value: 'old@example.com', IgnoredAt: '2026-11-28T09:00:00Z' }],
   }, Presets: [{ ID: 'preset', Name: 'Company', Git: { 'user.email': { Mode: 'set', PoolItemID: 'pool' } } }], Rules: [] } })
-  assert.equal(document.config.version, 2)
+  assert.equal(document.config.version, 3)
   assert.equal(document.config.pool.items[0].id, 'pool')
   assert.equal(document.config.pool.ignored[0].ignoredAt, '2026-11-28T09:00:00Z')
   assert.equal(document.config.presets[0].git['user.email'].poolItemId, 'pool')
@@ -435,4 +436,71 @@ test('shared target conflict returns all aliases for display', () => {
     target: '/git/common',
     paths: ['/work/main', '/work/linked'],
   })
+})
+
+
+// Production breaks: v3 resource/target data and SkillIDs are currently discarded.
+test('normalizes v3 resources and targets', () => {
+  const got = normalizeEnvironmentDocument({ Revision: 'v3', Config: { Version: 3,
+    Resources: { Settings: [{ ID: 'setting', Adapter: 'git', Field: 'user.name', Value: 'Ada' }],
+      IgnoredSettings: [{ Adapter: 'git', Field: 'user.email', Value: 'old' }],
+      Skills: [{ ID: 'skill', Name: 'Review', Description: 'Review code', ContentHash: 'abcdef', Artifact: 'skills/abcdef', Files: ['SKILL.md'], CreatedAt: 'today' }] },
+    Presets: [{ ID: 'p', Name: 'Work', SkillIDs: ['skill'] }],
+    Targets: [{ ID: 't', Kind: 'directory', Path: '/work', Name: 'Work', PresetID: 'p', CreatedAt: 'today' }],
+  } })
+  assert.equal(got.config.version, 3)
+  assert.equal(got.config.resources.settings[0].id, 'setting')
+  assert.equal(got.config.resources.ignoredSettings[0].value, 'old')
+  assert.deepEqual(got.config.resources.skills, [{ id: 'skill', name: 'Review', description: 'Review code', contentHash: 'abcdef', artifact: 'skills/abcdef', files: ['SKILL.md'], createdAt: 'today' }])
+  assert.deepEqual(got.config.presets[0].skillIds, ['skill'])
+  assert.deepEqual(got.config.targets, [{ id: 't', kind: 'directory', path: '/work', name: 'Work', presetId: 'p', createdAt: 'today' }])
+  assert.strictEqual(got.config.pool.items, got.config.resources.settings)
+  assert.strictEqual(got.config.pool.ignored, got.config.resources.ignoredSettings)
+  assert.equal(normalizeEnvironmentDocument({ config: { version: 2, pool: { items: [{ id: 'old' }] } } }).config.resources.settings[0].id, 'old')
+  const authoritative = normalizeEnvironmentDocument({ config: { resources: { settings: [] }, pool: { items: [{ id: 'stale' }] } } })
+  assert.deepEqual(authoritative.config.pool.items, [])
+})
+
+// Production breaks: no kind filtering, exact effective target usage, or version grouping exists.
+const skillFixture = () => ({ config: { version: 3,
+  resources: { settings: [{ id: 'email', name: 'Company', value: 'dev@example.com' }], skills: [
+    { id: 's2', name: 'Review', contentHash: 'bbbb', description: 'Check code' },
+    { id: 's1', name: 'Review', contentHash: 'aaaa' },
+    { id: 's3', name: 'Build', contentHash: 'cccc' },
+  ] },
+  defaults: { presetId: 'p' },
+  presets: [{ id: 'p', name: 'Review preset', skillIds: ['s1', 's1'] }, { id: 'other', skillIds: ['s2'] }],
+  rules: [
+    { id: 'base', path: '/work', recursive: true, presetId: 'p' },
+    { id: 'deep', path: '/work/deep', recursive: true, presetId: 'other' },
+    { id: 'empty', path: '/work/deep/empty', recursive: true },
+  ],
+  targets: [
+    { id: 'manual', kind: 'directory', path: '/work/deep/manual', presetId: 'p' },
+    { id: 'inherited', kind: 'directory', path: '/work/repo' },
+    { id: 'deep', kind: 'directory', path: '/work/deep/empty/repo' },
+    { id: 'unbound-user', kind: 'user', path: '/work/user' },
+    { id: 'bound-system', kind: 'system', path: '/etc', presetId: 'p' },
+    { id: 'prefix', kind: 'directory', path: '/working/repo' },
+    { id: 'manual', kind: 'directory', path: '/work/deep/manual', presetId: 'p' },
+  ],
+} })
+
+test('filters resources by kind and search', () => {
+  assert.deepEqual(resourceUi.filterResources(skillFixture(), { kind: 'skill', search: 'check CODE' }).map((s) => s.id), ['s2'])
+  assert.deepEqual(resourceUi.filterResources(skillFixture(), { kind: 'setting', search: 'company' }).map((s) => s.id), ['email'])
+  assert.equal(resourceUi.filterResources(skillFixture(), { kind: 'skill', search: 'missing' }).length, 0)
+})
+
+test('counts skill preset and effective target relationships', () => {
+  const usage = resourceUi.skillResourceUsage(skillFixture(), 's1')
+  assert.deepEqual(usage.presets.map((p) => p.id), ['p'])
+  assert.deepEqual(usage.targets.map((t) => t.id), ['manual', 'inherited', 'bound-system'])
+  assert.deepEqual(resourceUi.skillResourceUsage(skillFixture(), 's2').targets.map((t) => t.id), ['deep'])
+  assert.deepEqual(resourceUi.skillResourceUsage(skillFixture(), 'missing'), { presets: [], targets: [] })
+})
+
+test('groups same-name skill versions', () => {
+  const groups = resourceUi.groupSkillVersions(skillFixture().config.resources.skills)
+  assert.deepEqual(groups.map((g) => [g.name, g.versions.map((s) => s.id)]), [['Build', ['s3']], ['Review', ['s1', 's2']]])
 })

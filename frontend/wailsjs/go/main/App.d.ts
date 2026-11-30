@@ -44,6 +44,8 @@ export function CreateProjectFile(arg1:string,arg2:string):Promise<void>;
 
 export function DeleteEnvironmentPoolItem(arg1:projectenv.DeletePoolItemRequest):Promise<projectenv.Document>;
 
+export function DeleteEnvironmentPoolScanRoot(arg1:string):Promise<void>;
+
 export function DeleteEnvironmentPreset(arg1:projectenv.DeletePresetRequest):Promise<projectenv.Document>;
 
 export function DeleteEnvironmentRule(arg1:projectenv.DeleteRuleRequest):Promise<projectenv.Document>;
@@ -61,6 +63,8 @@ export function FollowContainerLogs(arg1:string):Promise<void>;
 export function GetAppSettings():Promise<main.AppSettings>;
 
 export function GetEnvironmentDocument():Promise<projectenv.Document>;
+
+export function GetEnvironmentPoolScanRoots():Promise<Array<main.EnvironmentPoolScanRoot>>;
 
 export function GetEnvironmentState():Promise<projectenv.StateDocument>;
 
@@ -157,6 +161,8 @@ export function SaveAppSettings(arg1:main.AppSettings):Promise<main.AppSettings>
 export function SaveEnvironmentDefaults(arg1:projectenv.SaveDefaultsRequest):Promise<projectenv.Document>;
 
 export function SaveEnvironmentPoolItem(arg1:projectenv.SavePoolItemRequest):Promise<projectenv.Document>;
+
+export function SaveEnvironmentPoolScanRoots(arg1:Array<main.EnvironmentPoolScanRoot>):Promise<void>;
 
 export function SaveEnvironmentPreset(arg1:projectenv.SavePresetRequest):Promise<projectenv.Document>;
 

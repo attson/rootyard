@@ -58,10 +58,11 @@ type DeleteRuleRequest struct {
 }
 
 type ScanRequest struct {
-	RuleIDs     []string `json:"ruleIds,omitempty"`
-	AutoOnly    bool     `json:"autoOnly,omitempty"`
-	CollectPool bool     `json:"collectPool,omitempty"`
-	Revision    string   `json:"revision,omitempty"`
+	RuleIDs         []string `json:"ruleIds,omitempty"`
+	RepositoryRoots []string `json:"repositoryRoots,omitempty"`
+	AutoOnly        bool     `json:"autoOnly,omitempty"`
+	CollectPool     bool     `json:"collectPool,omitempty"`
+	Revision        string   `json:"revision,omitempty"`
 }
 
 type ResolveRequest struct {
@@ -243,16 +244,26 @@ func (s *Service) Scan(ctx context.Context, request ScanRequest, emit func(ScanP
 	if err != nil {
 		return ScanResult{}, err
 	}
-	result := Discover(ctx, doc.Config.Rules, DiscoverOptions{RuleIDs: request.RuleIDs, AutoOnly: request.AutoOnly}, emit)
-	var poolCandidates []poolCandidate
-	if request.CollectPool && !result.Canceled {
-		var warnings []Issue
-		poolCandidates, warnings = s.collectPoolCandidates(ctx, result.Repositories)
+	if request.CollectPool {
+		result := DiscoverRoots(ctx, request.RepositoryRoots, emit)
+		if result.Canceled {
+			return result, nil
+		}
+		poolCandidates, warnings := s.collectPoolCandidates(ctx, result.Repositories)
 		result.Warnings = append(result.Warnings, warnings...)
 		if ctx.Err() != nil {
 			result.Canceled = true
+			return result, ctx.Err()
 		}
+		poolImport, err := s.importPoolCandidates(ctx, request.Revision, poolCandidates, result.Warnings)
+		if err != nil {
+			return result, err
+		}
+		result.PoolImport = &poolImport
+		return result, nil
 	}
+
+	result := Discover(ctx, doc.Config.Rules, DiscoverOptions{RuleIDs: request.RuleIDs, AutoOnly: request.AutoOnly}, emit)
 	selectedRules := selectedRules(doc.Config.Rules, request.RuleIDs, request.AutoOnly)
 	scanID, err := s.idGenerator("scan_")
 	if err != nil {
@@ -270,14 +281,6 @@ func (s *Service) Scan(ctx context.Context, request ScanRequest, emit func(ScanP
 	}); err != nil {
 		return result, err
 	}
-	if !request.CollectPool || result.Canceled {
-		return result, nil
-	}
-	poolImport, err := s.importPoolCandidates(ctx, request.Revision, poolCandidates, result.Warnings)
-	if err != nil {
-		return result, err
-	}
-	result.PoolImport = &poolImport
 	return result, nil
 }
 
