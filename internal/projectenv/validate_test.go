@@ -316,7 +316,7 @@ func TestValidateConfigRejectsConflictingSkillVersions(t *testing.T) {
 }
 
 func TestValidateConfigRejectsDuplicateTargetPaths(t *testing.T) {
-	root := t.TempDir()
+	root := normalizePath(t.TempDir())
 	now := time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC)
 	for _, tc := range []struct {
 		name    string
@@ -324,12 +324,12 @@ func TestValidateConfigRejectsDuplicateTargetPaths(t *testing.T) {
 		valid   bool
 	}{
 		{"builtins", []ManagedTarget{builtInUserTarget(filepath.Join(root, "user"), now), builtInSystemTarget(filepath.Join(root, "system"), now)}, true},
-		{"duplicate path", []ManagedTarget{{ID: "one", Kind: TargetDirectory, Path: root, CreatedAt: poolTestTimestamp}, {ID: "two", Kind: TargetDirectory, Path: root + string(filepath.Separator) + ".", CreatedAt: poolTestTimestamp}}, false},
-		{"duplicate ID", []ManagedTarget{{ID: "one", Kind: TargetDirectory, Path: root, CreatedAt: poolTestTimestamp}, {ID: "one", Kind: TargetDirectory, Path: filepath.Join(root, "other"), CreatedAt: poolTestTimestamp}}, false},
+		{"duplicate path", []ManagedTarget{{ID: "target_one", Kind: TargetDirectory, Path: root, CreatedAt: poolTestTimestamp}, {ID: "target_two", Kind: TargetDirectory, Path: root, CreatedAt: poolTestTimestamp}}, false},
+		{"duplicate ID", []ManagedTarget{{ID: "target_one", Kind: TargetDirectory, Path: root, CreatedAt: poolTestTimestamp}, {ID: "target_one", Kind: TargetDirectory, Path: filepath.Join(root, "other"), CreatedAt: poolTestTimestamp}}, false},
 		{"reserved ID", []ManagedTarget{{ID: UserTargetID, Kind: TargetDirectory, Path: root, CreatedAt: poolTestTimestamp}}, false},
-		{"missing preset", []ManagedTarget{{ID: "one", Kind: TargetDirectory, Path: root, CreatedAt: poolTestTimestamp, PresetID: "missing"}}, false},
-		{"relative path", []ManagedTarget{{ID: "one", Kind: TargetDirectory, Path: "relative", CreatedAt: poolTestTimestamp}}, false},
-		{"unknown kind", []ManagedTarget{{ID: "one", Kind: "unknown", Path: root, CreatedAt: poolTestTimestamp}}, false},
+		{"missing preset", []ManagedTarget{{ID: "target_one", Kind: TargetDirectory, Path: root, CreatedAt: poolTestTimestamp, PresetID: "missing"}}, false},
+		{"relative path", []ManagedTarget{{ID: "target_one", Kind: TargetDirectory, Path: "relative", CreatedAt: poolTestTimestamp}}, false},
+		{"unknown kind", []ManagedTarget{{ID: "target_one", Kind: "unknown", Path: root, CreatedAt: poolTestTimestamp}}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := skillValidationFixture()
@@ -361,6 +361,37 @@ func TestValidateConfigRejectsUnsafeSkillMetadata(t *testing.T) {
 			tc.mutate(&cfg.Resources.Skills[0])
 			if err := ValidateConfig(cfg); err == nil {
 				t.Fatal("invalid metadata accepted")
+			}
+		})
+	}
+}
+
+func TestValidateConfigRequiresOpaqueDirectoryTargetIDs(t *testing.T) {
+	root := normalizePath(t.TempDir())
+	for _, tc := range []struct {
+		name, id string
+		kind     TargetKind
+		valid    bool
+	}{
+		{"opaque directory", "target_a1b2c3", TargetDirectory, true},
+		{"nonempty suffix", "target_x", TargetDirectory, true},
+		{"arbitrary ID", "directory-a1b2c3", TargetDirectory, false},
+		{"bare prefix", "target_", TargetDirectory, false},
+		{"blank suffix", "target_   ", TargetDirectory, false},
+		{"empty ID", "", TargetDirectory, false},
+		{"reserved user as directory", "target_user", TargetDirectory, false},
+		{"reserved system as directory", "target_system", TargetDirectory, false},
+		{"built-in user", "target_user", TargetUser, true},
+		{"built-in system", "target_system", TargetSystem, true},
+		{"wrong user ID", "target_other", TargetUser, false},
+		{"wrong system ID", "target_other", TargetSystem, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := skillValidationFixture()
+			cfg.Targets = []ManagedTarget{{ID: tc.id, Kind: tc.kind, Path: root, CreatedAt: poolTestTimestamp}}
+			err := ValidateConfig(cfg)
+			if (err == nil) != tc.valid {
+				t.Fatalf("valid=%v err=%v", tc.valid, err)
 			}
 		})
 	}

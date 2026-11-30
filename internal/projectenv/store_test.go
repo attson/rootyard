@@ -489,3 +489,94 @@ func TestStoreV2MigrationWriteFailurePreservesOriginal(t *testing.T) {
 		t.Fatal("write failure changed original")
 	}
 }
+
+func TestStoreV3TargetPathsRequireCanonicalPersistedRoundTrip(t *testing.T) {
+	canonical := normalizePath(filepath.Join(t.TempDir(), "directory"))
+	separator := string(filepath.Separator)
+	for _, tc := range []struct {
+		name, path string
+		valid      bool
+	}{
+		{"canonical", canonical, true},
+		{"dot component", canonical + separator + ".", false},
+		{"parent component", canonical + separator + "child" + separator + "..", false},
+		{"trailing separator", canonical + separator, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			configPath := filepath.Join(t.TempDir(), "config.json")
+			path := PathsForConfig(configPath).Config
+			cfg := Config{Version: 3, Targets: []ManagedTarget{{ID: "target_directory", Kind: TargetDirectory, Path: tc.path, CreatedAt: poolTestTimestamp}}}
+			input, err := marshalConfig(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, input, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			store := NewStore(configPath)
+			loaded, err := store.Load(context.Background())
+			after, readErr := os.ReadFile(path)
+			if readErr != nil {
+				t.Fatal(readErr)
+			}
+			if string(after) != string(input) {
+				t.Fatal("strict load changed persisted input")
+			}
+			if !tc.valid {
+				if !IsCode(err, ErrInvalidEnvironment) {
+					t.Fatalf("noncanonical path accepted: path=%q err=%v", tc.path, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if loaded.Config.Targets[0].Path != canonical {
+				t.Fatalf("loaded path=%q want=%q", loaded.Config.Targets[0].Path, canonical)
+			}
+			updated, err := store.Update(context.Background(), loaded.Revision, func(cfg *Config) error { cfg.Targets[0].Name = "Directory"; return nil })
+			if err != nil {
+				t.Fatal(err)
+			}
+			reloaded, err := store.Load(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if reloaded.Config.Targets[0].Path != canonical || !reflect.DeepEqual(reloaded, updated) {
+				t.Fatalf("round trip changed canonical target: %+v", reloaded)
+			}
+			persisted, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var saved Config
+			if err := decodeStrictJSON(persisted, &saved); err != nil {
+				t.Fatal(err)
+			}
+			if saved.Targets[0].Path != canonical {
+				t.Fatalf("persisted path=%q", saved.Targets[0].Path)
+			}
+		})
+	}
+}
+
+func TestStoreUpdateRejectsNoncanonicalTargetPaths(t *testing.T) {
+	configPath := filepath.Join(t.TempDir(), "config.json")
+	roots := TargetPaths{UserSkills: filepath.Join(t.TempDir(), "user"), SystemSkills: filepath.Join(t.TempDir(), "system")}
+	store := NewStore(configPath, roots)
+	initial, err := store.Load(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.writeFile = func(string, []byte, os.FileMode) error { t.Fatal("noncanonical target reached writer"); return nil }
+	_, err = store.Update(context.Background(), initial.Revision, func(cfg *Config) error {
+		cfg.Targets = append(cfg.Targets, ManagedTarget{ID: "target_directory", Kind: TargetDirectory, Path: normalizePath(t.TempDir()) + string(filepath.Separator) + ".", CreatedAt: poolTestTimestamp})
+		return nil
+	})
+	if !IsCode(err, ErrInvalidEnvironment) {
+		t.Fatalf("err=%v", err)
+	}
+	if _, err := os.Stat(PathsForConfig(configPath).Config); !os.IsNotExist(err) {
+		t.Fatalf("invalid mutation created config: %v", err)
+	}
+}

@@ -410,6 +410,9 @@ func validateTargets(targets []ManagedTarget, presets map[string]Preset) error {
 			if target.ID == UserTargetID || target.ID == SystemTargetID {
 				return newError(ErrInvalidEnvironment, "reserved target ID", target.ID)
 			}
+			if !strings.HasPrefix(target.ID, "target_") || strings.TrimSpace(strings.TrimPrefix(target.ID, "target_")) == "" {
+				return newError(ErrInvalidEnvironment, "directory target ID must have target_ prefix and non-empty suffix", target.ID)
+			}
 		default:
 			return newError(ErrInvalidEnvironment, "invalid target kind", string(target.Kind))
 		}
@@ -419,6 +422,9 @@ func validateTargets(targets []ManagedTarget, presets map[string]Preset) error {
 		path, err := canonicalPathWithoutIO(target.Path)
 		if err != nil {
 			return newError(ErrInvalidEnvironment, "invalid target path", target.Path)
+		}
+		if target.Path != path {
+			return newError(ErrInvalidEnvironment, "target path must be canonical", target.Path)
 		}
 		if existing, ok := paths[path]; ok {
 			return newError(ErrInvalidEnvironment, "duplicate target path", existing+" and "+target.ID)
