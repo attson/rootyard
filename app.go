@@ -29,23 +29,25 @@ import (
 
 // App 是 Wails 绑定层,组装各内部模块并暴露方法给前端。
 type App struct {
-	ctx                context.Context
-	store              *store.Store
-	runner             *runner.Runner
-	updater            *updater
-	docker             *docker.Client
-	configPath         string
-	dockerStop         chan struct{}
-	lastDockerSnapshot string // 上次快照的序列化,用于 diff
-	watcher            *filetree.Watcher
-	control            *controlServer
-	logBatcher         *logBatcher
-	envService         *projectenv.Service
-	environmentScans   map[string]context.CancelFunc
-	environmentScanMu  sync.Mutex
-	environmentScan    func(context.Context, projectenv.ScanRequest, func(projectenv.ScanProgress)) (projectenv.ScanResult, error)
-	environmentScanID  func() (string, error)
-	environmentEmit    func(string, any)
+	ctx                        context.Context
+	store                      *store.Store
+	runner                     *runner.Runner
+	updater                    *updater
+	docker                     *docker.Client
+	configPath                 string
+	dockerStop                 chan struct{}
+	lastDockerSnapshot         string // 上次快照的序列化,用于 diff
+	watcher                    *filetree.Watcher
+	control                    *controlServer
+	logBatcher                 *logBatcher
+	envService                 *projectenv.Service
+	environmentScans           map[string]context.CancelFunc
+	environmentScanMu          sync.Mutex
+	environmentScan            func(context.Context, projectenv.ScanRequest, func(projectenv.ScanProgress)) (projectenv.ScanResult, error)
+	environmentScanID          func() (string, error)
+	environmentEmit            func(string, any)
+	environmentOpen            func(string) error
+	environmentDirectoryDialog func(context.Context, runtime.OpenDialogOptions) (string, error)
 }
 
 type CommandInput struct {
@@ -125,6 +127,8 @@ func NewAppWithConfig(cfgPath string) *App {
 		environmentScans: make(map[string]context.CancelFunc),
 	}
 	app.envService = projectenv.NewService(cfgPath, gitadapter.New(), codexadapter.New())
+	app.environmentOpen = openInSystem
+	app.environmentDirectoryDialog = runtime.OpenDirectoryDialog
 	app.environmentScan = app.envService.Scan
 	app.environmentScanID = newEnvironmentScanID
 	app.environmentEmit = func(name string, payload any) {

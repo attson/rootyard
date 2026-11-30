@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 
+	"github.com/wailsapp/wails/v2/pkg/runtime"
 	"rootyard/internal/projectenv"
 )
 
@@ -99,7 +100,19 @@ func (a *App) startAutomaticEnvironmentScan() {
 	_, _ = a.startEnvironmentScan(projectenv.ScanRequest{AutoOnly: true})
 }
 
+func (a *App) StartEnvironmentResourceScan(request projectenv.ResourceScanRequest) (string, error) {
+	return a.startEnvironmentScanJob(func(ctx context.Context, emit func(projectenv.ScanProgress)) (any, error) {
+		return a.envService.ScanResources(ctx, request, emit)
+	})
+}
+
 func (a *App) startEnvironmentScan(request projectenv.ScanRequest) (string, error) {
+	return a.startEnvironmentScanJob(func(ctx context.Context, emit func(projectenv.ScanProgress)) (any, error) {
+		return a.environmentScan(ctx, request, emit)
+	})
+}
+
+func (a *App) startEnvironmentScanJob(scan func(context.Context, func(projectenv.ScanProgress)) (any, error)) (string, error) {
 	scanID, err := a.environmentScanID()
 	if err != nil {
 		return "", err
@@ -110,7 +123,8 @@ func (a *App) startEnvironmentScan(request projectenv.ScanRequest) (string, erro
 	a.environmentScanMu.Unlock()
 
 	go func() {
-		result, scanErr := a.environmentScan(ctx, request, func(progress projectenv.ScanProgress) {
+		defer cancel()
+		result, scanErr := scan(ctx, func(progress projectenv.ScanProgress) {
 			a.environmentEmit("projectenv:scan-progress", map[string]any{
 				"scanId":   scanID,
 				"progress": progress,
@@ -154,4 +168,79 @@ func newEnvironmentScanID() (string, error) {
 		return "", err
 	}
 	return "scan_" + hex.EncodeToString(value), nil
+}
+
+type EnvironmentTargetHistoryRequest struct {
+	TargetID string `json:"targetId"`
+}
+
+func (a *App) GetEnvironmentTargets() ([]projectenv.TargetView, error) {
+	return a.envService.ListTargets(a.environmentContext())
+}
+
+func (a *App) AddEnvironmentTarget(request projectenv.AddTargetRequest) (projectenv.Document, error) {
+	return a.envService.AddTarget(a.environmentContext(), request)
+}
+
+func (a *App) UpdateEnvironmentTarget(request projectenv.UpdateTargetRequest) (projectenv.Document, error) {
+	return a.envService.UpdateTarget(a.environmentContext(), request)
+}
+
+func (a *App) DeleteEnvironmentTarget(request projectenv.DeleteTargetRequest) (projectenv.Document, error) {
+	return a.envService.DeleteTarget(a.environmentContext(), request)
+}
+
+func (a *App) AcceptEnvironmentTargetCandidate(request projectenv.AcceptTargetCandidateRequest) (projectenv.Document, error) {
+	return a.envService.AcceptTargetCandidate(a.environmentContext(), request)
+}
+
+func (a *App) PlanEnvironmentTargets(request projectenv.TargetPlanRequest) ([]projectenv.TargetPlan, error) {
+	return a.envService.PlanTargets(a.environmentContext(), request)
+}
+
+func (a *App) ApplyEnvironmentTargetPlans(plans []projectenv.TargetPlan) []projectenv.TargetApplyResult {
+	return a.envService.ApplyTargetPlans(a.environmentContext(), plans)
+}
+
+func (a *App) GetEnvironmentTargetHistory(request EnvironmentTargetHistoryRequest) ([]projectenv.TargetApplyResult, error) {
+	return a.envService.TargetHistory(a.environmentContext(), request.TargetID)
+}
+
+func (a *App) RollbackEnvironmentTarget(request projectenv.RollbackTargetRequest) projectenv.TargetApplyResult {
+	return a.envService.RollbackTarget(a.environmentContext(), request)
+}
+
+type EnvironmentSkillFileRequest struct {
+	SkillID string `json:"skillId"`
+	Path    string `json:"path"`
+}
+
+type EnvironmentSkillArtifactRequest struct {
+	SkillID string `json:"skillId"`
+}
+
+func (a *App) ReadEnvironmentSkillFile(request EnvironmentSkillFileRequest) (string, error) {
+	resource, err := a.envService.SkillResource(a.environmentContext(), request.SkillID)
+	if err != nil {
+		return "", err
+	}
+	data, err := projectenv.NewSkillArtifactStore(projectenv.PathsForConfig(a.configPath)).ReadFile(resource, request.Path)
+	return string(data), err
+}
+
+func (a *App) OpenEnvironmentSkillArtifact(request EnvironmentSkillArtifactRequest) error {
+	ctx := a.environmentContext()
+	resource, err := a.envService.SkillResource(ctx, request.SkillID)
+	if err != nil {
+		return err
+	}
+	path, err := projectenv.NewSkillArtifactStore(projectenv.PathsForConfig(a.configPath)).ArtifactPath(ctx, resource)
+	if err != nil {
+		return err
+	}
+	return a.environmentOpen(path)
+}
+
+func (a *App) PickEnvironmentTargetDirectory() (string, error) {
+	return a.environmentDirectoryDialog(a.environmentContext(), runtime.OpenDialogOptions{Title: "选择工作区根目录"})
 }

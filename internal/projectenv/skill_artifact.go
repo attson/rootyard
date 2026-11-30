@@ -472,3 +472,9 @@ func resolveSkillLinkTarget(root, parent, target string) (string, error) {
 	}
 	return current, nil
 }
+
+// ArtifactPath validates the immutable artifact and all listed files before an
+// external application opens it. Only authoritative resource metadata is accepted.
+func (s *SkillArtifactStore) ArtifactPath(ctx context.Context, resource SkillResource) (string, error) {
+	return skillPlanArtifact(ctx, s.paths, resource)
+}

@@ -2,11 +2,17 @@ package main
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"reflect"
 	"sync"
 	"testing"
 	"time"
 
+	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 	"rootyard/internal/projectenv"
 )
 
@@ -250,5 +256,233 @@ func TestEnvironmentAppAutomaticDiscoveryUsesAutoOnly(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("automatic scan did not start")
+	}
+}
+
+// Break: a missing/misrouted target binding loses revisioned durable CRUD.
+func TestEnvironmentTargetCRUD(t *testing.T) {
+	app := newTestApp(t)
+	doc, err := app.GetEnvironmentDocument()
+	if err != nil {
+		t.Fatal(err)
+	}
+	initial := doc.Revision
+	doc, err = app.AddEnvironmentTarget(projectenv.AddTargetRequest{Revision: doc.Revision, Path: t.TempDir(), Name: "Tools"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := doc.Config.Targets[2]
+	views, err := app.GetEnvironmentTargets()
+	if err != nil || len(views) != 3 || views[2].Target.ID != target.ID || !views[2].Capabilities.Skills {
+		t.Fatalf("targets = %+v, %v", views, err)
+	}
+	name := "Renamed"
+	doc, err = app.UpdateEnvironmentTarget(projectenv.UpdateTargetRequest{Revision: doc.Revision, ID: target.ID, Name: &name})
+	if err != nil || doc.Config.Targets[2].Name != name {
+		t.Fatalf("update = %+v, %v", doc, err)
+	}
+	if _, err := app.DeleteEnvironmentTarget(projectenv.DeleteTargetRequest{Revision: initial, ID: target.ID}); !projectenv.IsCode(err, projectenv.ErrEnvironmentStale) {
+		t.Fatalf("stale = %v", err)
+	}
+	doc, err = app.DeleteEnvironmentTarget(projectenv.DeleteTargetRequest{Revision: doc.Revision, ID: target.ID})
+	if err != nil || len(doc.Config.Targets) != 2 {
+		t.Fatalf("delete = %+v, %v", doc, err)
+	}
+}
+
+// Break: bypassing candidate authority could register an unknown or changed root.
+func TestEnvironmentTargetCandidateAcceptance(t *testing.T) {
+	app := newTestApp(t)
+	doc, err := app.GetEnvironmentDocument()
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	source := filepath.Join(root, ".agents", "skills", "review")
+	writeFile(t, filepath.Join(source, "SKILL.md"), "---\nname: review\n---\nReview carefully.\n")
+	scan, err := app.envService.ScanResources(context.Background(), projectenv.ResourceScanRequest{Revision: doc.Revision, Roots: []string{root}}, nil)
+	if err != nil || len(scan.Candidates) != 1 {
+		t.Fatalf("scan = %+v, %v", scan, err)
+	}
+	doc, err = app.AcceptEnvironmentTargetCandidate(projectenv.AcceptTargetCandidateRequest{Revision: doc.Revision, CandidateID: scan.Candidates[0].ID, SkillPaths: []string{scan.Candidates[0].Skills[0].Path}, Name: "Review"})
+	if err != nil || len(doc.Config.Targets) != 3 || len(doc.Config.Resources.Skills) != 1 {
+		t.Fatalf("accept = %+v, %v", doc, err)
+	}
+}
+
+// Break: dropped target IDs or a transformed plan/result breaks preview/apply/history.
+func TestEnvironmentTargetPlanningApplyHistoryRollback(t *testing.T) {
+	app := newTestApp(t)
+	doc, err := app.GetEnvironmentDocument()
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	if output, err := exec.Command("git", "init", root).CombinedOutput(); err != nil {
+		t.Fatalf("git init: %s, %v", output, err)
+	}
+	doc, err = app.AddEnvironmentTarget(projectenv.AddTargetRequest{Revision: doc.Revision, Path: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := doc.Config.Targets[2].ID
+	plans, err := app.PlanEnvironmentTargets(projectenv.TargetPlanRequest{TargetIDs: []string{id}})
+	if err != nil || len(plans) != 1 || plans[0].Target.ID != id {
+		t.Fatalf("plans = %+v, %v", plans, err)
+	}
+	results := app.ApplyEnvironmentTargetPlans(plans)
+	if len(results) != 1 || results[0].TargetID != id || results[0].Status != projectenv.TargetApplyUnchanged {
+		t.Fatalf("apply = %+v", results)
+	}
+	history, err := app.GetEnvironmentTargetHistory(EnvironmentTargetHistoryRequest{TargetID: id})
+	if err != nil || !reflect.DeepEqual(history, results) {
+		t.Fatalf("history = %+v, %v", history, err)
+	}
+	rollback := app.RollbackEnvironmentTarget(projectenv.RollbackTargetRequest{TargetID: id, ApplyID: "missing"})
+	if rollback.TargetID != id || rollback.Status != projectenv.TargetApplyBlocked {
+		t.Fatalf("rollback = %+v", rollback)
+	}
+}
+
+// Break: resource scans using a separate registry cannot be canceled by the UI.
+func TestEnvironmentResourceScanReusesEventsAndCancellation(t *testing.T) {
+	for _, cancelScan := range []bool{false, true} {
+		t.Run(fmt.Sprint(cancelScan), func(t *testing.T) {
+			app := newTestApp(t)
+			doc, err := app.GetEnvironmentDocument()
+			if err != nil {
+				t.Fatal(err)
+			}
+			root := t.TempDir()
+			writeFile(t, filepath.Join(root, ".agents", "skills", "review", "SKILL.md"), "---\nname: review\n---\nReview.\n")
+			app.environmentScanID = func() (string, error) { return "scan_resource", nil }
+			complete := make(chan map[string]any, 1)
+			progress := 0
+			app.environmentEmit = func(name string, payload any) {
+				p := payload.(map[string]any)
+				if p["scanId"] != "scan_resource" {
+					t.Errorf("envelope = %+v", p)
+				}
+				if name == "projectenv:scan-progress" {
+					progress++
+					if _, ok := p["progress"].(projectenv.ScanProgress); !ok {
+						t.Errorf("progress = %+v", p)
+					}
+					if cancelScan {
+						app.CancelEnvironmentScan("scan_resource")
+					}
+				}
+				if name == "projectenv:scan-complete" {
+					complete <- p
+				}
+			}
+			id, err := app.StartEnvironmentResourceScan(projectenv.ResourceScanRequest{Revision: doc.Revision, Roots: []string{root}})
+			if err != nil || id != "scan_resource" {
+				t.Fatalf("start = %q, %v", id, err)
+			}
+			select {
+			case payload := <-complete:
+				result, ok := payload["result"].(projectenv.ResourceScanResult)
+				if !ok || result.Canceled != cancelScan || progress == 0 {
+					t.Fatalf("result = %+v, progress = %d", payload, progress)
+				}
+				if !cancelScan && len(result.Candidates) != 1 {
+					t.Fatalf("candidates = %+v", result)
+				}
+				if cancelScan && payload["error"] == nil {
+					t.Fatal("missing cancellation error")
+				}
+				if app.CancelEnvironmentScan(id) {
+					t.Fatal("completed scan retained in registry")
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("resource scan did not complete")
+			}
+		})
+	}
+}
+
+// Break: trusting a caller path or skipping artifact guards opens/reads unrelated files.
+func TestEnvironmentSkillReadAndOpenUseAuthoritativeArtifacts(t *testing.T) {
+	app := newTestApp(t)
+	doc, err := app.GetEnvironmentDocument()
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, ".agents", "skills", "review", "SKILL.md"), "---\nname: review\n---\nExact bytes.\n")
+	scan, err := app.envService.ScanResources(context.Background(), projectenv.ResourceScanRequest{Revision: doc.Revision, Roots: []string{root}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err = app.AcceptEnvironmentTargetCandidate(projectenv.AcceptTargetCandidateRequest{Revision: doc.Revision, CandidateID: scan.Candidates[0].ID, SkillPaths: []string{scan.Candidates[0].Skills[0].Path}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := doc.Config.Resources.Skills[0].ID
+	text, err := app.ReadEnvironmentSkillFile(EnvironmentSkillFileRequest{SkillID: id, Path: "SKILL.md"})
+	if err != nil || text != "---\nname: review\n---\nExact bytes.\n" {
+		t.Fatalf("read = %q, %v", text, err)
+	}
+	for _, request := range []EnvironmentSkillFileRequest{{SkillID: "missing", Path: "SKILL.md"}, {SkillID: id, Path: "../config.json"}, {SkillID: id, Path: "unlisted.txt"}} {
+		if _, err := app.ReadEnvironmentSkillFile(request); err == nil {
+			t.Fatalf("unsafe read = %+v", request)
+		}
+	}
+	opened := ""
+	app.environmentOpen = func(path string) error { opened = path; return nil }
+	if err := app.OpenEnvironmentSkillArtifact(EnvironmentSkillArtifactRequest{SkillID: "missing"}); err == nil || opened != "" {
+		t.Fatalf("unknown open = %q, %v", opened, err)
+	}
+	if err := app.OpenEnvironmentSkillArtifact(EnvironmentSkillArtifactRequest{SkillID: id}); err != nil {
+		t.Fatal(err)
+	}
+	want, err := filepath.EvalSymlinks(filepath.Join(projectenv.PathsForConfig(app.configPath).Skills, id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if opened != want {
+		t.Fatalf("opened = %q, want %q", opened, want)
+	}
+	opened = ""
+	if err := os.RemoveAll(want); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(root, want); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.OpenEnvironmentSkillArtifact(EnvironmentSkillArtifactRequest{SkillID: id}); err == nil || opened != "" {
+		t.Fatalf("linked open = %q, %v", opened, err)
+	}
+}
+
+// Break: a picker that registers or swallows cancellation changes durable targets.
+func TestEnvironmentTargetDirectoryPickerDoesNotRegister(t *testing.T) {
+	app := newTestApp(t)
+	before, err := app.GetEnvironmentDocument()
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	app.ctx = context.WithValue(context.Background(), "picker", "context")
+	app.environmentDirectoryDialog = func(ctx context.Context, options wailsruntime.OpenDialogOptions) (string, error) {
+		if ctx != app.ctx || options.Title == "" {
+			t.Errorf("dialog context/options = %v, %+v", ctx, options)
+		}
+		return root, nil
+	}
+	got, err := app.PickEnvironmentTargetDirectory()
+	if err != nil || got != root {
+		t.Fatalf("picker = %q, %v", got, err)
+	}
+	app.environmentDirectoryDialog = func(context.Context, wailsruntime.OpenDialogOptions) (string, error) {
+		return "", errors.New("dialog unavailable")
+	}
+	if _, err := app.PickEnvironmentTargetDirectory(); err == nil {
+		t.Fatal("dialog error lost")
+	}
+	after, err := app.GetEnvironmentDocument()
+	if err != nil || !reflect.DeepEqual(before, after) {
+		t.Fatalf("picker changed document = %+v, %v", after, err)
 	}
 }

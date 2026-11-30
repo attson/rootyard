@@ -1,12 +1,14 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
 	"time"
 
+	"rootyard/internal/projectenv"
 	"rootyard/internal/runner"
 	"rootyard/internal/store"
 )
@@ -14,6 +16,10 @@ import (
 func newTestApp(t *testing.T) *App {
 	t.Helper()
 	cfgPath := filepath.Join(t.TempDir(), "config.json")
+	roots := projectenv.TargetPaths{UserSkills: filepath.Join(t.TempDir(), ".agents", "skills"), SystemSkills: filepath.Join(t.TempDir(), "codex", "skills")}
+	if _, err := projectenv.NewStore(cfgPath, roots).Load(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	return NewAppWithConfig(cfgPath)
 }
 

@@ -534,3 +534,36 @@ func TestSkillArtifactReadFileRejectsReplacedArtifactParents(t *testing.T) {
 		})
 	}
 }
+
+// Break: exposing a joined metadata path would allow forged/linked artifact roots.
+func TestSkillArtifactPathRejectsForgedAndLinkedArtifacts(t *testing.T) {
+	store := artifactStore(t)
+	source := t.TempDir()
+	artifactWrite(t, source, "SKILL.md", "---\nname: review\n---\nReview.\n", 0o644)
+	resource, _, err := store.Import(context.Background(), source, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := filepath.EvalSymlinks(filepath.Join(store.paths.Skills, resource.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, err := store.ArtifactPath(context.Background(), resource)
+	if err != nil || path != want {
+		t.Fatalf("path = %q, %v", path, err)
+	}
+	forged := resource
+	forged.Artifact = "../../outside"
+	if _, err := store.ArtifactPath(context.Background(), forged); err == nil {
+		t.Fatal("forged artifact accepted")
+	}
+	if err := os.RemoveAll(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(source, path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.ArtifactPath(context.Background(), resource); err == nil {
+		t.Fatal("linked artifact accepted")
+	}
+}
