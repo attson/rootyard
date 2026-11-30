@@ -16,6 +16,7 @@ const (
 	ErrInvalidSkill              ErrorCode = "invalid_skill"
 	ErrSkillLinkUnsafe           ErrorCode = "skill_link_unsafe"
 	ErrSkillArtifactUnavailable  ErrorCode = "skill_artifact_unavailable"
+	ErrSkillArchiveFailed        ErrorCode = "skill_archive_failed"
 	ErrInvalidEnvironment        ErrorCode = "invalid_environment"
 	ErrTargetNotFound            ErrorCode = "target_not_found"
 	ErrDuplicateTarget           ErrorCode = "duplicate_target"
