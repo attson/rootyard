@@ -642,7 +642,7 @@ test('resource pool uses one full-scope scan action from settings and skills', a
     assert.ok(scanButton, 'the active segment must expose the unified scan action')
     scanButton.props.onClick()
     await flush()
-    assert.ok(host.find((element) => element.props['aria-label'] === 'User target'), 'Settings must open the full Skill-capable scope')
+    assert.ok(host.find((element) => element.props['aria-label'] === 'User-level Skills'), 'Settings must open the full Skill-capable scope')
     const start = host.find((element) => element.type === 'button' && element.props['aria-label'] === 'Start scan')
     assert.ok(start)
     start.props.onClick()
@@ -806,7 +806,7 @@ test('scan completion exposes register and ignore candidate actions', async () =
 })
 
 // Production break: the existing scope dialog emits only saved folder paths and cannot represent Skill scopes.
-test('skill scan scope emits user system targets saved and one-time roots with bounded depth', async () => {
+test('skill scan scope emits user and system levels plus directory and one-time roots with bounded depth', async () => {
   const scans = [], saves = []
   const i18n = createI18n({ legacy: false, locale: 'en', messages: { en, 'zh-CN': zhCN } })
   const host = mountVueComponent(scanDialog, {
@@ -819,8 +819,8 @@ test('skill scan scope emits user system targets saved and one-time roots with b
   })
   try {
     await vue.nextTick(); await vue.nextTick()
-    assert.ok(host.find((e) => e.type === 'input' && e.props['aria-label'] === 'User target'))
-    assert.ok(host.find((e) => e.type === 'input' && e.props['aria-label'] === 'System target'))
+    assert.ok(host.find((e) => e.type === 'input' && e.props['aria-label'] === 'User-level Skills'))
+    assert.ok(host.find((e) => e.type === 'input' && e.props['aria-label'] === 'System-level Skills'))
     assert.equal(host.find((e) => e.type === 'input' && e.props['aria-label'] === 'Scan /missing')?.props.disabled, true)
     host.state.includeSystem = true
     host.state.maxDepth = 99
@@ -837,7 +837,7 @@ test('skill scan scope emits user system targets saved and one-time roots with b
     await host.state.submit()
     assert.equal(scans[1].maxDepth, 1)
     i18n.global.locale.value = 'zh-CN'; await vue.nextTick()
-    assert.ok(host.find((e) => e.props['aria-label'] === '用户目标'))
+    assert.ok(host.find((e) => e.props['aria-label'] === '用户级 Skills'))
     assert.match(host.visibleText(), /单次目录/)
   } finally { host.unmount() }
 })
