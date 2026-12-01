@@ -116,7 +116,15 @@ func normalizeEnvironmentPoolScanRootPath(path string) string {
 }
 
 func (a *App) GetEnvironmentDocument() (projectenv.Document, error) {
-	return a.envService.GetDocument(a.environmentContext())
+	cfg, err := a.store.Load()
+	if err != nil {
+		return projectenv.Document{}, err
+	}
+	scopes := make([]projectenv.ProjectScope, 0, len(cfg.Projects))
+	for _, project := range cfg.Projects {
+		scopes = append(scopes, projectenv.ProjectScope{Name: project.Name, Path: project.Path})
+	}
+	return a.envService.SyncProjectScopes(a.environmentContext(), scopes)
 }
 
 func (a *App) SaveEnvironmentDefaults(request projectenv.SaveDefaultsRequest) (projectenv.Document, error) {

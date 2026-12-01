@@ -14,6 +14,7 @@ import (
 
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 	"rootyard/internal/projectenv"
+	"rootyard/internal/store"
 )
 
 func TestEnvironmentAppDelegatesDocumentCRUD(t *testing.T) {
@@ -36,6 +37,35 @@ func TestEnvironmentAppDelegatesDocumentCRUD(t *testing.T) {
 	}
 	if len(clone.Config.Presets) != 2 {
 		t.Fatalf("clone = %+v", clone)
+	}
+}
+
+// Break: returning the pre-sync document makes the first user edit stale and hides registered projects.
+func TestAppEnvironmentDocumentSyncsProjects(t *testing.T) {
+	app := newTestApp(t)
+	projectPath := filepath.Join(t.TempDir(), "registered")
+	if err := os.Mkdir(projectPath, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.store.Add(store.Project{Name: "Registered project", Path: projectPath}); err != nil {
+		t.Fatal(err)
+	}
+
+	doc, err := app.GetEnvironmentDocument()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Config.Targets) != 3 {
+		t.Fatalf("synchronized targets = %+v", doc.Config.Targets)
+	}
+	target := doc.Config.Targets[2]
+	if target.Kind != projectenv.TargetDirectory || target.Path != projectPath || target.Name != "Registered project" {
+		t.Fatalf("project scope = %+v", target)
+	}
+	name := "First edit"
+	updated, err := app.SaveEnvironmentPreset(projectenv.SavePresetRequest{Revision: doc.Revision, Name: &name})
+	if err != nil || len(updated.Config.Presets) != 1 {
+		t.Fatalf("post-sync edit = %+v, %v", updated, err)
 	}
 }
 

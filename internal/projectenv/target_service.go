@@ -25,6 +25,11 @@ type DeleteTargetRequest struct {
 	ID       string `json:"id"`
 }
 
+type ProjectScope struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
+}
+
 type TargetCapabilities struct {
 	Git       bool `json:"git"`
 	Codex     bool `json:"codex"`
@@ -111,6 +116,43 @@ func (s *Service) DeleteTarget(ctx context.Context, request DeleteTargetRequest)
 			return nil
 		}
 		return newError(ErrTargetNotFound, "managed target not found", request.ID)
+	})
+}
+
+func (s *Service) SyncProjectScopes(ctx context.Context, scopes []ProjectScope) (Document, error) {
+	doc, err := s.store.Load(ctx)
+	if err != nil {
+		return Document{}, err
+	}
+	existing := make(map[string]bool, len(doc.Config.Targets))
+	for _, target := range doc.Config.Targets {
+		existing[target.Path] = true
+	}
+	missing := make([]ProjectScope, 0, len(scopes))
+	for _, scope := range scopes {
+		path, pathErr := canonicalPathWithoutIO(scope.Path)
+		if pathErr != nil || existing[path] {
+			continue
+		}
+		existing[path] = true
+		scope.Path = path
+		missing = append(missing, scope)
+	}
+	if len(missing) == 0 {
+		return doc, nil
+	}
+	return s.store.Update(ctx, doc.Revision, func(cfg *Config) error {
+		for _, scope := range missing {
+			id, idErr := s.idGenerator("target_")
+			if idErr != nil {
+				return idErr
+			}
+			cfg.Targets = append(cfg.Targets, ManagedTarget{
+				ID: id, Kind: TargetDirectory, Path: scope.Path, Name: scope.Name,
+				CreatedAt: s.now().UTC().Format(time.RFC3339Nano),
+			})
+		}
+		return nil
 	})
 }
 

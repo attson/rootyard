@@ -201,6 +201,66 @@ func TestServiceKeepsMissingDirectoryTargetVisible(t *testing.T) {
 	}
 }
 
+// Break: project synchronization that rewrites existing scopes or drops missing paths loses durable user intent.
+func TestSyncProjectScopesAddsOnlyMissingNormalizedPaths(t *testing.T) {
+	s, doc := targetTestService(t)
+	root := targetTestDirectory(t)
+	existing := filepath.Join(root, "existing")
+	added := filepath.Join(root, "added")
+	missing := filepath.Join(root, "missing")
+	for _, path := range []string{existing, added} {
+		if err := os.Mkdir(path, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	doc, err := s.AddTarget(context.Background(), AddTargetRequest{Revision: doc.Revision, Path: existing, Name: "Custom name"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err = s.store.Update(context.Background(), doc.Revision, func(cfg *Config) error {
+		cfg.Presets = []Preset{{ID: "work", Name: "Work"}}
+		cfg.Targets[2].PresetID = "work"
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	beforeID := doc.Config.Targets[2].ID
+
+	synced, err := s.SyncProjectScopes(context.Background(), []ProjectScope{
+		{Name: "Overwritten", Path: existing + string(filepath.Separator) + "."},
+		{Name: "Added", Path: added},
+		{Name: "Duplicate", Path: filepath.Join(added, ".")},
+		{Name: "Offline", Path: missing},
+		{Name: "Ignored", Path: "   "},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if synced.Revision == doc.Revision || len(synced.Config.Targets) != 5 {
+		t.Fatalf("synced document = %+v", synced)
+	}
+	existingTarget := synced.Config.Targets[2]
+	if existingTarget.ID != beforeID || existingTarget.Name != "Custom name" || existingTarget.PresetID != "work" {
+		t.Fatalf("existing scope changed = %+v", existingTarget)
+	}
+	if got := synced.Config.Targets[3]; got.Kind != TargetDirectory || got.Path != added || got.Name != "Added" {
+		t.Fatalf("added scope = %+v", got)
+	}
+	if got := synced.Config.Targets[4]; got.Kind != TargetDirectory || got.Path != missing || got.Name != "Offline" {
+		t.Fatalf("missing scope = %+v", got)
+	}
+	if view := targetTestView(t, s, synced.Config.Targets[4].ID); view.Capabilities.Available {
+		t.Fatalf("missing scope reported available = %+v", view)
+	}
+
+	repeated, err := s.SyncProjectScopes(context.Background(), []ProjectScope{{Name: "Renamed", Path: added}})
+	if err != nil || !reflect.DeepEqual(repeated, synced) {
+		t.Fatalf("repeat sync = %+v, %v", repeated, err)
+	}
+}
+
 func TestServiceTargetCapabilitiesDetectRepositoriesAndWorktrees(t *testing.T) {
 	s, doc := targetTestService(t)
 	repo := targetTestDirectory(t)
