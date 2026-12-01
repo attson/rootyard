@@ -773,6 +773,7 @@ export default {
       "settingCount": "{count} setting | {count} settings",
       "skillCount": "{count} Skill | {count} Skills",
       "includeSkill": "Include {name}",
+      "includeSkillPackage": "Include package {name}",
       "skillVersion": "{name} · {version}",
       "skillFileCount": "{count} file | {count} files",
       "unavailableSkill": "Unavailable Skill: {id}",

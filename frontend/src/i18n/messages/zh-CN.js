@@ -773,6 +773,7 @@ export default {
       "settingCount": "{count} 个配置项",
       "skillCount": "{count} 个技能",
       "includeSkill": "包含 {name}",
+      "includeSkillPackage": "包含技能包 {name}",
       "skillVersion": "{name} · {version}",
       "skillFileCount": "{count} 个文件",
       "unavailableSkill": "技能不可用：{id}",

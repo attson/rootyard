@@ -48,6 +48,7 @@ const inlineRequest = ref(null)
 const presets = computed(() => props.document.config.presets || [])
 const poolItems = computed(() => props.document.config.pool.items || [])
 const skills = computed(() => props.document.config.resources?.skills || [])
+const skillPackages = computed(() => props.document.config.resources?.skillPackages || [])
 const missingSkillIDs = computed(() => (draft.value?.skillIds || []).filter((id) => !skills.value.some((skill) => skill.id === id)))
 const codexMetadata = Object.fromEntries(codexFieldRows({}).map((row) => [row.key, row]))
 const filtered = computed(() => presets.value.filter((preset) => preset.name.toLowerCase().includes(search.value.toLowerCase())))
@@ -218,7 +219,7 @@ watch(presets, (next) => {
           @create-item="openInlineCreate"
         />
       </div>
-      <EnvironmentPresetSkills v-else-if="tab === 'skills'" v-model="draft.skillIds" :skills="skills" />
+      <EnvironmentPresetSkills v-else-if="tab === 'skills'" v-model="draft.skillIds" :skills="skills" :skill-packages="skillPackages" />
       <div v-else class="usage-list">
         <div><span>{{ t('environments.globalDefaults') }}</span><strong>{{ usage.defaults ? t('environments.presets.referenced') : t('environments.presets.notReferenced') }}</strong></div>
         <div><span>{{ t('environments.directoryRules') }}</span><strong>{{ usage.rules.length }}</strong></div>

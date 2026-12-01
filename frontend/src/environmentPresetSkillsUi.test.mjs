@@ -39,20 +39,20 @@ function compile(name, cache = new Map(), external = {}) {
   return result
 }
 
-function mountSkills(selection = ['review-a', 'build']) {
+function mountSkills(selection = ['review-a', 'build'], skillPackages = []) {
   const i18n = createI18n({ legacy: false, locale: 'en', messages: { en, 'zh-CN': zhCN } })
   let host
   const updates = []
   host = mountVueComponent(compile('environments/EnvironmentPresetSkills.vue'), { props: {
-    skills, modelValue: [...selection],
+    skills, skillPackages, modelValue: [...selection],
     'onUpdate:modelValue': (ids) => { updates.push(ids); host.props.modelValue = ids },
   }, i18n })
   return { host, updates, i18n }
 }
 
-function mountManager(selection = ['review-a', 'build']) {
+function mountManager(selection = ['review-a', 'build'], skillPackages = []) {
   const document = ui.normalizeEnvironmentDocument({ revision: 'rev-7', config: {
-    resources: { skills },
+    resources: { skills, skillPackages },
     pool: { items: [{ id: 'email', adapter: 'git', field: 'user.email', value: 'dev@example.com' }] },
     presets: [{ id: 'work', name: 'Work', git: { 'user.email': { mode: 'set', poolItemId: 'email' } }, codex: { model: { mode: 'clear' } }, skillIds: selection }],
   } })
@@ -66,6 +66,56 @@ function mountManager(selection = ['review-a', 'build']) {
   }, i18n })
   return { host, saves, clones, i18n, document }
 }
+
+const packages = [{
+  id: 'toolchain', name: 'Toolchain', source: 'test:toolchain', version: '2.0.0',
+  members: [
+    { name: 'Review', skillId: 'review-b' },
+    { name: 'Build', skillId: 'build' },
+    { name: 'Missing', skillId: '' },
+  ],
+}]
+
+// Production break: a package checkbox can lose native indeterminate state,
+// persist a package ID, retain an old same-name version, or remove unrelated IDs.
+test('Skill Package selection emits only exact installed member IDs', async () => {
+  const { host, updates, i18n } = mountSkills(['build', 'unrelated'], packages)
+  try {
+    const packageInput = input(host, 'Include package Toolchain')
+    assert.ok(packageInput)
+    assert.equal(packageInput.props.type, 'checkbox')
+    assert.equal(packageInput.props.checked, false)
+    assert.equal(packageInput.props.indeterminate, true)
+    const missing = input(host, 'Include Missing')
+    assert.equal(missing.props.disabled, true)
+    assert.match(host.visibleText(), /Not installed/)
+
+    packageInput.props.onChange({ target: { checked: true } }); await flush()
+    assert.deepEqual(updates.at(-1), ['build', 'review-b', 'unrelated'])
+    assert.equal(input(host, 'Include package Toolchain').props.checked, true)
+    assert.equal(input(host, 'Include package Toolchain').props.indeterminate, false)
+    assert.equal(input(host, 'Review · fedcba987654').props.checked, true)
+
+    input(host, 'Include package Toolchain').props.onChange({ target: { checked: false } }); await flush()
+    assert.deepEqual(updates.at(-1), ['unrelated'])
+    assert.match(host.visibleText(), /Toolchain/)
+
+    i18n.global.locale.value = 'zh-CN'; await flush()
+    assert.ok(input(host, '包含技能包 Toolchain'))
+  } finally { host.unmount() }
+})
+
+test('Preset Save expands package selection without sending package identifiers', async () => {
+  const { host, saves } = mountManager(['build'], packages)
+  try {
+    await click(host, 'Skills')
+    input(host, 'Include package Toolchain').props.onChange({ target: { checked: true } }); await flush()
+    await click(host, 'Save')
+    assert.deepEqual(saves[0].skillIds, ['build', 'review-b'])
+    assert.equal(Object.hasOwn(saves[0], 'skillPackageIds'), false)
+    assert.equal(Object.hasOwn(saves[0], 'skillPackages'), false)
+  } finally { host.unmount() }
+})
 
 // Production break: grouping/search can hide one version or match descriptions instead of the Skill name.
 test('Skills editor groups versions by name and searches complete name groups', async () => {
