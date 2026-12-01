@@ -17,6 +17,7 @@ import UpdateBanner from './components/UpdateBanner.vue'
 import ComposeDetail from './components/ComposeDetail.vue'
 import ContainerPanel from './components/ContainerPanel.vue'
 import EnvironmentWorkspace from './components/environments/EnvironmentWorkspace.vue'
+import EnvironmentHeaderStatus from './components/environments/EnvironmentHeaderStatus.vue'
 import ConfirmDialog from './components/ConfirmDialog.vue'
 import SettingsDialog from './components/SettingsDialog.vue'
 import ContextMenu from './components/ui/ContextMenu.vue'
@@ -62,6 +63,7 @@ let branchUpdateRevision = 0
 const activeTab = ref('projects') // 'projects' | 'containers' | 'environments'
 const dockerAvailable = ref(true)
 const containerSummary = ref({ total: 0, running: 0, exited: 0 })
+const environmentSummary = ref({ phase: 'loading' })
 const confirm = ref({ show: false, kind: '', payload: null, danger: true })
 const confirmPresentation = computed(() => confirmationPresentation(confirm.value, t))
 const containerPanelRef = ref(null)
@@ -484,6 +486,7 @@ onUnmounted(() => {
           @click="toggleStatusFilter('exited')"
         >{{ t('status.exitedCount', { count: summaryExitedCount }) }}</AppPill>
       </div>
+      <EnvironmentHeaderStatus v-else :summary="environmentSummary" />
       <div class="top-actions">
         <ThemeToggle />
         <AppButton variant="secondary" size="sm" icon-only :title="t('accessibility.settings')" :aria-label="t('accessibility.settings')" @click="openSettings">
@@ -527,7 +530,7 @@ onUnmounted(() => {
           @branch-changed="onBranchChanged" />
       </template>
       <ContainerPanel v-else-if="activeTab === 'containers'" ref="containerPanelRef" :projects="projects" @confirm-remove="onConfirmRemove" @summary="onContainerSummary" />
-      <EnvironmentWorkspace v-else />
+      <EnvironmentWorkspace v-else @summary="environmentSummary = $event" />
     </main>
   </div>
 

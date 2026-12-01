@@ -27,6 +27,37 @@ type serviceAdapter struct {
 	snapshots          map[string]Snapshot
 }
 
+type poolDefaultsServiceAdapter struct {
+	*serviceAdapter
+	snapshot            Snapshot
+	err                 error
+	repositorySnapshots map[string]Snapshot
+}
+
+func (a *poolDefaultsServiceAdapter) InspectPoolDefaults(ctx context.Context) (Snapshot, error) {
+	if err := ctx.Err(); err != nil {
+		return Snapshot{}, err
+	}
+	if a.err != nil {
+		return Snapshot{}, a.err
+	}
+	return a.snapshot, nil
+}
+
+func (a *poolDefaultsServiceAdapter) InspectPoolRepository(ctx context.Context, path string) (Snapshot, error) {
+	if err := ctx.Err(); err != nil {
+		return Snapshot{}, err
+	}
+	if snapshot, ok := a.repositorySnapshots[path]; ok {
+		return snapshot, nil
+	}
+	target, err := a.Identify(ctx, path)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	return a.Inspect(ctx, target)
+}
+
 func (a *serviceAdapter) Name() string {
 	if a.name != "" {
 		return a.name
@@ -141,8 +172,8 @@ func TestServiceSavePresetUpsertsConcreteRequestValuesAsReferences(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(saved.Config.Pool.Items) != 2 {
-		t.Fatalf("pool = %+v", saved.Config.Pool.Items)
+	if len(saved.Config.Resources.Settings) != 2 {
+		t.Fatalf("pool = %+v", saved.Config.Resources.Settings)
 	}
 	preset := saved.Config.Presets[0]
 	for key, intent := range map[string]FieldIntent{
@@ -161,8 +192,8 @@ func TestServiceSavePresetUpsertsConcreteRequestValuesAsReferences(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(updated.Config.Pool.Items) != 2 {
-		t.Fatalf("duplicate concrete request created pool items: %+v", updated.Config.Pool.Items)
+	if len(updated.Config.Resources.Settings) != 2 {
+		t.Fatalf("duplicate concrete request created pool items: %+v", updated.Config.Resources.Settings)
 	}
 }
 
@@ -181,7 +212,7 @@ func TestServiceSavePresetConcreteValueRestoresIgnoredIdentity(t *testing.T) {
 	}
 	ignored, err := service.IgnorePoolItem(ctx, IgnorePoolItemRequest{
 		Revision: created.Revision,
-		ID:       created.Config.Pool.Items[0].ID,
+		ID:       created.Config.Resources.Settings[0].ID,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -195,7 +226,7 @@ func TestServiceSavePresetConcreteValueRestoresIgnoredIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(saved.Config.Pool.Items) != 1 || len(saved.Config.Pool.Ignored) != 0 || saved.Config.Presets[0].Git["user.email"].PoolItemID == "" {
+	if len(saved.Config.Resources.Settings) != 1 || len(saved.Config.Resources.IgnoredSettings) != 0 || saved.Config.Presets[0].Git["user.email"].PoolItemID == "" {
 		t.Fatalf("config = %+v", saved.Config)
 	}
 }
@@ -217,16 +248,16 @@ func TestServicePoolLifecycleAndIgnoreRestore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(created.Config.Pool.Items) != 1 || created.Config.Pool.Items[0].Name != "Company email" {
-		t.Fatalf("created pool = %+v", created.Config.Pool)
+	if len(created.Config.Resources.Settings) != 1 || created.Config.Resources.Settings[0].Name != "Company email" {
+		t.Fatalf("created pool = %+v", created.Config.Resources)
 	}
-	item := created.Config.Pool.Items[0]
+	item := created.Config.Resources.Settings[0]
 	ignored, err := service.IgnorePoolItem(ctx, IgnorePoolItemRequest{Revision: created.Revision, ID: item.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(ignored.Config.Pool.Items) != 0 || len(ignored.Config.Pool.Ignored) != 1 {
-		t.Fatalf("ignored pool = %+v", ignored.Config.Pool)
+	if len(ignored.Config.Resources.Settings) != 0 || len(ignored.Config.Resources.IgnoredSettings) != 1 {
+		t.Fatalf("ignored pool = %+v", ignored.Config.Resources)
 	}
 	restored, err := service.RestoreIgnoredPoolItem(ctx, RestoreIgnoredPoolItemRequest{
 		Revision: ignored.Revision,
@@ -238,11 +269,11 @@ func TestServicePoolLifecycleAndIgnoreRestore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(restored.Config.Pool.Items) != 1 || len(restored.Config.Pool.Ignored) != 0 {
-		t.Fatalf("restored pool = %+v", restored.Config.Pool)
+	if len(restored.Config.Resources.Settings) != 1 || len(restored.Config.Resources.IgnoredSettings) != 0 {
+		t.Fatalf("restored pool = %+v", restored.Config.Resources)
 	}
-	if restored.Config.Pool.Items[0].ID == item.ID || restored.Config.Pool.Items[0].Name != "Restored email" {
-		t.Fatalf("restored item = %+v", restored.Config.Pool.Items[0])
+	if restored.Config.Resources.Settings[0].ID == item.ID || restored.Config.Resources.Settings[0].Name != "Restored email" {
+		t.Fatalf("restored item = %+v", restored.Config.Resources.Settings[0])
 	}
 }
 
@@ -259,7 +290,7 @@ func TestServicePoolEditDeleteAndDuplicateProtection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	item := created.Config.Pool.Items[0]
+	item := created.Config.Resources.Settings[0]
 	if _, err := service.SavePoolItem(ctx, SavePoolItemRequest{
 		Revision: created.Revision,
 		Adapter:  adapterPointer(AdapterCodex),
@@ -280,7 +311,7 @@ func TestServicePoolEditDeleteAndDuplicateProtection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	editedItem := edited.Config.Pool.Items[0]
+	editedItem := edited.Config.Resources.Settings[0]
 	if editedItem.Value != "gpt-6-mini" || editedItem.Name != "Fast model" || editedItem.CreatedAt != item.CreatedAt || editedItem.UpdatedAt == item.UpdatedAt {
 		t.Fatalf("edited item = %+v", editedItem)
 	}
@@ -288,8 +319,8 @@ func TestServicePoolEditDeleteAndDuplicateProtection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(deleted.Config.Pool.Items) != 0 {
-		t.Fatalf("items = %+v", deleted.Config.Pool.Items)
+	if len(deleted.Config.Resources.Settings) != 0 {
+		t.Fatalf("items = %+v", deleted.Config.Resources.Settings)
 	}
 }
 
@@ -306,7 +337,7 @@ func TestServicePoolInUseAllowsMetadataOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	item := saved.Config.Pool.Items[0]
+	item := saved.Config.Resources.Settings[0]
 	metadata, err := service.SavePoolItem(ctx, SavePoolItemRequest{
 		Revision: saved.Revision,
 		ID:       item.ID,
@@ -315,8 +346,8 @@ func TestServicePoolInUseAllowsMetadataOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if metadata.Config.Pool.Items[0].Name != "Company email" {
-		t.Fatalf("item = %+v", metadata.Config.Pool.Items[0])
+	if metadata.Config.Resources.Settings[0].Name != "Company email" {
+		t.Fatalf("item = %+v", metadata.Config.Resources.Settings[0])
 	}
 	for name, mutate := range map[string]func() error{
 		"identity edit": func() error {
@@ -360,7 +391,7 @@ func TestServiceReplacePoolItemMigratesConfirmedReferencesAtomically(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	source := doc.Config.Pool.Items[0]
+	source := doc.Config.Resources.Settings[0]
 	firstID := doc.Config.Presets[0].ID
 	secondID := doc.Config.Presets[1].ID
 	partial, err := service.ReplacePoolItem(ctx, ReplacePoolItemRequest{
@@ -371,8 +402,8 @@ func TestServiceReplacePoolItemMigratesConfirmedReferencesAtomically(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(partial.Config.Pool.Items) != 2 {
-		t.Fatalf("items = %+v", partial.Config.Pool.Items)
+	if len(partial.Config.Resources.Settings) != 2 {
+		t.Fatalf("items = %+v", partial.Config.Resources.Settings)
 	}
 	targetID := partial.Config.Presets[0].Git["user.email"].PoolItemID
 	if targetID == source.ID || partial.Config.Presets[1].Git["user.email"].PoolItemID != source.ID {
@@ -400,8 +431,8 @@ func TestServiceReplacePoolItemMigratesConfirmedReferencesAtomically(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(finished.Config.Pool.Items) != 1 || finished.Config.Pool.Items[0].ID != targetID {
-		t.Fatalf("items = %+v", finished.Config.Pool.Items)
+	if len(finished.Config.Resources.Settings) != 1 || finished.Config.Resources.Settings[0].ID != targetID {
+		t.Fatalf("items = %+v", finished.Config.Resources.Settings)
 	}
 	for _, preset := range finished.Config.Presets {
 		if preset.Git["user.email"].PoolItemID != targetID {
@@ -534,7 +565,7 @@ func TestServiceScanImportsOnlyWhitelistedMainConfigValues(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := service.Scan(ctx, ScanRequest{Revision: doc.Revision, CollectPool: true}, nil)
+	result, err := service.Scan(ctx, ScanRequest{RepositoryRoots: []string{root}, Revision: doc.Revision, CollectPool: true}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -546,18 +577,161 @@ func TestServiceScanImportsOnlyWhitelistedMainConfigValues(t *testing.T) {
 		t.Fatal(err)
 	}
 	identities := map[string]bool{}
-	for _, item := range after.Config.Pool.Items {
+	for _, item := range after.Config.Resources.Settings {
 		identities[poolIdentity(item.Adapter, item.Field, item.Value)] = true
 	}
 	if !identities[poolIdentity(AdapterGit, "user.email", "main@example.com")] ||
 		!identities[poolIdentity(AdapterCodex, "sandbox_mode", "workspace-write")] ||
 		len(identities) != 2 {
-		t.Fatalf("pool items = %+v", after.Config.Pool.Items)
+		t.Fatalf("pool items = %+v", after.Config.Resources.Settings)
+	}
+}
+
+func TestServicePoolScanImportsGlobalGitDefaultsAndRepositoryOverrides(t *testing.T) {
+	root := t.TempDir()
+	repo := filepath.Join(root, "repo")
+	makeRepositoryMarker(t, repo, false)
+	canonicalRepo := canonicalTestPath(t, repo)
+	gitTarget := Target{Adapter: "git", ID: "git-target", WorktreePath: canonicalRepo, ConfigPath: filepath.Join(canonicalRepo, ".git", "config")}
+	gitAdapter := &poolDefaultsServiceAdapter{
+		serviceAdapter: &serviceAdapter{
+			name:    "git",
+			targets: map[string]Target{canonicalRepo: gitTarget},
+			snapshots: map[string]Snapshot{"git-target": {Values: map[string][]OriginValue{
+				"user.email": {{Value: "local@example.com", MainConfig: true}},
+			}}},
+		},
+		snapshot: Snapshot{Values: map[string][]OriginValue{
+			"user.name":  {{Value: "Global User", MainConfig: true}},
+			"user.email": {{Value: "global@example.com", MainConfig: true}},
+		}},
+	}
+	service, _ := newTestEnvironmentService(t, gitAdapter)
+	doc, err := service.GetDocument(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	result, err := service.Scan(context.Background(), ScanRequest{
+		RepositoryRoots: []string{root},
+		Revision:        doc.Revision,
+		CollectPool:     true,
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.PoolImport == nil || len(result.PoolImport.AddedItemIDs) != 3 {
+		t.Fatalf("result = %+v", result)
+	}
+	after, err := service.GetDocument(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	identities := map[string]bool{}
+	for _, item := range after.Config.Resources.Settings {
+		identities[poolIdentity(item.Adapter, item.Field, item.Value)] = true
+	}
+	for _, identity := range []string{
+		poolIdentity(AdapterGit, "user.name", "Global User"),
+		poolIdentity(AdapterGit, "user.email", "global@example.com"),
+		poolIdentity(AdapterGit, "user.email", "local@example.com"),
+	} {
+		if !identities[identity] {
+			t.Fatalf("missing %q in pool items %+v", identity, after.Config.Resources.Settings)
+		}
+	}
+}
+
+func TestServicePoolScanWarnsOnGlobalDefaultsErrorAndKeepsRepositoryValues(t *testing.T) {
+	root := t.TempDir()
+	repo := filepath.Join(root, "repo")
+	makeRepositoryMarker(t, repo, false)
+	canonicalRepo := canonicalTestPath(t, repo)
+	gitTarget := Target{Adapter: "git", ID: "git-target", WorktreePath: canonicalRepo, ConfigPath: filepath.Join(canonicalRepo, ".git", "config")}
+	gitAdapter := &poolDefaultsServiceAdapter{
+		serviceAdapter: &serviceAdapter{
+			name: "git",
+		},
+		err: errors.New("broken global config"),
+		repositorySnapshots: map[string]Snapshot{canonicalRepo: {
+			Target: gitTarget,
+			Values: map[string][]OriginValue{
+				"user.email": {{Value: "local@example.com", MainConfig: true}},
+			},
+		}},
+	}
+	service, _ := newTestEnvironmentService(t, gitAdapter)
+	doc, err := service.GetDocument(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	result, err := service.Scan(context.Background(), ScanRequest{
+		RepositoryRoots: []string{root},
+		Revision:        doc.Revision,
+		CollectPool:     true,
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.PoolImport == nil || len(result.PoolImport.AddedItemIDs) != 1 {
+		t.Fatalf("result = %+v", result)
+	}
+	if len(result.Warnings) != 1 || result.Warnings[0].Code != ErrScanWarning ||
+		result.Warnings[0].Path != "" || !strings.Contains(result.Warnings[0].Detail, "broken global config") {
+		t.Fatalf("warnings = %+v", result.Warnings)
+	}
+}
+
+func TestServicePoolScanUsesExplicitRootsWithoutMutatingRuleScanState(t *testing.T) {
+	root := t.TempDir()
+	repo := filepath.Join(root, "repo")
+	makeRepositoryMarker(t, repo, false)
+	canonicalRepo := canonicalTestPath(t, repo)
+	gitTarget := Target{Adapter: "git", ID: "git-target", WorktreePath: canonicalRepo, ConfigPath: filepath.Join(canonicalRepo, ".git", "config")}
+	gitAdapter := &serviceAdapter{
+		name:    "git",
+		targets: map[string]Target{canonicalRepo: gitTarget},
+		snapshots: map[string]Snapshot{"git-target": {Values: map[string][]OriginValue{
+			"user.email": {{Value: "local@example.com", MainConfig: true}},
+		}}},
+	}
+	service, _ := newTestEnvironmentService(t, gitAdapter)
+	ctx := context.Background()
+	doc, err := service.GetDocument(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	result, err := service.Scan(ctx, ScanRequest{
+		RepositoryRoots: []string{root},
+		Revision:        doc.Revision,
+		CollectPool:     true,
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.PoolImport == nil || len(result.PoolImport.AddedItemIDs) != 1 {
+		t.Fatalf("result = %+v", result)
+	}
+	after, err := service.GetDocument(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(after.Config.Rules) != 0 || len(after.Config.Resources.Settings) != 1 || after.Config.Resources.Settings[0].Value != "local@example.com" {
+		t.Fatalf("document = %+v", after)
+	}
+	state, err := service.State(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(state.RuleScans) != 0 || len(state.Repositories) != 0 {
+		t.Fatalf("pool scan mutated rule scan state: %+v", state)
 	}
 }
 
 func TestServiceScanDeduplicatesExactPoolIdentities(t *testing.T) {
-	service, _, revision := newPoolScanService(t, map[string]Snapshot{
+	service, repo, revision := newPoolScanService(t, map[string]Snapshot{
 		"git-target": {Values: map[string][]OriginValue{
 			"user.email": {
 				{Value: "same@example.com", MainConfig: true},
@@ -565,7 +739,7 @@ func TestServiceScanDeduplicatesExactPoolIdentities(t *testing.T) {
 			},
 		}},
 	})
-	result, err := service.Scan(context.Background(), ScanRequest{Revision: revision, CollectPool: true}, nil)
+	result, err := service.Scan(context.Background(), ScanRequest{RepositoryRoots: []string{repo}, Revision: revision, CollectPool: true}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -576,25 +750,25 @@ func TestServiceScanDeduplicatesExactPoolIdentities(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(doc.Config.Pool.Items) != 1 {
-		t.Fatalf("pool items = %+v", doc.Config.Pool.Items)
+	if len(doc.Config.Resources.Settings) != 1 {
+		t.Fatalf("pool items = %+v", doc.Config.Resources.Settings)
 	}
 }
 
 func TestServiceScanCountsExistingPoolIdentities(t *testing.T) {
-	service, _, revision := newPoolScanService(t, map[string]Snapshot{
+	service, repo, revision := newPoolScanService(t, map[string]Snapshot{
 		"git-target": {Values: map[string][]OriginValue{
 			"user.email": {{Value: "same@example.com", MainConfig: true}},
 		}},
 	})
-	if _, err := service.Scan(context.Background(), ScanRequest{Revision: revision, CollectPool: true}, nil); err != nil {
+	if _, err := service.Scan(context.Background(), ScanRequest{RepositoryRoots: []string{repo}, Revision: revision, CollectPool: true}, nil); err != nil {
 		t.Fatal(err)
 	}
 	doc, err := service.GetDocument(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := service.Scan(context.Background(), ScanRequest{Revision: doc.Revision, CollectPool: true}, nil)
+	result, err := service.Scan(context.Background(), ScanRequest{RepositoryRoots: []string{repo}, Revision: doc.Revision, CollectPool: true}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -604,12 +778,12 @@ func TestServiceScanCountsExistingPoolIdentities(t *testing.T) {
 }
 
 func TestServiceScanCountsIgnoredPoolIdentitiesWithoutReadding(t *testing.T) {
-	service, _, revision := newPoolScanService(t, map[string]Snapshot{
+	service, repo, revision := newPoolScanService(t, map[string]Snapshot{
 		"git-target": {Values: map[string][]OriginValue{
 			"user.email": {{Value: "ignored@example.com", MainConfig: true}},
 		}},
 	})
-	if _, err := service.Scan(context.Background(), ScanRequest{Revision: revision, CollectPool: true}, nil); err != nil {
+	if _, err := service.Scan(context.Background(), ScanRequest{RepositoryRoots: []string{repo}, Revision: revision, CollectPool: true}, nil); err != nil {
 		t.Fatal(err)
 	}
 	doc, err := service.GetDocument(context.Background())
@@ -618,12 +792,12 @@ func TestServiceScanCountsIgnoredPoolIdentitiesWithoutReadding(t *testing.T) {
 	}
 	doc, err = service.IgnorePoolItem(context.Background(), IgnorePoolItemRequest{
 		Revision: doc.Revision,
-		ID:       doc.Config.Pool.Items[0].ID,
+		ID:       doc.Config.Resources.Settings[0].ID,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := service.Scan(context.Background(), ScanRequest{Revision: doc.Revision, CollectPool: true}, nil)
+	result, err := service.Scan(context.Background(), ScanRequest{RepositoryRoots: []string{repo}, Revision: doc.Revision, CollectPool: true}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -634,8 +808,8 @@ func TestServiceScanCountsIgnoredPoolIdentitiesWithoutReadding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(after.Config.Pool.Items) != 0 || len(after.Config.Pool.Ignored) != 1 {
-		t.Fatalf("pool = %+v", after.Config.Pool)
+	if len(after.Config.Resources.Settings) != 0 || len(after.Config.Resources.IgnoredSettings) != 1 {
+		t.Fatalf("pool = %+v", after.Config.Resources)
 	}
 }
 
@@ -646,7 +820,7 @@ func TestServiceScanReportsInspectErrorAndContinuesOtherAdapters(t *testing.T) {
 		}},
 	})
 	service.adapters[0].(*serviceAdapter).inspectErr = errors.New("broken Git config")
-	result, err := service.Scan(context.Background(), ScanRequest{Revision: revision, CollectPool: true}, nil)
+	result, err := service.Scan(context.Background(), ScanRequest{RepositoryRoots: []string{repo}, Revision: revision, CollectPool: true}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -660,13 +834,13 @@ func TestServiceScanReportsInspectErrorAndContinuesOtherAdapters(t *testing.T) {
 }
 
 func TestServiceScanCancellationDoesNotMutatePool(t *testing.T) {
-	service, _, revision := newPoolScanService(t, nil)
+	service, repo, revision := newPoolScanService(t, nil)
 	ctx, cancel := context.WithCancel(context.Background())
 	service.adapters[0].(*serviceAdapter).inspectFunc = func(context.Context, Target) (Snapshot, error) {
 		cancel()
 		return Snapshot{}, ctx.Err()
 	}
-	result, err := service.Scan(ctx, ScanRequest{Revision: revision, CollectPool: true}, nil)
+	result, err := service.Scan(ctx, ScanRequest{RepositoryRoots: []string{repo}, Revision: revision, CollectPool: true}, nil)
 	if !errors.Is(err, context.Canceled) || !result.Canceled {
 		t.Fatalf("result = %+v, err = %v", result, err)
 	}
@@ -674,13 +848,13 @@ func TestServiceScanCancellationDoesNotMutatePool(t *testing.T) {
 	if loadErr != nil {
 		t.Fatal(loadErr)
 	}
-	if len(doc.Config.Pool.Items) != 0 {
-		t.Fatalf("pool items = %+v", doc.Config.Pool.Items)
+	if len(doc.Config.Resources.Settings) != 0 {
+		t.Fatalf("pool items = %+v", doc.Config.Resources.Settings)
 	}
 }
 
 func TestServiceScanRejectsStaleRevisionWithoutPoolAdditions(t *testing.T) {
-	service, _, staleRevision := newPoolScanService(t, map[string]Snapshot{
+	service, repo, staleRevision := newPoolScanService(t, map[string]Snapshot{
 		"git-target": {Values: map[string][]OriginValue{
 			"user.email": {{Value: "candidate@example.com", MainConfig: true}},
 		}},
@@ -696,7 +870,7 @@ func TestServiceScanRejectsStaleRevisionWithoutPoolAdditions(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	result, err := service.Scan(context.Background(), ScanRequest{Revision: staleRevision, CollectPool: true}, nil)
+	result, err := service.Scan(context.Background(), ScanRequest{RepositoryRoots: []string{repo}, Revision: staleRevision, CollectPool: true}, nil)
 	if !IsCode(err, ErrEnvironmentStale) || result.PoolImport != nil {
 		t.Fatalf("result = %+v, err = %v", result, err)
 	}
@@ -704,8 +878,8 @@ func TestServiceScanRejectsStaleRevisionWithoutPoolAdditions(t *testing.T) {
 	if loadErr != nil {
 		t.Fatal(loadErr)
 	}
-	if len(doc.Config.Pool.Items) != 1 || doc.Config.Pool.Items[0].Field != field {
-		t.Fatalf("pool items = %+v", doc.Config.Pool.Items)
+	if len(doc.Config.Resources.Settings) != 1 || doc.Config.Resources.Settings[0].Field != field {
+		t.Fatalf("pool items = %+v", doc.Config.Resources.Settings)
 	}
 }
 
@@ -728,7 +902,7 @@ func TestServiceScanDoesNotMutatePoolWithoutExplicitCollection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if doc.Revision != revision || len(doc.Config.Pool.Items) != 0 {
+	if doc.Revision != revision || len(doc.Config.Resources.Settings) != 0 {
 		t.Fatalf("document = %+v", doc)
 	}
 }

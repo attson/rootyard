@@ -6,7 +6,7 @@ import AppButton from '../ui/AppButton.vue'
 import AppIcon from '../ui/AppIcon.vue'
 import CodexEnvironmentFieldEditor from './CodexEnvironmentFieldEditor.vue'
 import EnvironmentFieldEditor from './EnvironmentFieldEditor.vue'
-import { isEnvironmentStaleError, mergeCodexFields, validateDefaultsDraft, validateRuleDraft } from '../../projectEnvironmentUi.js'
+import { isEnvironmentStaleError, mergeCodexFields, ruleInheritedFields, validateDefaultsDraft, validateRuleDraft } from '../../projectEnvironmentUi.js'
 
 const { t } = useI18n()
 
@@ -36,15 +36,11 @@ const draftName = computed({
   get: () => isDefaults.value ? t('environments.globalDefaults') : draft.value?.name || '',
   set: (name) => { if (draft.value && !isDefaults.value) draft.value.name = name },
 })
-const presetCodex = (id) => presets.value.find((preset) => preset.id === id)?.codex || {}
-const effectiveDefaultsCodex = computed(() => mergeCodexFields(
-  presetCodex(props.document.config.defaults.presetId),
-  props.document.config.defaults.codex,
-))
+const inheritedFields = computed(() => ruleInheritedFields(props.document, draft.value || {}, isDefaults.value))
 const effectiveCodex = computed(() => {
   if (!draft.value) return {}
-  if (isDefaults.value) return mergeCodexFields(presetCodex(draft.value.presetId), draft.value.codex)
-  return mergeCodexFields(effectiveDefaultsCodex.value, presetCodex(draft.value.presetId), draft.value.codex)
+  const inherited = Object.fromEntries(Object.entries(inheritedFields.value.codex).map(([key, field]) => [key, field.intent]))
+  return mergeCodexFields(inherited, draft.value.codex)
 })
 const validation = computed(() => isDefaults.value
   ? validateDefaultsDraft({ git: draft.value?.git || {}, codex: draft.value?.codex || {} })
@@ -184,8 +180,8 @@ selectDefaults()
         </div>
         <div class="rule-options">
           <div class="segmented" :aria-label="t('environments.rules.scope')">
-            <button type="button" :class="{ active: !draft.recursive }" @click="draft.recursive = false">{{ t('environments.rules.exact') }}</button>
-            <button type="button" :class="{ active: draft.recursive }" @click="draft.recursive = true">{{ t('environments.rules.recursive') }}</button>
+            <button type="button" :aria-pressed="!draft.recursive" :class="{ active: !draft.recursive }" @click="draft.recursive = false">{{ t('environments.rules.exact') }}</button>
+            <button type="button" :aria-pressed="draft.recursive" :class="{ active: draft.recursive }" @click="draft.recursive = true">{{ t('environments.rules.recursive') }}</button>
           </div>
           <label><input v-model="draft.autoDiscover" type="checkbox"> {{ t('environments.rules.autoDiscover') }}</label>
           <span>{{ t('environments.rules.matched', { count: matchedCount }) }}</span>
@@ -194,7 +190,7 @@ selectDefaults()
 
       <label class="preset-row">
         <span>{{ t('environments.rules.preset') }}</span>
-        <select v-model="draft.presetId">
+        <select v-model="draft.presetId" :aria-label="t('environments.rules.preset')">
           <option value="">{{ t('environments.rules.noPreset') }}</option>
           <option v-for="preset in presets" :key="preset.id" :value="preset.id">{{ preset.name }}</option>
         </select>
@@ -203,11 +199,12 @@ selectDefaults()
         <button type="button" role="tab" :aria-selected="fieldTab === 'git'" :class="{ active: fieldTab === 'git' }" @click="fieldTab = 'git'">{{ t('environments.fields.git') }}</button>
         <button type="button" role="tab" :aria-selected="fieldTab === 'codex'" :class="{ active: fieldTab === 'codex' }" @click="fieldTab = 'codex'">{{ t('environments.fields.codex') }}</button>
       </div>
-      <EnvironmentFieldEditor v-if="fieldTab === 'git'" v-model="draft.git" />
+      <EnvironmentFieldEditor v-if="fieldTab === 'git'" v-model="draft.git" :inherited-fields="inheritedFields.git" />
       <CodexEnvironmentFieldEditor
         v-else
         v-model="draft.codex"
         :effective-fields="effectiveCodex"
+        :inherited-fields="inheritedFields.codex"
         :model-suggestions="modelSuggestions"
       />
     </div>
@@ -236,12 +233,12 @@ selectDefaults()
 .segmented { display: flex; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; }
 .segmented button { height: 28px; border: 0; border-right: 1px solid var(--border); background: transparent; color: var(--text-muted); cursor: pointer; }
 .segmented button:last-child { border-right: 0; }
-.segmented button.active { background: var(--elevated); color: var(--text); }
+.segmented button.active { background: var(--selection-bg); color: var(--selection-fg); box-shadow: inset 0 -2px var(--selection-border); font-weight: var(--fw-semibold); }
 .preset-row { display: grid; grid-template-columns: 130px minmax(180px, 320px); align-items: center; gap: var(--space-6); padding: var(--space-6) 0; border-top: 1px solid var(--border); }
 .field-tabs { width: fit-content; display: flex; margin: var(--space-5) 0; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; }
 .field-tabs button { min-width: 72px; height: 28px; border: 0; border-right: 1px solid var(--border); background: transparent; color: var(--text-muted); cursor: pointer; }
 .field-tabs button:last-child { border-right: 0; }
-.field-tabs button.active { background: var(--elevated); color: var(--text); }
+.field-tabs button.active { background: var(--selection-bg); color: var(--selection-fg); box-shadow: inset 0 -2px var(--selection-border); font-weight: var(--fw-semibold); }
 .conflict-banner, .rule-message { margin-top: var(--space-5); padding: var(--space-4) var(--space-5); border-left: 2px solid var(--warning); color: var(--text-secondary); }
 @media (max-width: 820px) { .rule-layout { grid-template-columns: 200px minmax(0, 1fr); } .rule-heading { align-items: flex-start; flex-direction: column; } }
 </style>

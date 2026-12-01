@@ -24,6 +24,9 @@ html[data-theme="dark"] {
   --accent-strong: #34d399;
   --accent-fg: #ffffff;
   --accent-line: #0d9668;
+  --selection-bg: rgba(16, 185, 129, .18);
+  --selection-fg: #6ee7b7;
+  --selection-border: #10b981;
 
   /* Primary button */
   --primary: #10b981;

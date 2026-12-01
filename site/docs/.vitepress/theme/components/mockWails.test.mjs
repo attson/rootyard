@@ -71,9 +71,9 @@ test('mock file bridge returns editable bytes and metadata for selected files', 
 
 test('mock environment reads and edits remain cloned in-memory documents', async () => {
   let document = await mock.GetEnvironmentDocument()
-  assert.equal(document.config.version, 2)
-  assert.ok(document.config.pool.items.length >= 3)
-  assert.ok(document.config.pool.ignored.length >= 1)
+  assert.equal(document.config.version, 3)
+  assert.ok(document.config.resources.settings.length >= 3)
+  assert.ok(document.config.resources.ignoredSettings.length >= 1)
   const initialPresetCount = document.config.presets.length
   const initialRuleCount = document.config.rules.length
   document.config.presets.push({ id: 'not-saved' })
@@ -120,12 +120,12 @@ test('mock configuration pool supports revisioned CRUD and reference replacement
     name: 'Demo signing key',
     description: '',
   })
-  const created = document.config.pool.items.find((item) => item.value === 'DEMO-SIGNING-KEY')
+  const created = document.config.resources.settings.find((item) => item.value === 'DEMO-SIGNING-KEY')
   assert.ok(created?.id)
 
   document = await mock.IgnoreEnvironmentPoolItem({ revision: document.revision, id: created.id })
-  assert.equal(document.config.pool.items.some((item) => item.id === created.id), false)
-  assert.ok(document.config.pool.ignored.some((item) => item.value === 'DEMO-SIGNING-KEY'))
+  assert.equal(document.config.resources.settings.some((item) => item.id === created.id), false)
+  assert.ok(document.config.resources.ignoredSettings.some((item) => item.value === 'DEMO-SIGNING-KEY'))
 
   document = await mock.RestoreIgnoredEnvironmentPoolItem({
     revision: document.revision,
@@ -133,7 +133,7 @@ test('mock configuration pool supports revisioned CRUD and reference replacement
     field: 'user.signingKey',
     value: 'DEMO-SIGNING-KEY',
   })
-  assert.ok(document.config.pool.items.some((item) => item.value === 'DEMO-SIGNING-KEY'))
+  assert.ok(document.config.resources.settings.some((item) => item.value === 'DEMO-SIGNING-KEY'))
 
   document = await mock.ReplaceEnvironmentPoolItem({
     revision: document.revision,
@@ -146,10 +146,10 @@ test('mock configuration pool supports revisioned CRUD and reference replacement
     presetIds: ['preset-acme'],
     deleteSource: false,
   })
-  const replacement = document.config.pool.items.find((item) => item.value === 'engineering@acme.test')
+  const replacement = document.config.resources.settings.find((item) => item.value === 'engineering@acme.test')
   assert.notEqual(replacement.id, 'pool-email')
   assert.equal(document.config.presets.find((item) => item.id === 'preset-acme').git['user.email'].poolItemId, replacement.id)
-  assert.ok(document.config.pool.items.some((item) => item.id === 'pool-email'))
+  assert.ok(document.config.resources.settings.some((item) => item.id === 'pool-email'))
 
   const beforeFailedReplacement = structuredClone(document)
   await assert.rejects(mock.ReplaceEnvironmentPoolItem({
@@ -176,7 +176,7 @@ test('mock pool save reactivates an ignored identity without leaving overlap', a
     name: '',
     description: '',
   })
-  const created = document.config.pool.items.find((item) => item.value === 'REACTIVATE-SIGNING-KEY')
+  const created = document.config.resources.settings.find((item) => item.value === 'REACTIVATE-SIGNING-KEY')
   document = await mock.IgnoreEnvironmentPoolItem({ revision: document.revision, id: created.id })
 
   document = await mock.SaveEnvironmentPoolItem({
@@ -188,8 +188,8 @@ test('mock pool save reactivates an ignored identity without leaving overlap', a
     description: '',
   })
 
-  assert.equal(document.config.pool.items.filter((item) => item.value === 'REACTIVATE-SIGNING-KEY').length, 1)
-  assert.equal(document.config.pool.ignored.some((item) => item.value === 'REACTIVATE-SIGNING-KEY'), false)
+  assert.equal(document.config.resources.settings.filter((item) => item.value === 'REACTIVATE-SIGNING-KEY').length, 1)
+  assert.equal(document.config.resources.ignoredSettings.some((item) => item.value === 'REACTIVATE-SIGNING-KEY'), false)
 })
 
 test('mock pool replacement reactivates an ignored target identity', async () => {
@@ -202,7 +202,7 @@ test('mock pool replacement reactivates an ignored target identity', async () =>
     name: '',
     description: '',
   })
-  const target = document.config.pool.items.find((item) => item.value === 'REPLACEMENT-TARGET-KEY')
+  const target = document.config.resources.settings.find((item) => item.value === 'REPLACEMENT-TARGET-KEY')
   document = await mock.IgnoreEnvironmentPoolItem({ revision: document.revision, id: target.id })
   document = await mock.SaveEnvironmentPoolItem({
     revision: document.revision,
@@ -212,7 +212,7 @@ test('mock pool replacement reactivates an ignored target identity', async () =>
     name: '',
     description: '',
   })
-  const source = document.config.pool.items.find((item) => item.value === 'REPLACEMENT-SOURCE-KEY')
+  const source = document.config.resources.settings.find((item) => item.value === 'REPLACEMENT-SOURCE-KEY')
 
   document = await mock.ReplaceEnvironmentPoolItem({
     revision: document.revision,
@@ -226,8 +226,8 @@ test('mock pool replacement reactivates an ignored target identity', async () =>
     deleteSource: false,
   })
 
-  assert.equal(document.config.pool.items.filter((item) => item.value === 'REPLACEMENT-TARGET-KEY').length, 1)
-  assert.equal(document.config.pool.ignored.some((item) => item.value === 'REPLACEMENT-TARGET-KEY'), false)
+  assert.equal(document.config.resources.settings.filter((item) => item.value === 'REPLACEMENT-TARGET-KEY').length, 1)
+  assert.equal(document.config.resources.ignoredSettings.some((item) => item.value === 'REPLACEMENT-TARGET-KEY'), false)
 })
 
 test('mock pool replacement rejects the source identity', async () => {
@@ -240,7 +240,7 @@ test('mock pool replacement rejects the source identity', async () => {
     name: '',
     description: '',
   })
-  const source = document.config.pool.items.find((item) => item.value === 'SAME-IDENTITY-KEY')
+  const source = document.config.resources.settings.find((item) => item.value === 'SAME-IDENTITY-KEY')
   const before = structuredClone(document)
 
   await assert.rejects(mock.ReplaceEnvironmentPoolItem({
@@ -255,6 +255,47 @@ test('mock pool replacement rejects the source identity', async () => {
     deleteSource: false,
   }), /duplicate_pool_item/)
   assert.deepEqual(await mock.GetEnvironmentDocument(), before)
+})
+
+test('mock pool scan roots persist selections and protect workspace records', async () => {
+  const initial = await mock.GetEnvironmentPoolScanRoots()
+  const restore = structuredClone(initial)
+  try {
+    assert.ok(initial.some((root) => root.path === '/Users/demo/workspaces' && root.workspace))
+    initial[0].selected = !initial[0].selected
+    assert.notDeepEqual(await mock.GetEnvironmentPoolScanRoots(), initial)
+
+    await mock.SaveEnvironmentPoolScanRoots([
+      { path: '/Users/demo/workspaces', selected: false },
+      { path: '/Users/demo/custom-scan-root', selected: true },
+    ])
+    const saved = await mock.GetEnvironmentPoolScanRoots()
+    assert.deepEqual(saved.find((root) => root.path === '/Users/demo/workspaces'), {
+      path: '/Users/demo/workspaces',
+      selected: false,
+      workspace: true,
+      available: true,
+    })
+    assert.deepEqual(saved.find((root) => root.path === '/Users/demo/custom-scan-root'), {
+      path: '/Users/demo/custom-scan-root',
+      selected: true,
+      workspace: false,
+      available: true,
+    })
+    assert.ok(saved.some((root) => root.path === '/Users/demo/sandboxes' && root.workspace))
+
+    await assert.rejects(
+      mock.DeleteEnvironmentPoolScanRoot('/Users/demo/workspaces'),
+      /workspace scan root cannot be deleted/,
+    )
+    await mock.DeleteEnvironmentPoolScanRoot('/Users/demo/custom-scan-root')
+    assert.equal(
+      (await mock.GetEnvironmentPoolScanRoots()).some((root) => root.path === '/Users/demo/custom-scan-root'),
+      false,
+    )
+  } finally {
+    await mock.SaveEnvironmentPoolScanRoots(restore)
+  }
 })
 
 test('mock environment scans complete asynchronously and support cancellation', async () => {
@@ -278,7 +319,7 @@ test('mock environment scans complete asynchronously and support cancellation', 
       })
     })
     const document = await mock.GetEnvironmentDocument()
-    const poolScanId = await mock.StartEnvironmentPoolScan([], document.revision)
+    const poolScanId = await mock.StartEnvironmentPoolScan(['/Users/demo/workspaces'], document.revision)
     const poolPayload = await poolCompletion
     assert.equal(poolPayload.scanId, poolScanId)
     assert.deepEqual(poolPayload.result.poolImport, {
@@ -290,4 +331,178 @@ test('mock environment scans complete asynchronously and support cancellation', 
   } finally {
     stop()
   }
+})
+
+// Break: missing managed bindings or a v2 pool fixture breaks the shared demo.
+test('mock managed targets use schema v3 with revisioned CRUD and Skill authority', async () => {
+  let document = await mock.GetEnvironmentDocument()
+  assert.equal(document.config.version, 3)
+  assert.equal('pool' in document.config, false)
+  const skill = document.config.resources.skills[0]
+  assert.ok(skill.id && skill.files.includes('SKILL.md'))
+  assert.match(await mock.ReadEnvironmentSkillFile({ skillId: skill.id, path: 'SKILL.md' }), /name: review/)
+  await assert.rejects(mock.ReadEnvironmentSkillFile({ skillId: skill.id, path: '../secret' }))
+  await assert.rejects(mock.OpenEnvironmentSkillArtifact({ skillId: '/Users/demo/secret' }))
+  await mock.OpenEnvironmentSkillArtifact({ skillId: skill.id })
+  const before = document.revision
+  const path = await mock.PickEnvironmentTargetDirectory()
+  assert.equal((await mock.GetEnvironmentDocument()).revision, before)
+  document = await mock.AddEnvironmentTarget({ revision: before, path, name: 'Tools' })
+  const target = document.config.targets.at(-1)
+  assert.equal(target.kind, 'directory')
+  const views = await mock.GetEnvironmentTargets()
+  assert.equal(views.at(-1).target.id, target.id)
+  document = await mock.UpdateEnvironmentTarget({ revision: document.revision, id: target.id, name: 'Renamed' })
+  assert.equal(document.config.targets.at(-1).name, 'Renamed')
+  await assert.rejects(mock.DeleteEnvironmentTarget({ revision: before, id: target.id }), /environment_stale/)
+  const plans = await mock.PlanEnvironmentTargets({ targetIds: [target.id] })
+  const results = await mock.ApplyEnvironmentTargetPlans(plans)
+  assert.equal(results[0].targetId, target.id)
+  assert.deepEqual(await mock.GetEnvironmentTargetHistory({ targetId: target.id }), results)
+  assert.equal((await mock.RollbackEnvironmentTarget({ targetId: target.id, applyId: results[0].applyId })).status, 'rolled_back')
+  document = await mock.DeleteEnvironmentTarget({ revision: document.revision, id: target.id })
+  assert.equal(document.config.targets.some((item) => item.id === target.id), false)
+})
+
+test('mock resource scans emit shared envelopes, cancel, and accept authoritative candidates', async () => {
+  const document = await mock.GetEnvironmentDocument()
+  const events = []
+  const stopProgress = EventsOn('projectenv:scan-progress', (payload) => events.push(payload))
+  let finish
+  const completion = new Promise((resolve) => { finish = resolve })
+  const stop = EventsOn('projectenv:scan-complete', (payload) => { if (!payload.result.canceled) finish(payload) })
+  try {
+    const canceled = await mock.StartEnvironmentResourceScan({ revision: document.revision, roots: ['/Users/demo/canceled'] })
+    assert.equal(await mock.CancelEnvironmentScan(canceled), true)
+    const scanId = await mock.StartEnvironmentResourceScan({ revision: document.revision, roots: ['/Users/demo/candidate'] })
+    const payload = await completion
+    assert.equal(payload.scanId, scanId)
+    assert.ok(events.some((event) => event.scanId === scanId))
+    assert.deepEqual(payload.result.imported, [])
+    assert.equal(payload.result.candidates.length, 1)
+    await assert.rejects(mock.AcceptEnvironmentTargetCandidate({ revision: document.revision, candidateId: 'forged', skillPaths: [] }))
+    const candidate = payload.result.candidates[0]
+    const accepted = await mock.AcceptEnvironmentTargetCandidate({ revision: document.revision, candidateId: candidate.id, skillPaths: candidate.skills.map((item) => item.path) })
+    assert.ok(accepted.config.targets.some((item) => item.path === candidate.path))
+  } finally { stop(); stopProgress() }
+})
+
+test('mock preset metadata edits preserve exact selected Skill versions', async () => {
+  let document = await mock.GetEnvironmentDocument()
+  const skillId = document.config.resources.skills[0].id
+  document = await mock.SaveEnvironmentPreset({ revision: document.revision, name: 'Skill selection', skillIds: [skillId] })
+  const presetId = document.config.presets.at(-1).id
+  document = await mock.SaveEnvironmentPreset({ revision: document.revision, id: presetId, name: 'Renamed selection' })
+  assert.deepEqual(document.config.presets.find((preset) => preset.id === presetId).skillIds, [skillId])
+  const plans = await mock.PlanEnvironmentTargets({ targetIds: [document.config.targets[0].id] })
+  assert.ok(Array.isArray(plans[0].skills.changes))
+  assert.ok(Array.isArray(plans[0].skills.desiredIds))
+  assert.equal(plans[0].skills.nativePath, '/Users/demo/.agents/skills')
+})
+
+test('mock resource cancellation emits a terminal ResourceScanResult', async () => {
+  const document = await mock.GetEnvironmentDocument()
+  let finish
+  const complete = new Promise((resolve) => { finish = resolve })
+  const stop = EventsOn('projectenv:scan-complete', finish)
+  try {
+    const scanId = await mock.StartEnvironmentResourceScan({ revision: document.revision, roots: [] })
+    assert.equal(mock.CancelEnvironmentScan(scanId), true)
+    const payload = await Promise.race([complete, new Promise((resolve) => setTimeout(() => resolve(null), 100))])
+    assert.ok(payload, 'canceled resource scan must emit completion')
+    assert.equal(payload.scanId, scanId)
+    assert.deepEqual(payload.result, { imported: [], existing: [], candidates: [], warnings: [], canceled: true })
+    assert.equal(mock.CancelEnvironmentScan(scanId), false)
+  } finally { stop() }
+})
+
+// Break: planning dropped the effective Preset's exact Skill resource IDs.
+test('mock target Skill plans retain exact selections and add-link operations', async () => {
+  let document = await mock.GetEnvironmentDocument()
+  document = await mock.SaveEnvironmentPreset({ revision: document.revision, name: 'Selected Skills', skillIds: ['skill_demo_review'] })
+  const presetId = document.config.presets.at(-1).id
+  document = await mock.AddEnvironmentTarget({ revision: document.revision, path: '/Users/demo/skill-plan-target', name: 'Skill plan' })
+  const targetId = document.config.targets.at(-1).id
+  document = await mock.UpdateEnvironmentTarget({ revision: document.revision, id: targetId, presetId })
+  const [plan] = await mock.PlanEnvironmentTargets({ targetIds: [targetId] })
+  assert.equal(plan.effectivePresetId, presetId)
+  assert.deepEqual(plan.skills.desiredIds, ['skill_demo_review'])
+  assert.deepEqual(plan.skills.changes, [{
+    name: 'review', path: '/Users/demo/skill-plan-target/.agents/skills/review',
+    resourceId: 'skill_demo_review',
+    linkTarget: '/Users/demo/.config/rootyard/environment-resources/skills/skill_demo_review',
+    operation: 'add_link',
+  }])
+  plan.skills.desiredIds.push('client-only')
+  assert.deepEqual((await mock.GetEnvironmentDocument()).config.presets.find((item) => item.id === presetId).skillIds, ['skill_demo_review'])
+})
+
+test('mock Skill planning follows target and directory-rule selections without inheriting setting defaults', async () => {
+  let document = await mock.GetEnvironmentDocument()
+  document = await mock.SaveEnvironmentDefaults({ revision: document.revision, presetId: 'preset-acme' })
+  document = await mock.AddEnvironmentTarget({ revision: document.revision, path: '/Users/demo/rule-skill-target/child' })
+  const targetId = document.config.targets.at(-1).id
+  let [plan] = await mock.PlanEnvironmentTargets({ targetIds: [targetId] })
+  assert.deepEqual(plan.skills.desiredIds, [])
+  assert.deepEqual(plan.skills.changes, [])
+  document = await mock.SaveEnvironmentRule({ revision: document.revision, path: '/Users/demo/rule-skill-target', recursive: true, presetId: 'preset-acme', git: {}, codex: {} })
+  ;[plan] = await mock.PlanEnvironmentTargets({ targetIds: [targetId] })
+  assert.deepEqual(plan.skills.desiredIds, ['skill_demo_review'])
+  assert.equal(plan.skills.changes[0].operation, 'add_link')
+  document = await mock.UpdateEnvironmentTarget({ revision: document.revision, id: 'target_user', presetId: 'preset-acme' })
+  ;[plan] = await mock.PlanEnvironmentTargets({ targetIds: ['target_user'] })
+  assert.deepEqual(plan.skills.desiredIds, ['skill_demo_review'])
+  assert.equal(plan.skills.changes[0].path, '/Users/demo/.agents/skills/review')
+  document = await mock.UpdateEnvironmentTarget({ revision: document.revision, id: 'target_user', presetId: '' })
+  ;[plan] = await mock.PlanEnvironmentTargets({ targetIds: ['target_user'] })
+  assert.deepEqual(plan.skills.desiredIds, [])
+  assert.deepEqual(plan.skills.changes, [])
+})
+
+// Break: accepting client-modified plans bypasses the displayed authoritative preview.
+test('mock apply rejects altered fingerprints, plan IDs, targets, and content without history', async (t) => {
+  let document = await mock.GetEnvironmentDocument()
+  document = await mock.AddEnvironmentTarget({ revision: document.revision, path: '/Users/demo/plan-authority-a' })
+  const firstId = document.config.targets.at(-1).id
+  document = await mock.AddEnvironmentTarget({ revision: document.revision, path: '/Users/demo/plan-authority-b' })
+  const secondId = document.config.targets.at(-1).id
+  const mutations = [
+    ['fingerprint', (plan) => { plan.fingerprint = 'client-fingerprint' }],
+    ['fabricated plan ID', (plan) => { plan.id = 'plan_client_only' }],
+    ['another issued plan ID', (plan, other) => { plan.id = other.id }],
+    ['target ID', (plan) => { plan.target.id = secondId }],
+    ['target path', (plan) => { plan.target.path = '/Users/demo/changed-target' }],
+    ['Skill content', (plan) => { plan.skills.desiredIds = ['skill_demo_review'] }],
+  ]
+  for (const [name, mutate] of mutations) {
+    await t.test(name, async () => {
+      const [plan, other] = await mock.PlanEnvironmentTargets({ targetIds: [firstId, secondId] })
+      const beforeFirst = await mock.GetEnvironmentTargetHistory({ targetId: firstId })
+      const beforeSecond = await mock.GetEnvironmentTargetHistory({ targetId: secondId })
+      mutate(plan, other)
+      const [result] = await mock.ApplyEnvironmentTargetPlans([plan])
+      assert.equal(result.status, 'blocked')
+      assert.equal(result.applyId, '')
+      assert.equal(result.issues[0].blocking, true)
+      assert.deepEqual(await mock.GetEnvironmentTargetHistory({ targetId: firstId }), beforeFirst)
+      assert.deepEqual(await mock.GetEnvironmentTargetHistory({ targetId: secondId }), beforeSecond)
+    })
+  }
+})
+
+test('mock apply keeps valid displayed plans independent of invalid batch entries', async () => {
+  let document = await mock.GetEnvironmentDocument()
+  document = await mock.AddEnvironmentTarget({ revision: document.revision, path: '/Users/demo/independent-plan-a' })
+  const firstId = document.config.targets.at(-1).id
+  document = await mock.AddEnvironmentTarget({ revision: document.revision, path: '/Users/demo/independent-plan-b' })
+  const secondId = document.config.targets.at(-1).id
+  const [first, second] = await mock.PlanEnvironmentTargets({ targetIds: [firstId, secondId] })
+  const invalidFirst = structuredClone(first)
+  invalidFirst.id = 'fabricated-first'
+  const invalidSecond = structuredClone(second)
+  invalidSecond.fingerprint = 'changed-second'
+  const results = await mock.ApplyEnvironmentTargetPlans([invalidFirst, first, invalidSecond, second])
+  assert.deepEqual(results.map((result) => result.status), ['blocked', 'unchanged', 'blocked', 'unchanged'])
+  assert.deepEqual(await mock.GetEnvironmentTargetHistory({ targetId: firstId }), [results[1]])
+  assert.deepEqual(await mock.GetEnvironmentTargetHistory({ targetId: secondId }), [results[3]])
 })

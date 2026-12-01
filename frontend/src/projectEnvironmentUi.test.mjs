@@ -1,4 +1,5 @@
 import test from 'node:test'
+import * as resourceUi from './projectEnvironmentUi.js'
 import assert from 'node:assert/strict'
 import {
   environmentCodexKeys,
@@ -37,6 +38,48 @@ import {
   poolItemsForField,
 } from './projectEnvironmentUi.js'
 
+test('rule inherited fields expand pool references and apply defaults, selected preset, then explicit overrides', () => {
+  const document = normalizeEnvironmentDocument({ config: {
+    resources: { settings: [
+      { id: 'name', adapter: 'git', field: 'user.name', value: 'Company' },
+      { id: 'model', adapter: 'codex', field: 'model', value: 'company-model' },
+    ] },
+    presets: [{ id: 'work', name: 'Work', git: { 'user.name': { mode: 'set', poolItemId: 'name' } }, codex: { model: { mode: 'set', poolItemId: 'model' } } }],
+    defaults: { git: { 'user.email': { mode: 'set', value: 'default@example.com' } } },
+  } })
+  const draft = { presetId: 'work', git: { 'user.name': { mode: 'set', value: 'Override' } }, codex: {} }
+  const inherited = resourceUi.ruleInheritedFields(document, draft, false)
+  assert.equal(inherited.git['user.name'].intent.value, 'Company')
+  assert.deepEqual(inherited.git['user.name'].source, { kind: 'preset', name: 'Work', id: 'work' })
+  assert.equal(inherited.git['user.email'].intent.value, 'default@example.com')
+  assert.equal(inherited.codex.model.intent.value, 'company-model')
+  assert.deepEqual(draft.git, { 'user.name': { mode: 'set', value: 'Override' } }, 'displaying inherited values must never copy them into overrides')
+  assert.deepEqual(resourceUi.ruleInheritedFields(document, { presetId: '' }, true), { git: {}, codex: {} })
+  assert.equal(resourceUi.ruleInheritedFields(document, { presetId: '' }, false).git['user.name'], undefined)
+})
+
+test('header change counts remove applied scopes while retaining failed and stale scopes', () => {
+  const plans = ['applied', 'failed', 'stale'].map((id) => ({ target: { id }, settingPlans: [{ changes: [{ operation: 'set' }, { operation: 'unchanged' }] }] }))
+  assert.equal(resourceUi.environmentResourceSummary({}, plans).changes, 3)
+  assert.equal(resourceUi.environmentResourceSummary({}, plans, [
+    { targetId: 'applied', status: 'success' }, { targetId: 'failed', status: 'failed' }, { targetId: 'stale', status: 'stale' },
+  ]).changes, 2)
+})
+
+test('rollback eligibility requires a successful archive or an uncompensated started publication', () => {
+  const successful = { applyId: 'original', status: 'success', archive: 'archives/original' }
+  assert.equal(resourceUi.canRollbackTarget(successful), true)
+  assert.equal(resourceUi.canRollbackTarget({ ...successful, archive: '' }), false)
+  assert.equal(resourceUi.canRollbackTarget({ ...successful, status: 'failed' }), false)
+  const failed = { ...successful, status: 'failed', providerResults: [{ publicationStarted: true }] }
+  assert.equal(resourceUi.canRollbackTarget(failed), true)
+  assert.equal(resourceUi.canRollbackTarget({ ...failed, rolledBack: true }), false)
+  assert.equal(resourceUi.canRollbackTarget({ ...failed, status: 'stale' }), false)
+  assert.equal(resourceUi.canRollbackTarget({ ApplyID: 'upper', Status: 'failed', Archive: 'archive', ProviderResults: [{ PublicationStarted: true }] }), true)
+  assert.equal(resourceUi.canRollbackTarget(failed, [{ rollbackOf: 'original', status: 'failed' }]), true)
+  assert.equal(resourceUi.canRollbackTarget(failed, [{ RollbackOf: 'original', Status: 'rolled_back' }]), false)
+})
+
 function poolFixture() {
   return normalizeEnvironmentDocument({ config: {
     version: 2,
@@ -65,7 +108,7 @@ test('normalizes v2 pool items and preset references from Go casing', () => {
     Items: [{ ID: 'pool', Adapter: 'git', Field: 'user.email', Value: 'dev@example.com', CreatedAt: '2026-11-28T09:00:00Z' }],
     Ignored: [{ Adapter: 'git', Field: 'user.email', Value: 'old@example.com', IgnoredAt: '2026-11-28T09:00:00Z' }],
   }, Presets: [{ ID: 'preset', Name: 'Company', Git: { 'user.email': { Mode: 'set', PoolItemID: 'pool' } } }], Rules: [] } })
-  assert.equal(document.config.version, 2)
+  assert.equal(document.config.version, 3)
   assert.equal(document.config.pool.items[0].id, 'pool')
   assert.equal(document.config.pool.ignored[0].ignoredAt, '2026-11-28T09:00:00Z')
   assert.equal(document.config.presets[0].git['user.email'].poolItemId, 'pool')
@@ -435,4 +478,217 @@ test('shared target conflict returns all aliases for display', () => {
     target: '/git/common',
     paths: ['/work/main', '/work/linked'],
   })
+})
+
+
+// Production breaks: v3 resource/target data and SkillIDs are currently discarded.
+test('normalizes v3 resources and targets', () => {
+  const got = normalizeEnvironmentDocument({ Revision: 'v3', Config: { Version: 3,
+    Resources: { Settings: [{ ID: 'setting', Adapter: 'git', Field: 'user.name', Value: 'Ada' }],
+      IgnoredSettings: [{ Adapter: 'git', Field: 'user.email', Value: 'old' }],
+      Skills: [{ ID: 'skill', Name: 'Review', Description: 'Review code', ContentHash: 'abcdef', Artifact: 'skills/abcdef', Files: ['SKILL.md'], CreatedAt: 'today' }],
+      SkillPackages: [{ ID: 'package', Name: 'Lark CLI', Source: 'cli:lark-cli', Version: '1.0.100', Members: [{ Name: 'Review', SkillID: 'skill' }, { Name: 'Missing' }] }] },
+    Presets: [{ ID: 'p', Name: 'Work', SkillIDs: ['skill'] }],
+    Targets: [{ ID: 't', Kind: 'directory', Path: '/work', Name: 'Work', PresetID: 'p', CreatedAt: 'today' }],
+  } })
+  assert.equal(got.config.version, 3)
+  assert.equal(got.config.resources.settings[0].id, 'setting')
+  assert.equal(got.config.resources.ignoredSettings[0].value, 'old')
+  assert.deepEqual(got.config.resources.skills, [{ id: 'skill', name: 'Review', description: 'Review code', contentHash: 'abcdef', artifact: 'skills/abcdef', files: ['SKILL.md'], createdAt: 'today' }])
+  assert.deepEqual(got.config.resources.skillPackages, [{ id: 'package', name: 'Lark CLI', source: 'cli:lark-cli', version: '1.0.100', members: [{ name: 'Review', skillId: 'skill' }, { name: 'Missing', skillId: '' }] }])
+  assert.deepEqual(got.config.presets[0].skillIds, ['skill'])
+  assert.deepEqual(got.config.targets, [{ id: 't', kind: 'directory', path: '/work', name: 'Work', presetId: 'p', createdAt: 'today' }])
+  assert.strictEqual(got.config.pool.items, got.config.resources.settings)
+  assert.strictEqual(got.config.pool.ignored, got.config.resources.ignoredSettings)
+  assert.equal(normalizeEnvironmentDocument({ config: { version: 2, pool: { items: [{ id: 'old' }] } } }).config.resources.settings[0].id, 'old')
+  const authoritative = normalizeEnvironmentDocument({ config: { resources: { settings: [] }, pool: { items: [{ id: 'stale' }] } } })
+  assert.deepEqual(authoritative.config.pool.items, [])
+  assert.deepEqual(authoritative.config.resources.skillPackages, [])
+})
+
+// Production breaks: no kind filtering, exact effective target usage, or version grouping exists.
+const skillFixture = () => ({ config: { version: 3,
+  resources: { settings: [{ id: 'email', name: 'Company', value: 'dev@example.com' }], skills: [
+    { id: 's2', name: 'Review', contentHash: 'bbbb', description: 'Check code' },
+    { id: 's1', name: 'Review', contentHash: 'aaaa' },
+    { id: 's3', name: 'Build', contentHash: 'cccc' },
+  ] },
+  defaults: { presetId: 'p' },
+  presets: [{ id: 'p', name: 'Review preset', skillIds: ['s1', 's1'] }, { id: 'other', skillIds: ['s2'] }],
+  rules: [
+    { id: 'base', path: '/work', recursive: true, presetId: 'p' },
+    { id: 'deep', path: '/work/deep', recursive: true, presetId: 'other' },
+    { id: 'empty', path: '/work/deep/empty', recursive: true },
+  ],
+  targets: [
+    { id: 'manual', kind: 'directory', path: '/work/deep/manual', presetId: 'p' },
+    { id: 'inherited', kind: 'directory', path: '/work/repo' },
+    { id: 'deep', kind: 'directory', path: '/work/deep/empty/repo' },
+    { id: 'unbound-user', kind: 'user', path: '/work/user' },
+    { id: 'bound-system', kind: 'system', path: '/etc', presetId: 'p' },
+    { id: 'prefix', kind: 'directory', path: '/working/repo' },
+    { id: 'manual', kind: 'directory', path: '/work/deep/manual', presetId: 'p' },
+  ],
+} })
+
+test('filters resources by kind and search', () => {
+  assert.deepEqual(resourceUi.filterResources(skillFixture(), { kind: 'skill', search: 'check CODE' }).map((s) => s.id), ['s2'])
+  assert.deepEqual(resourceUi.filterResources(skillFixture(), { kind: 'setting', search: 'company' }).map((s) => s.id), ['email'])
+  assert.equal(resourceUi.filterResources(skillFixture(), { kind: 'skill', search: 'missing' }).length, 0)
+})
+
+test('counts skill preset and effective target relationships', () => {
+  const usage = resourceUi.skillResourceUsage(skillFixture(), 's1')
+  assert.deepEqual(usage.presets.map((p) => p.id), ['p'])
+  assert.deepEqual(usage.targets.map((t) => t.id), ['manual', 'inherited', 'bound-system'])
+  assert.deepEqual(resourceUi.skillResourceUsage(skillFixture(), 's2').targets.map((t) => t.id), ['deep'])
+  assert.deepEqual(resourceUi.skillResourceUsage(skillFixture(), 'missing'), { presets: [], targets: [] })
+})
+
+test('groups same-name skill versions', () => {
+  const groups = resourceUi.groupSkillVersions(skillFixture().config.resources.skills)
+  assert.deepEqual(groups.map((g) => [g.name, g.versions.map((s) => s.id)]), [['Build', ['s3']], ['Review', ['s1', 's2']]])
+})
+
+const skillPackageFixture = () => ({ config: { version: 3, resources: {
+  skills: [
+    { id: 'review-old', name: 'Review', description: 'Earlier review', contentHash: 'aaaa' },
+    { id: 'review-current', name: 'Review', description: 'Checks pull requests', contentHash: 'bbbb' },
+    { id: 'lark-task', name: 'lark-task', description: 'Manage tasks', contentHash: 'cccc' },
+    { id: 'build', name: 'Build', description: 'Build projects', contentHash: 'dddd' },
+  ],
+  skillPackages: [{
+    id: 'lark', name: 'Lark CLI', source: 'cli:lark-cli', version: '1.0.100',
+    members: [
+      { name: 'Review', skillId: 'review-current' },
+      { name: 'lark-task', skillId: 'lark-task' },
+      { name: 'lark-missing', skillId: '' },
+    ],
+  }],
+} } })
+
+// Production break: package metadata can be normalized while installed and
+// missing members fail to resolve into a usable Resource Pool grouping.
+test('groups installed missing and ungrouped Skills by package', () => {
+  assert.equal(typeof resourceUi.skillPackageGroups, 'function')
+  const grouped = resourceUi.skillPackageGroups(skillPackageFixture())
+  assert.equal(grouped.packages.length, 1)
+  assert.equal(grouped.packages[0].installedCount, 2)
+  assert.equal(grouped.packages[0].expectedCount, 3)
+  assert.deepEqual(grouped.packages[0].members.map((member) => [member.name, member.installed, member.skill?.id || '']), [
+    ['Review', true, 'review-current'],
+    ['lark-task', true, 'lark-task'],
+    ['lark-missing', false, ''],
+  ])
+  assert.deepEqual(grouped.ungrouped.map((skill) => skill.id), ['build', 'review-old'])
+  assert.deepEqual(resourceUi.skillPackageGroups(skillPackageFixture(), 'pull requests').packages.map((pkg) => pkg.id), ['lark'])
+  assert.deepEqual(resourceUi.skillPackageGroups(skillPackageFixture(), 'cli:lark').packages.map((pkg) => pkg.id), ['lark'])
+  assert.deepEqual(resourceUi.skillPackageGroups(skillPackageFixture(), 'build').ungrouped.map((skill) => skill.id), ['build'])
+  assert.equal(resourceUi.skillPackageGroups(skillPackageFixture(), 'not-found').packages.length, 0)
+})
+
+// Production break: package selection can mutate the draft, keep an older
+// same-name version, remove unrelated IDs, or report the wrong tri-state.
+test('selects exact installed package members with deterministic tri-state', () => {
+  const normalized = normalizeEnvironmentDocument(skillPackageFixture())
+  const skills = normalized.config.resources.skills
+  const pkg = normalized.config.resources.skillPackages[0]
+  const selected = Object.freeze(['review-old', 'unrelated'])
+
+  assert.equal(resourceUi.skillPackageSelectionState([], pkg), 'unchecked')
+  assert.equal(resourceUi.skillPackageSelectionState(['review-current'], pkg), 'partial')
+  assert.equal(resourceUi.skillPackageSelectionState(['review-current', 'lark-task'], pkg), 'checked')
+  assert.equal(resourceUi.skillPackageSelectionState(['unrelated'], { ...pkg, members: [{ name: 'missing', skillId: '' }] }), 'unchecked')
+
+  assert.deepEqual(resourceUi.skillPackageSelection(selected, pkg, true, skills), ['lark-task', 'review-current', 'unrelated'])
+  assert.deepEqual(selected, ['review-old', 'unrelated'])
+  assert.deepEqual(resourceUi.skillPackageSelection(['review-current', 'lark-task', 'unrelated'], pkg, false, skills), ['unrelated'])
+})
+
+test('looks up a Skill package by exact current member ID', () => {
+  assert.equal(resourceUi.skillPackageForSkill(skillPackageFixture(), 'review-current')?.id, 'lark')
+  assert.equal(resourceUi.skillPackageForSkill(skillPackageFixture(), 'review-old'), null)
+  assert.equal(resourceUi.skillPackageForSkill(skillPackageFixture(), 'missing'), null)
+})
+
+test('presents the Codex built-in package by source identity', () => {
+  const translate = (key) => key === 'environments.resources.codexBuiltInSkills' ? 'Codex Built-in Skills' : key
+  assert.equal(resourceUi.skillPackageDisplayName({ name: 'Codex System Skills', source: 'codex:system' }, translate), 'Codex Built-in Skills')
+  assert.equal(resourceUi.skillPackageDisplayName({ name: 'Lark CLI', source: 'cli:lark-cli' }, translate), 'Lark CLI')
+})
+
+// Production break: replacing a version can drop unrelated or unresolved exact IDs, or mutate the draft.
+test('selecting a skill version replaces only same-name versions immutably', () => {
+  const skills = skillFixture().config.resources.skills
+  const selected = Object.freeze(['s1', 's3', 'missing'])
+  assert.equal(typeof resourceUi.selectSkillVersion, 'function')
+  assert.deepEqual(resourceUi.selectSkillVersion(selected, 's2', skills), ['missing', 's2', 's3'])
+  assert.deepEqual(selected, ['s1', 's3', 'missing'])
+  assert.deepEqual(resourceUi.selectSkillVersion(['s1', 's2'], 's2', skills), ['s2'])
+  assert.deepEqual(resourceUi.selectSkillVersion(selected, 'unknown', skills), ['missing', 's1', 's3'])
+})
+
+// Production break: row counts can count inherited fields or omit Codex/clear intents and unresolved Skills.
+test('preset resource counts report managed settings and exact skill selections', () => {
+  assert.equal(typeof resourceUi.presetResourceCounts, 'function')
+  assert.deepEqual(resourceUi.presetResourceCounts({ git: {
+    'user.name': { mode: 'set', poolItemId: 'name' },
+    'user.email': { mode: 'inherit' }, 'tag.gpgSign': { mode: 'clear' },
+  }, codex: { model: { mode: 'set', poolItemId: 'model' } }, skillIds: ['s1', 'missing'] }), { settings: 3, skills: 2 })
+  assert.deepEqual(resourceUi.presetResourceCounts({}), { settings: 0, skills: 0 })
+})
+
+// Production break: a missing selected resource can be saved without a diagnostic validation error.
+test('preset validation blocks missing skill IDs while allowing an explicit empty selection', () => {
+  const draft = { name: 'Work', skillIds: ['missing'], git: {}, codex: {} }
+  assert.equal(validatePresetDraft(draft, skillFixture().config.resources.skills).valid, false)
+  assert.deepEqual(validatePresetDraft({ ...draft, skillIds: [] }, []).valid, true)
+})
+
+// Production break: target views lose case-normalized capability/source metadata or use rule fallback for built-ins/manual bindings.
+test('target normalization preserves capabilities and stable binding source without deriving rule fallback', () => {
+  assert.equal(typeof resourceUi.normalizeTargetView, 'function')
+  const manual = resourceUi.normalizeTargetView({ Target: { ID: 'notes', Kind: 'directory', Path: '/notes', PresetID: 'work' }, Capabilities: { Git: false, Codex: true, Skills: true, Available: true }, EffectivePresetID: 'work', EffectiveSource: { Kind: 'target', ID: 'notes' } })
+  assert.deepEqual(manual.capabilities, { git: false, codex: true, skills: true, available: true })
+  assert.deepEqual(manual.effectiveSource, { kind: 'target', id: 'notes', name: '' })
+  const system = resourceUi.normalizeTargetView({ target: { id: 'system', kind: 'system' }, effectivePresetId: 'rule-work', effectiveSource: { kind: 'rule', id: 'rule' } })
+  assert.deepEqual(system.effectiveSource, { kind: '', id: '', name: '' }); assert.equal(system.effectivePresetId, '')
+  assert.deepEqual(resourceUi.normalizeTargetView({ target: { id: 'dir', kind: 'directory' }, effectivePresetId: 'work', effectiveSource: { kind: 'rule', id: 'deep', name: 'Raw rule' } }).effectiveSource, { kind: 'rule', id: 'deep', name: 'Raw rule' })
+})
+
+// Production break: only adapter settings count, nested blockers are ignored, or stale results become consistent.
+test('target summaries include Settings and Skills and enforce worst blocker/result semantics', () => {
+  assert.equal(typeof resourceUi.targetPlanSummary, 'function')
+  const plan = { settingPlans: [{ changes: [{ operation: 'set' }, { operation: 'unchanged' }], blockers: [] }], skills: { changes: [{ operation: 'add_link' }, { operation: 'archive_entry' }, { operation: 'unchanged' }], blockers: [] }, blockers: [], authorizationRequired: true }
+  assert.deepEqual(resourceUi.targetPlanSummary(plan), { settings: 1, skills: 2, total: 3, blockers: [], authorizationRequired: true })
+  assert.equal(resourceUi.canApplyTarget(plan), true)
+  assert.equal(resourceUi.canApplyTarget(null), false)
+  const target = { target: { id: 'dir', kind: 'directory' }, capabilities: { available: true } }
+  assert.equal(resourceUi.targetStatus(target, plan), 'drifted')
+  assert.equal(resourceUi.targetStatus(target, plan, { status: 'stale' }), 'stale')
+  assert.equal(resourceUi.targetStatus(target, plan, { status: 'failed' }), 'failed')
+  assert.equal(resourceUi.targetStatus({ ...target, capabilities: { available: false } }, plan), 'blocked')
+  plan.skills.blockers.push({ code: 'broken_link', message: 'Blocked' })
+  assert.equal(resourceUi.canApplyTarget(plan), false); assert.equal(resourceUi.targetStatus(target, plan), 'blocked')
+  assert.equal(resourceUi.targetStatus(target, plan, { status: 'failed' }), 'failed')
+})
+
+// Production break: a repeated apply result duplicates history or a rollback result destroys prior records.
+test('target history merges apply identity and deterministically orders records without mutation', () => {
+  assert.equal(typeof resourceUi.mergeTargetHistory, 'function')
+  const before = [{ applyId: 'a', status: 'success', createdAt: '2026-11-29' }]
+  assert.deepEqual(resourceUi.mergeTargetHistory(before, { applyId: 'b', status: 'rolled_back', rollbackOf: 'a', createdAt: '2026-11-30' }).map((r) => r.applyId), ['b', 'a'])
+  assert.deepEqual(resourceUi.mergeTargetHistory(before, { applyId: 'a', status: 'failed', createdAt: '2026-11-29' }), [{ applyId: 'a', status: 'failed', createdAt: '2026-11-29' }])
+  assert.equal(before[0].status, 'success')
+})
+
+// Production break: overview totals ignore target envelopes and count only old repository adapter plans.
+test('workspace plan change count includes target Settings and Skills while preserving adapter plans', () => {
+  assert.equal(planChangeCount([{ settingPlans: [{ changes: [{ operation: 'clear' }, { operation: 'unchanged' }] }], skills: { changes: [{ operation: 'add_link' }, { operation: 'replace_link' }, { operation: 'archive_entry' }] } }]), 4)
+})
+
+// Break: model suggestions ignore Codex settings inside displayed TargetPlans.
+test('Codex model suggestions traverse target setting plans and deduplicate values', () => {
+  const plans = [{ settingPlans: [{ adapter: 'codex', desired: { model: { mode: 'set', value: 'target-model' } }, snapshot: { values: { model: [{ value: 'native-model' }] } } }, { adapter: 'git', desired: { model: { mode: 'set', value: 'not-codex' } } }] }, { SettingPlans: [{ Adapter: 'codex', Desired: { model: { Mode: 'set', Value: 'target-model' } } }] }]
+  assert.deepEqual(codexModelSuggestions({}, plans), ['target-model', 'native-model'])
 })

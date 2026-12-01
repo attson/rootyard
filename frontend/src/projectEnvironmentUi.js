@@ -1,3 +1,4 @@
+export { activateDialogFocus } from './dialogFocus.js'
 export const environmentGitKeys = [
   'user.name',
   'user.email',
@@ -14,6 +15,86 @@ export const environmentCodexKeys = [
   'approval_policy',
   'web_search',
 ]
+
+const poolColumnKeys = ['configuration', 'value', 'presets', 'directories']
+const poolColumnMinimumPixels = [100, 140, 72, 80]
+const poolColumnStorageKey = 'environmentPool.columnWidths'
+const defaultPoolColumnWidths = {
+  configuration: 180,
+  value: 360,
+  presets: 205,
+  directories: 255,
+}
+
+export function normalizePoolColumnWidths(widths) {
+  if (!widths || poolColumnKeys.some((key) => !Number.isFinite(widths[key]) || widths[key] <= 0)) {
+    return { ...defaultPoolColumnWidths }
+  }
+
+  const total = poolColumnKeys.reduce((sum, key) => sum + widths[key], 0)
+  if (!Number.isFinite(total) || total <= 0) return { ...defaultPoolColumnWidths }
+
+  let allocated = 0
+  const normalized = {}
+  poolColumnKeys.forEach((key, index) => {
+    const value = index === poolColumnKeys.length - 1
+      ? 1000 - allocated
+      : Math.round(widths[key] / total * 1000)
+    normalized[key] = value
+    allocated += value
+  })
+  if (poolColumnKeys.some((key) => normalized[key] <= 0)) return { ...defaultPoolColumnWidths }
+  return normalized
+}
+
+export function resizePoolColumns(widths, separatorIndex, deltaPixels, containerWidth) {
+  const normalized = normalizePoolColumnWidths(widths)
+  if (!Number.isInteger(separatorIndex) || separatorIndex < 0 || separatorIndex >= poolColumnKeys.length - 1) return normalized
+  if (!Number.isFinite(deltaPixels) || !Number.isFinite(containerWidth) || containerWidth <= 0) return normalized
+
+  const leftKey = poolColumnKeys[separatorIndex]
+  const rightKey = poolColumnKeys[separatorIndex + 1]
+  const pairTotal = normalized[leftKey] + normalized[rightKey]
+  const leftMinimum = Math.ceil(poolColumnMinimumPixels[separatorIndex] / containerWidth * 1000)
+  const rightMinimum = Math.ceil(poolColumnMinimumPixels[separatorIndex + 1] / containerWidth * 1000)
+  const minimumLeft = Math.min(leftMinimum, Math.max(1, pairTotal - rightMinimum))
+  const maximumLeft = Math.max(minimumLeft, pairTotal - Math.min(rightMinimum, pairTotal - 1))
+  const requestedLeft = normalized[leftKey] + Math.round(deltaPixels / containerWidth * 1000)
+  const nextLeft = Math.min(maximumLeft, Math.max(minimumLeft, requestedLeft))
+
+  return {
+    ...normalized,
+    [leftKey]: nextLeft,
+    [rightKey]: pairTotal - nextLeft,
+  }
+}
+
+export function readPoolColumnWidths(storage) {
+  try {
+    const saved = storage?.getItem?.(poolColumnStorageKey)
+    return saved ? normalizePoolColumnWidths(JSON.parse(saved)) : normalizePoolColumnWidths(null)
+  } catch {
+    return normalizePoolColumnWidths(null)
+  }
+}
+
+export function writePoolColumnWidths(storage, widths) {
+  const normalized = normalizePoolColumnWidths(widths)
+  try {
+    storage?.setItem?.(poolColumnStorageKey, JSON.stringify(normalized))
+  } catch {
+    // Browser storage can be unavailable in restricted desktop contexts.
+  }
+  return normalized
+}
+
+export function resolveBrowserStorage(browser = globalThis) {
+  try {
+    return browser?.localStorage || null
+  } catch {
+    return null
+  }
+}
 
 const codexFieldMetadata = {
   model: { labelKey: 'environments.fields.model.label', descriptionKey: 'environments.fields.model.description', control: 'input', suggestions: [] },
@@ -79,6 +160,7 @@ function normalizePreset(preset) {
     id: valueFor(preset, 'id', 'ID', ''),
     name: valueFor(preset, 'name', 'Name', ''),
     description: valueFor(preset, 'description', 'Description', ''),
+    skillIds: [...(valueFor(preset, 'skillIds', 'SkillIDs', []) || [])],
     git: normalizeFields(valueFor(preset, 'git', 'Git', {})),
     codex: normalizeFields(valueFor(preset, 'codex', 'Codex', {})),
   }
@@ -119,18 +201,65 @@ function normalizeIgnoredPoolItem(item) {
   }
 }
 
+function normalizeSkill(skill) {
+  return {
+    id: valueFor(skill, 'id', 'ID', ''),
+    name: valueFor(skill, 'name', 'Name', ''),
+    description: valueFor(skill, 'description', 'Description', ''),
+    contentHash: valueFor(skill, 'contentHash', 'ContentHash', ''),
+    artifact: valueFor(skill, 'artifact', 'Artifact', ''),
+    files: [...(valueFor(skill, 'files', 'Files', []) || [])],
+    createdAt: valueFor(skill, 'createdAt', 'CreatedAt', ''),
+  }
+}
+
+function normalizeSkillPackage(skillPackage) {
+  return {
+    id: valueFor(skillPackage, 'id', 'ID', ''),
+    name: valueFor(skillPackage, 'name', 'Name', ''),
+    source: valueFor(skillPackage, 'source', 'Source', ''),
+    version: valueFor(skillPackage, 'version', 'Version', ''),
+    members: (valueFor(skillPackage, 'members', 'Members', []) || []).map((member) => ({
+      name: valueFor(member, 'name', 'Name', ''),
+      skillId: valueFor(member, 'skillId', 'SkillID', ''),
+    })),
+  }
+}
+
+function normalizeTarget(target) {
+  return {
+    id: valueFor(target, 'id', 'ID', ''),
+    kind: valueFor(target, 'kind', 'Kind', ''),
+    path: valueFor(target, 'path', 'Path', ''),
+    name: valueFor(target, 'name', 'Name', ''),
+    presetId: valueFor(target, 'presetId', 'PresetID', ''),
+    createdAt: valueFor(target, 'createdAt', 'CreatedAt', ''),
+  }
+}
+
 export function normalizeEnvironmentDocument(document = {}) {
   const config = valueFor(document, 'config', 'Config', {}) || {}
   const defaults = valueFor(config, 'defaults', 'Defaults', {}) || {}
   const pool = valueFor(config, 'pool', 'Pool', {}) || {}
+  const resources = valueFor(config, 'resources', 'Resources', null)
+  const settings = (resources
+    ? valueFor(resources, 'settings', 'Settings', []) || []
+    : valueFor(pool, 'items', 'Items', []) || []).map(normalizePoolItem)
+  const ignoredSettings = (resources
+    ? valueFor(resources, 'ignoredSettings', 'IgnoredSettings', []) || []
+    : valueFor(pool, 'ignored', 'Ignored', []) || []).map(normalizeIgnoredPoolItem)
   return {
     revision: valueFor(document, 'revision', 'Revision', ''),
     config: {
-      version: valueFor(config, 'version', 'Version', 2) || 2,
-      pool: {
-        items: (valueFor(pool, 'items', 'Items', []) || []).map(normalizePoolItem),
-        ignored: (valueFor(pool, 'ignored', 'Ignored', []) || []).map(normalizeIgnoredPoolItem),
+      version: 3,
+      resources: {
+        settings,
+        ignoredSettings,
+        skills: (valueFor(resources, 'skills', 'Skills', []) || []).map(normalizeSkill),
+        skillPackages: (valueFor(resources, 'skillPackages', 'SkillPackages', []) || []).map(normalizeSkillPackage),
       },
+      pool: { items: settings, ignored: ignoredSettings },
+      targets: (valueFor(config, 'targets', 'Targets', []) || []).map(normalizeTarget),
       defaults: {
         presetId: valueFor(defaults, 'presetId', 'PresetID', ''),
         git: normalizeFields(valueFor(defaults, 'git', 'Git', {})),
@@ -140,6 +269,133 @@ export function normalizeEnvironmentDocument(document = {}) {
       rules: (valueFor(config, 'rules', 'Rules', []) || []).map(normalizeRule),
     },
   }
+}
+
+export function filterResources(document, { kind = 'setting', search = '' } = {}) {
+  const { resources } = normalizeEnvironmentDocument(document).config
+  const entries = kind === 'skill' ? resources.skills : resources.settings
+  const query = search.trim().toLowerCase()
+  return entries.filter((item) => !query || [item.name, item.description, item.contentHash, item.field, item.value]
+    .some((value) => String(value || '').toLowerCase().includes(query)))
+}
+
+export function groupSkillVersions(skills = []) {
+  const groups = new Map()
+  for (const skill of skills) {
+    if (!groups.has(skill.name)) groups.set(skill.name, [])
+    groups.get(skill.name).push(skill)
+  }
+  return [...groups].sort(([a], [b]) => a.localeCompare(b)).map(([name, versions]) => ({
+    name, versions: versions.sort((a, b) => a.contentHash.localeCompare(b.contentHash) || a.id.localeCompare(b.id)),
+  }))
+}
+
+export function skillPackageDisplayName(skillPackage = {}, translate = (key) => key) {
+  return skillPackage.source === 'codex:system'
+    ? translate('environments.resources.codexBuiltInSkills')
+    : skillPackage.name || ''
+}
+
+export function skillPackageGroups(document, search = '', translate = (key) => key) {
+  const { skills, skillPackages } = normalizeEnvironmentDocument(document).config.resources
+  const query = String(search || '').trim().toLowerCase()
+  const byID = new Map(skills.map((skill) => [skill.id, skill]))
+  const groupedIDs = new Set(skillPackages.flatMap((skillPackage) => skillPackage.members.map((member) => member.skillId).filter(Boolean)))
+  const matches = (values) => !query || values.some((value) => String(value || '').toLowerCase().includes(query))
+
+  const packages = skillPackages.map((skillPackage) => {
+    const members = skillPackage.members.map((member) => {
+      const skill = member.skillId ? byID.get(member.skillId) || null : null
+      return { ...member, installed: Boolean(skill), skill }
+    })
+    return {
+      ...skillPackage,
+      displayName: skillPackageDisplayName(skillPackage, translate),
+      members,
+      installedCount: members.filter((member) => member.installed).length,
+      expectedCount: members.length,
+    }
+  }).filter((skillPackage) => matches([
+    skillPackage.name,
+    skillPackage.displayName,
+    skillPackage.source,
+    skillPackage.version,
+    ...skillPackage.members.flatMap((member) => [member.name, member.skill?.description, member.skill?.contentHash]),
+  ])).sort((left, right) => left.name.localeCompare(right.name) || left.source.localeCompare(right.source) || left.id.localeCompare(right.id))
+
+  const ungrouped = skills.filter((skill) => !groupedIDs.has(skill.id) && matches([
+    skill.name,
+    skill.description,
+    skill.contentHash,
+  ])).sort((left, right) => left.name.localeCompare(right.name) || left.id.localeCompare(right.id))
+
+  return { packages, ungrouped }
+}
+
+export function skillPackageSelectionState(skillIds = [], skillPackage = {}) {
+  const installedIDs = (skillPackage.members || []).map((member) => member.skillId).filter(Boolean)
+  if (installedIDs.length === 0) return 'unchecked'
+  const selected = new Set(skillIds || [])
+  const selectedCount = installedIDs.filter((id) => selected.has(id)).length
+  if (selectedCount === 0) return 'unchecked'
+  return selectedCount === installedIDs.length ? 'checked' : 'partial'
+}
+
+export function skillPackageSelection(skillIds = [], skillPackage = {}, checked, skills = []) {
+  let next = [...(skillIds || [])]
+  const installedIDs = (skillPackage.members || []).map((member) => member.skillId).filter(Boolean)
+  if (!checked) {
+    const removed = new Set(installedIDs)
+    return [...new Set(next.filter((id) => !removed.has(id)))].sort()
+  }
+  for (const id of installedIDs) {
+    next = skills.length > 0 ? selectSkillVersion(next, id, skills) : [...next, id]
+  }
+  return [...new Set(next)].sort()
+}
+
+export function skillPackageForSkill(document, skillID) {
+  const { skillPackages } = normalizeEnvironmentDocument(document).config.resources
+  return skillPackages.find((skillPackage) => skillPackage.members.some((member) => member.skillId === skillID)) || null
+}
+
+export function selectSkillVersion(skillIds = [], selectedId, skills = []) {
+  const selected = skills.find((skill) => skill.id === selectedId)
+  if (!selected) return [...skillIds].sort()
+  const sameNameIDs = new Set(skills.filter((skill) => skill.name === selected.name).map((skill) => skill.id))
+  return [...skillIds.filter((id) => !sameNameIDs.has(id)), selectedId].sort()
+}
+
+export function presetResourceCounts(preset = {}) {
+  return {
+    settings: [preset.git, preset.codex].flatMap((fields) => Object.values(fields || {}))
+      .filter((intent) => intent?.mode === 'set' || intent?.mode === 'clear').length,
+    skills: (preset.skillIds || []).length,
+  }
+}
+
+export function skillResourceUsage(document, skillID) {
+  const { resources, presets, targets, rules } = normalizeEnvironmentDocument(document).config
+  if (!resources.skills.some((skill) => skill.id === skillID)) return { presets: [], targets: [] }
+  const selected = presets.filter((preset) => preset.skillIds.includes(skillID))
+  const presetIDs = new Set(selected.map((preset) => preset.id))
+  const seen = new Set()
+  const effectiveTargets = targets.filter((target) => {
+    if (seen.has(target.id)) return false
+    seen.add(target.id)
+    let presetID = target.presetId
+    if (!presetID && target.kind === 'directory') {
+      const clean = (path) => path.replace(/\\/g, '/').replace(/\/$/, '')
+      const path = clean(target.path)
+      const matching = rules.filter((rule) => {
+        const root = clean(rule.path)
+        return path === root || (rule.recursive && path.startsWith(root + '/'))
+      }).sort((a, b) => clean(a.path).length - clean(b.path).length || clean(a.path).localeCompare(clean(b.path)))
+      for (const rule of matching) if (rule.presetId) presetID = rule.presetId
+    }
+    return presetIDs.has(presetID)
+  })
+  return { presets: selected, targets: effectiveTargets }
 }
 
 export function poolIdentity(item = {}) {
@@ -295,6 +551,19 @@ export function environmentSummary(document, state = {}, plans = []) {
   }
 }
 
+export function environmentResourceSummary(document, plans = [], results = []) {
+  const { config } = normalizeEnvironmentDocument(document)
+  const applied = new Set(results.filter((result) => ['success', 'unchanged'].includes(valueFor(result, 'status', 'Status', '')))
+    .map((result) => valueFor(result, 'targetId', 'TargetID', '')).filter(Boolean))
+  return {
+    settings: config.pool.items.length,
+    skills: config.resources.skills.length,
+    presets: config.presets.length,
+    targets: config.targets.length,
+    changes: planChangeCount(plans.filter((plan) => !applied.has(valueFor(valueFor(plan, 'target', 'Target', {}), 'id', 'ID', '')))),
+  }
+}
+
 function repositoryID(repository) {
   return valueFor(repository, 'targetId', 'TargetID', '') || valueFor(repository, 'id', 'ID', '')
 }
@@ -359,7 +628,7 @@ export function codexModelSuggestions(document, plans = []) {
     addCodexModelSuggestion(suggestions, seen, item ? { mode: 'set', value: item.value } : intent)
   }
   for (const rule of normalized.config.rules) addCodexModelSuggestion(suggestions, seen, rule.codex.model)
-  for (const plan of plans || []) {
+  for (const plan of (plans || []).flatMap((plan) => valueFor(plan, 'settingPlans', 'SettingPlans', null) || [plan])) {
     const adapter = valueFor(plan, 'adapter', 'Adapter', '')
     if (adapter && adapter !== 'codex') continue
     const desired = valueFor(plan, 'desired', 'Desired', {}) || {}
@@ -394,6 +663,37 @@ export function mergeCodexFields(...layers) {
       result[key] = intent
     }
   }
+  return result
+}
+
+// Preview the layers inherited by a Defaults/Directory Rule draft without materializing overrides.
+export function ruleInheritedFields(document, draft = {}, isDefaults = false) {
+  const { config } = normalizeEnvironmentDocument(document)
+  const result = { git: {}, codex: {} }
+  const items = new Map(config.pool.items.map((item) => [item.id, item]))
+  const add = (fields, source, preset = false) => {
+    for (const adapter of ['git', 'codex']) {
+      for (const [key, raw] of Object.entries(fields?.[adapter] || {})) {
+        let intent = normalizeIntent(raw)
+        if (intent.mode === 'inherit') continue
+        if (preset && intent.mode === 'set' && intent.poolItemId) {
+          const item = items.get(intent.poolItemId)
+          if (!item || item.adapter !== adapter || item.field !== key) continue
+          intent = { mode: 'set', value: item.value }
+        }
+        result[adapter][key] = { intent, source }
+      }
+    }
+  }
+  const addPreset = (id) => {
+    const preset = config.presets.find((item) => item.id === id)
+    if (preset) add(preset, { kind: 'preset', id: preset.id, name: preset.name }, true)
+  }
+  if (!isDefaults) {
+    addPreset(config.defaults.presetId)
+    add(config.defaults, { kind: 'defaults', id: 'defaults' })
+  }
+  addPreset(draft.presetId)
   return result
 }
 
@@ -446,11 +746,14 @@ function validatePresetFields(fields, errors) {
   }
 }
 
-export function validatePresetDraft(draft = {}) {
+export function validatePresetDraft(draft = {}, skills) {
   const errors = {}
   if (!String(draft.name || '').trim()) errors.name = 'Name is required'
   validatePresetFields(draft.git, errors)
   validatePresetFields(draft.codex, errors)
+  if (skills && (draft.skillIds || []).some((id) => !skills.some((skill) => skill.id === id))) {
+    errors.skillIds = 'A selected Skill is unavailable'
+  }
   return { valid: Object.keys(errors).length === 0, errors }
 }
 
@@ -498,13 +801,16 @@ export function dedupedTargetCount(repositories) {
 }
 
 export function planChangeCount(plans) {
-  return (plans || []).flatMap((plan) => valueFor(plan, 'changes', 'Changes', []) || [])
-    .filter((change) => !['unchanged', 'unmanaged'].includes(valueFor(change, 'operation', 'Operation', ''))).length
+  return (plans || []).reduce((count, plan) => {
+    if (Object.hasOwn(plan, 'settingPlans') || Object.hasOwn(plan, 'SettingPlans')) return count + targetPlanSummary(plan).total
+    return count + (valueFor(plan, 'changes', 'Changes', []) || [])
+      .filter((change) => !['unchanged', 'unmanaged'].includes(valueFor(change, 'operation', 'Operation', ''))).length
+  }, 0)
 }
 
 export function adapterChangeCounts(plans) {
   const counts = {}
-  for (const plan of plans || []) {
+  for (const plan of (plans || []).flatMap((plan) => valueFor(plan, 'settingPlans', 'SettingPlans', null) || [plan])) {
     const adapter = valueFor(plan, 'adapter', 'Adapter', 'unknown')
     counts[adapter] = (counts[adapter] || 0) + planChangeCount([plan])
   }
@@ -541,4 +847,144 @@ export function sharedTargetConflict(plan) {
     target: valueFor(blocker, 'detail', 'Detail', ''),
     paths: (valueFor(plan, 'aliases', 'Aliases', []) || []).map((alias) => valueFor(alias, 'path', 'Path', '')).filter(Boolean),
   }
+}
+
+export function normalizeTargetView(value = {}) {
+  const target = normalizeTarget(valueFor(value, 'target', 'Target', value))
+  const capabilities = valueFor(value, 'capabilities', 'Capabilities', {}) || {}
+  const source = valueFor(value, 'effectiveSource', 'EffectiveSource', {}) || {}
+  const rawLocations = valueFor(value, 'locations', 'Locations', []) || []
+  const locations = rawLocations.map((location) => ({
+    path: valueFor(location, 'path', 'Path', ''),
+    role: valueFor(location, 'role', 'Role', ''),
+  })).filter((location) => location.path)
+  if (!locations.length && target.path) locations.push({ path: target.path, role: 'primary' })
+  let effectivePresetId = valueFor(value, 'effectivePresetId', 'EffectivePresetID', '')
+  let effectiveSource = {
+    kind: valueFor(source, 'kind', 'Kind', ''),
+    id: valueFor(source, 'id', 'ID', ''),
+    name: valueFor(source, 'name', 'Name', ''),
+  }
+  if (target.presetId) {
+    effectivePresetId = target.presetId
+    effectiveSource = { kind: 'target', id: target.id, name: '' }
+  } else if (target.kind !== 'directory' || !effectivePresetId) {
+    effectivePresetId = ''
+    effectiveSource = { kind: '', id: '', name: '' }
+  }
+  return {
+    target,
+    capabilities: {
+      git: Boolean(valueFor(capabilities, 'git', 'Git', false)),
+      codex: Boolean(valueFor(capabilities, 'codex', 'Codex', false)),
+      skills: Boolean(valueFor(capabilities, 'skills', 'Skills', false)),
+      available: Boolean(valueFor(capabilities, 'available', 'Available', false)),
+    },
+    locations, effectivePresetId, effectiveSource,
+  }
+}
+
+export function targetPlanSummary(plan) {
+  const settings = valueFor(plan, 'settingPlans', 'SettingPlans', []) || []
+  const skills = valueFor(plan, 'skills', 'Skills', {}) || {}
+  const settingCount = planChangeCount(settings)
+  const skillCount = (valueFor(skills, 'changes', 'Changes', []) || [])
+    .filter((change) => !['unchanged', 'unmanaged'].includes(valueFor(change, 'operation', 'Operation', ''))).length
+  const issues = [
+    ...(valueFor(plan, 'blockers', 'Blockers', []) || []),
+    ...settings.flatMap((setting) => valueFor(setting, 'blockers', 'Blockers', []) || []),
+    ...(valueFor(skills, 'blockers', 'Blockers', []) || []),
+  ]
+  const seen = new Set()
+  const blockers = issues.filter((issue) => {
+    const key = JSON.stringify(issue)
+    if (seen.has(key)) return false
+    seen.add(key); return true
+  })
+  return { settings: settingCount, skills: skillCount, total: settingCount + skillCount, blockers,
+    authorizationRequired: Boolean(valueFor(plan, 'authorizationRequired', 'AuthorizationRequired', false)) }
+}
+
+export function canApplyTarget(plan) {
+  return Boolean(plan) && targetPlanSummary(plan).blockers.length === 0
+}
+
+export function targetStatus(target, plan, result) {
+  const status = valueFor(result, 'status', 'Status', '')
+  if (status === 'failed') return 'failed'
+  if (!normalizeTargetView(target).capabilities.available || (plan && !canApplyTarget(plan))) return 'blocked'
+  if (['blocked', 'stale', 'rolled_back'].includes(status)) return status
+  if (['success', 'unchanged'].includes(status)) return 'consistent'
+  if (!plan) return 'pending'
+  return targetPlanSummary(plan).total > 0 ? 'drifted' : 'consistent'
+}
+
+export function mergeTargetHistory(history = [], result) {
+  const records = new Map()
+  for (const record of [...(history || []), ...(Array.isArray(result) ? result : result ? [result] : [])]) {
+    const id = valueFor(record, 'applyId', 'ApplyID', '')
+    if (id) records.set(id, record)
+  }
+  return [...records.values()].sort((a, b) => {
+    const date = String(valueFor(b, 'createdAt', 'CreatedAt', '')).localeCompare(String(valueFor(a, 'createdAt', 'CreatedAt', '')))
+    return date || String(valueFor(a, 'applyId', 'ApplyID', '')).localeCompare(String(valueFor(b, 'applyId', 'ApplyID', '')))
+  })
+}
+
+export function canRollbackTarget(record, history = []) {
+  const id = valueFor(record, 'applyId', 'ApplyID', '')
+  if (!id || !valueFor(record, 'archive', 'Archive', '')) return false
+  const status = valueFor(record, 'status', 'Status', '')
+  const recoverable = status === 'failed' && !valueFor(record, 'rolledBack', 'RolledBack', false)
+    && (valueFor(record, 'providerResults', 'ProviderResults', []) || []).some((provider) => valueFor(provider, 'publicationStarted', 'PublicationStarted', false) === true)
+  return (status === 'success' || recoverable) && !history.some((item) => valueFor(item, 'rollbackOf', 'RollbackOf', '') === id && valueFor(item, 'status', 'Status', '') === 'rolled_back')
+}
+
+const environmentIssueKeys = Object.freeze({
+  resource_not_found: 'environments.issues.resource_not_found',
+  skill_not_found: 'environments.issues.skill_not_found',
+  skill_in_use: 'environments.issues.skill_in_use',
+  duplicate_skill: 'environments.issues.duplicate_skill',
+  skill_name_conflict: 'environments.issues.skill_name_conflict',
+  invalid_skill: 'environments.issues.invalid_skill',
+  skill_link_unsafe: 'environments.issues.skill_link_unsafe',
+  skill_artifact_unavailable: 'environments.issues.skill_artifact_unavailable',
+  skill_archive_failed: 'environments.issues.skill_archive_failed',
+  invalid_environment: 'environments.issues.invalid_environment',
+  target_not_found: 'environments.issues.target_not_found',
+  duplicate_target: 'environments.issues.duplicate_target',
+  target_unavailable: 'environments.issues.target_unavailable',
+  unsupported_environment_version: 'environments.issues.unsupported_environment_version',
+  duplicate_rule_path: 'environments.issues.duplicate_rule_path',
+  preset_not_found: 'environments.issues.preset_not_found',
+  environment_stale: 'environments.issues.environment_stale',
+  lock_timeout: 'environments.issues.lock_timeout',
+  external_local_origin: 'environments.issues.external_local_origin',
+  shared_target_conflict: 'environments.issues.shared_target_conflict',
+  scan_warning: 'environments.issues.scan_warning',
+  git_unavailable: 'environments.issues.git_unavailable',
+  invalid_repository: 'environments.issues.invalid_repository',
+  invalid_git_config: 'environments.issues.invalid_git_config',
+  invalid_codex_config: 'environments.issues.invalid_codex_config',
+  unsafe_codex_config_path: 'environments.issues.unsafe_codex_config_path',
+  dangerous_codex_permissions: 'environments.issues.dangerous_codex_permissions',
+  codex_unavailable: 'environments.issues.codex_unavailable',
+  stale_plan: 'environments.issues.stale_plan',
+  apply_failed: 'environments.issues.apply_failed',
+  signing_key_unavailable: 'environments.issues.signing_key_unavailable',
+  signing_program_unavailable: 'environments.issues.signing_program_unavailable',
+  preset_in_use: 'environments.issues.preset_in_use',
+  rule_not_found: 'environments.issues.rule_not_found',
+  pool_item_not_found: 'environments.issues.pool_item_not_found',
+  pool_item_in_use: 'environments.issues.pool_item_in_use',
+  duplicate_pool_item: 'environments.issues.duplicate_pool_item',
+  pool_reference_mismatch: 'environments.issues.pool_reference_mismatch',
+  ignored_pool_item_not_found: 'environments.issues.ignored_pool_item_not_found',
+  authorization_required: 'environments.issues.authorization_required',
+  authorization_denied: 'environments.issues.authorization_denied',
+})
+
+export function environmentIssueMessage(issue, t) {
+  const code = valueFor(issue, 'code', 'Code', '')
+  return Object.hasOwn(environmentIssueKeys, code) ? t(environmentIssueKeys[code]) : valueFor(issue, 'message', 'Message', '')
 }

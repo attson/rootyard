@@ -123,3 +123,12 @@ for (const [fixture, namespace] of [
     })
   })
 }
+
+// Production break: the shared navigation entry still calls the combined resource surface Configuration Pool.
+test('resource pool name and kind controls follow the active locale', () => {
+  const composer = createI18n({ legacy: false, locale: 'en', messages: { en, 'zh-CN': zhCN } }).global
+  const labels = () => ['environments.views.pool', 'environments.resources.kinds.setting', 'environments.resources.kinds.skill'].map((key) => composer.t(key))
+  assert.deepEqual(labels(), ['Resource Pool', 'Settings', 'Skills'])
+  composer.locale.value = 'zh-CN'
+  assert.deepEqual(labels(), ['资源池', '配置', '技能'])
+})

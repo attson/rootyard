@@ -1,12 +1,14 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
 	"time"
 
+	"rootyard/internal/projectenv"
 	"rootyard/internal/runner"
 	"rootyard/internal/store"
 )
@@ -14,6 +16,18 @@ import (
 func newTestApp(t *testing.T) *App {
 	t.Helper()
 	cfgPath := filepath.Join(t.TempDir(), "config.json")
+	base := filepath.Dir(cfgPath)
+	roots := projectenv.TargetPaths{UserSkills: filepath.Join(base, ".agents", "skills"), SystemSkills: filepath.Join(base, "codex", "skills")}
+	environments := projectenv.NewStore(cfgPath, roots)
+	doc, err := environments.Load(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Load of an absent config is read-only. Persist the injected built-ins so
+	// the actual App service loads these roots before inspecting native files.
+	if _, err := environments.Update(context.Background(), doc.Revision, func(*projectenv.Config) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
 	return NewAppWithConfig(cfgPath)
 }
 
@@ -375,6 +389,67 @@ func TestAppResetProjectsClearsProjectsAndGroupsButKeepsWorkspaces(t *testing.T)
 	}
 	if len(workspaces) != 1 || workspaces[0] != "/workspace" {
 		t.Fatalf("expected workspaces preserved, got %+v", workspaces)
+	}
+}
+
+func TestEnvironmentPoolScanRootsMergePersistAndDeleteCustomRecords(t *testing.T) {
+	app := newTestApp(t)
+	workspace := t.TempDir()
+	custom := t.TempDir()
+	missing := filepath.Join(t.TempDir(), "missing")
+	if err := app.SetWorkspaces([]string{workspace}); err != nil {
+		t.Fatal(err)
+	}
+
+	roots, err := app.GetEnvironmentPoolScanRoots()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(roots) != 1 || roots[0].Path != workspace || !roots[0].Selected || !roots[0].Workspace || !roots[0].Available {
+		t.Fatalf("initial roots = %+v", roots)
+	}
+
+	err = app.SaveEnvironmentPoolScanRoots([]EnvironmentPoolScanRoot{
+		{Path: workspace, Selected: false},
+		{Path: custom, Selected: true},
+		{Path: missing, Selected: false},
+		{Path: "  ", Selected: true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	roots, err = app.GetEnvironmentPoolScanRoots()
+	if err != nil {
+		t.Fatal(err)
+	}
+	byPath := map[string]EnvironmentPoolScanRoot{}
+	for _, root := range roots {
+		byPath[root.Path] = root
+	}
+	if len(byPath) != 3 || byPath[workspace].Selected || !byPath[workspace].Workspace || !byPath[workspace].Available {
+		t.Fatalf("workspace root = %+v", byPath[workspace])
+	}
+	if !byPath[custom].Selected || byPath[custom].Workspace || !byPath[custom].Available {
+		t.Fatalf("custom root = %+v", byPath[custom])
+	}
+	if byPath[missing].Selected || byPath[missing].Workspace || byPath[missing].Available {
+		t.Fatalf("missing root = %+v", byPath[missing])
+	}
+
+	if err := app.DeleteEnvironmentPoolScanRoot(custom); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.DeleteEnvironmentPoolScanRoot(workspace); err == nil {
+		t.Fatal("workspace scan root deletion unexpectedly succeeded")
+	}
+	roots, err = app.GetEnvironmentPoolScanRoots()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, root := range roots {
+		if root.Path == custom {
+			t.Fatalf("custom root was not deleted: %+v", roots)
+		}
 	}
 }
 

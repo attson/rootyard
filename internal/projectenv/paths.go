@@ -8,7 +8,54 @@ import (
 	"strings"
 )
 
+// TargetPaths contains native Skill roots; tests may inject temporary locations.
+type TargetPaths struct {
+	UserSkills       string
+	UserSkillSources []string
+	SystemSkills     string
+}
+
+func defaultTargetPaths() (TargetPaths, error) {
+	home, _ := os.UserHomeDir()
+	systemSkills, err := nativeSystemSkillsPath()
+	if err != nil {
+		return TargetPaths{}, err
+	}
+	userSkills := filepath.Join(home, ".agents", "skills")
+	return TargetPaths{
+		UserSkills: userSkills,
+		UserSkillSources: []string{
+			userSkills,
+			filepath.Join(home, ".codex", "skills"),
+		},
+		SystemSkills: systemSkills,
+	}, nil
+}
+
+func (p TargetPaths) normalizedUserSkillSources() []string {
+	values := make([]string, 0, len(p.UserSkillSources)+1)
+	values = append(values, p.UserSkills)
+	values = append(values, p.UserSkillSources...)
+	result := make([]string, 0, len(values))
+	seen := make(map[string]bool, len(values))
+	for _, value := range values {
+		if strings.TrimSpace(value) == "" {
+			continue
+		}
+		path := normalizePath(value)
+		if seen[path] {
+			continue
+		}
+		seen[path] = true
+		result = append(result, path)
+	}
+	return result
+}
+
 type Paths struct {
+	Resources  string `json:"resources"`
+	Skills     string `json:"skills"`
+	Archives   string `json:"archives"`
 	Config     string `json:"config"`
 	State      string `json:"state"`
 	ConfigLock string `json:"configLock"`
@@ -19,7 +66,11 @@ func PathsForConfig(configPath string) Paths {
 	dir := filepath.Dir(configPath)
 	config := filepath.Join(dir, "environments.json")
 	state := filepath.Join(dir, "environment-state.json")
+	resources := filepath.Join(dir, "environment-resources")
 	return Paths{
+		Resources:  resources,
+		Skills:     filepath.Join(resources, "skills"),
+		Archives:   filepath.Join(resources, "archives"),
 		Config:     config,
 		State:      state,
 		ConfigLock: config + ".lock",

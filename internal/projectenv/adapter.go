@@ -11,6 +11,27 @@ type Adapter interface {
 	Doctor(context.Context, Target, ResolvedEnvironment) []Issue
 }
 
+// DirectoryTargetIdentifier resolves a managed directory exactly, without
+// repository discovery changing its boundary. Legacy scans still use Identify.
+type DirectoryTargetIdentifier interface {
+	IdentifyDirectory(context.Context, string) (Target, error)
+}
+
+func identifyManagedTarget(ctx context.Context, adapter Adapter, target ManagedTarget) (Target, error) {
+	if directory, ok := adapter.(DirectoryTargetIdentifier); ok && target.Kind == TargetDirectory {
+		return directory.IdentifyDirectory(ctx, target.Path)
+	}
+	return adapter.Identify(ctx, target.Path)
+}
+
+type PoolDefaultsInspector interface {
+	InspectPoolDefaults(context.Context) (Snapshot, error)
+}
+
+type PoolRepositoryInspector interface {
+	InspectPoolRepository(context.Context, string) (Snapshot, error)
+}
+
 type Target struct {
 	Adapter      string `json:"adapter"`
 	ID           string `json:"id"`
@@ -88,9 +109,15 @@ const (
 )
 
 type ApplyResult struct {
-	Target      Target      `json:"target"`
-	Status      ApplyStatus `json:"status"`
-	Fingerprint string      `json:"fingerprint,omitempty"`
-	Changes     []Change    `json:"changes,omitempty"`
-	Issues      []Issue     `json:"issues,omitempty"`
+	// PublicationStarted becomes true immediately before publishing native state.
+	// It stays true when a failure may have happened after the native rename.
+	PublicationStarted bool `json:"publicationStarted"`
+	// NativeFingerprint identifies the file mode and bytes expected after publication,
+	// including ambiguous failures. Recovery does not require semantic inspection.
+	NativeFingerprint string      `json:"nativeFingerprint,omitempty"`
+	Target            Target      `json:"target"`
+	Status            ApplyStatus `json:"status"`
+	Fingerprint       string      `json:"fingerprint,omitempty"`
+	Changes           []Change    `json:"changes,omitempty"`
+	Issues            []Issue     `json:"issues,omitempty"`
 }

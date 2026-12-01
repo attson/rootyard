@@ -3,7 +3,7 @@
 Your local project workspace.
 
 Rootyard 是面向 AI 开发时代的本地项目工作台。它在一处管理本地项目、启动命令、
-运行状态、日志、Docker、文件、Git 状态和项目级 Git/Codex 环境，AI Agent 也可通过 CLI 或 MCP
+运行状态、日志、Docker、文件、Git 状态、Git/Codex 配置与 Skills，AI Agent 也可通过 CLI 或 MCP
 操作同一套桌面运行态。
 
 ---
@@ -37,14 +37,34 @@ rootyard cli project start <project> --command default
 rootyard mcp                                             # stdio MCP server
 ```
 
-项目环境使用显式工作流，保存规则不会修改任何仓库：
+环境管理使用显式工作流，保存资源、预设、规则和目标绑定都不会修改原生配置：
 
 ```text
-创建 Environment Preset -> 配置 Directory Rule -> 扫描仓库
--> 预览按 Git/Codex 分组的逐字段变更 -> 手动确认 -> 应用
+扫描并选择导入配置 / Skills -> 创建 Preset -> 绑定目标或配置目录规则
+-> 预览目标的 Settings / Skills 变更 -> 手动确认 -> 应用 -> 从历史回滚
 ```
 
-桌面未启动时也可使用独立的离线命令：
+资源池将配置与 Skills 分开浏览。Skill 详情展示内容哈希、文件清单、原始 `SKILL.md` 和引用关系；
+预设选择确切的配置项及 Skill 版本。扫描得到的目录候选和 Skills 需要手动选择后才会注册或导入。
+
+![资源池中的 Skill 详情](docs/screenshots/environments-skill-drawer.png)
+
+| 目标 | 可管理内容 |
+| --- | --- |
+| 用户 / 系统 | 各自的原生 Skills 目录 |
+| 普通目录 | 本目录的 `.codex/config.toml` 与 `.agents/skills` |
+| Git 仓库 | 仓库本地 Git 配置、本目录的 Codex 配置与 Skills |
+
+手动绑定优先于目录规则。绑定预设后，目标的 Skill 集合与预设保持一致：新增或替换为资源池链接，
+未选择的原生条目先归档。每个目标独立执行事务；预览过期时必须重新预览，失败时尝试恢复原状态。
+历史保留原始字节、权限与链接信息，回滚前也会归档当前状态。
+
+![目标的配置与 Skills 变更预览](docs/screenshots/environments-target-preview.png)
+
+系统目标在最终写入和回滚时请求平台管理员授权。拒绝授权不会修改原生目标或添加成功历史。
+归档和目标跨文件系统时，系统事务会安全失败。上图来自隔离的本地演示数据。
+
+桌面未启动时，也可用独立的离线命令管理仓库环境：
 
 ```bash
 rootyard env preset list
@@ -63,7 +83,7 @@ Git adapter 只管理仓库本地的 `user.name`、`user.email`、`user.signingK
 `commit.gpgSign`、`tag.gpgSign` 和 `gpg.format`。扫描、解析、诊断和预览均不会写 Git 配置；
 linked worktree 会按共享的 Git common directory 合并为一个应用目标。
 
-Codex adapter 只管理各 worktree 的 `.codex/config.toml` 中五个项目级字段，不修改全局
+Codex adapter 只管理目录或 worktree 的 `.codex/config.toml` 中五个项目级字段，不修改全局
 Codex 配置，也不验证账号是否可用某个模型。`danger-full-access` 与 `never` 同时生效时，
 非交互应用除 `--yes` 外还必须显式传入 `--accept-dangerous`。
 

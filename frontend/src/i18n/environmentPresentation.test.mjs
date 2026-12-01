@@ -29,11 +29,94 @@ function mountEnvironment(file, props, native = {}, runtime = {}) {
 }
 
 const raw = '  原始 @ {name}|literal /srv/项目\n'
+
+test('choosing a rule preset displays inherited Git and Codex values without copying them into the saved override', async () => {
+  const document = environmentUi.normalizeEnvironmentDocument({ revision: 'rev', config: {
+    resources: { settings: [
+      { id: 'name', adapter: 'git', field: 'user.name', value: 'Company' },
+      { id: 'model', adapter: 'codex', field: 'model', value: 'work-model' },
+    ] }, presets: [{ id: 'work', name: 'Work', git: { 'user.name': { mode: 'set', poolItemId: 'name' } }, codex: { model: { mode: 'set', poolItemId: 'model' } } }],
+  } })
+  const saves = []
+  const host = mountEnvironment('EnvironmentRuleManager.vue', { document, state: {},
+    saveDefaults: async () => document, saveRule: async (draft) => { saves.push(structuredClone(vue.toRaw(draft))); return document },
+    deleteRule: async () => {}, pickDirectory: async () => '', scanRule: async () => {},
+  })
+  try {
+    host.state.createRule()
+    host.state.draft.name = 'Rule'; host.state.draft.path = '/work'
+    host.state.draft.presetId = 'work'
+    await flush()
+    assert.match(host.visibleText(), /Company/)
+    assert.match(host.visibleText(), /Inherited from preset Work/)
+    assert.deepEqual(host.state.draft.git, {})
+    host.state.fieldTab = 'codex'; await flush()
+    assert.match(host.visibleText(), /work-model/)
+    host.state.draft.codex = { model: { mode: 'clear' } }; await flush()
+    assert.doesNotMatch(host.visibleText(), /work-model/)
+    await host.state.save()
+    assert.deepEqual(saves[0].git, {})
+    assert.deepEqual(saves[0].codex, { model: { mode: 'clear' } })
+    host.state.createRule(); host.state.draft.presetId = 'work'; host.state.fieldTab = 'git'; await flush()
+    host.state.draft.presetId = ''; await flush()
+    assert.doesNotMatch(host.visibleText(), /Company|Inherited from preset Work/)
+  } finally { host.unmount() }
+})
 const plan = () => ({
   adapter: 'codex', target: { id: 'target-raw', worktreePath: '/srv/项目', configPath: '/srv/项目/.codex/config.toml' },
   changes: [{ key: 'sandbox_mode', operation: 'replace', current: [{ value: raw }], desired: { mode: 'set', value: 'danger-full-access' }, source: { name: raw } }],
   warnings: [{ code: 'dangerous_codex_permissions', message: raw, detail: 'warning detail @ {value}|原始' }],
   blockers: [], nativeDiff: ['-sandbox_mode = "read-only"', '+sandbox_mode = "danger-full-access" # 原始 @ {x}|'],
+})
+
+test('application scope terminology is global and scan depth is an advanced option', () => {
+  assert.equal(en.environments.views.targets, 'Application Scopes')
+  assert.equal(zhCN.environments.views.targets, '生效范围')
+  assert.equal(en.environments.targets.target, 'Effective location')
+  assert.equal(zhCN.environments.targets.target, '生效位置')
+  assert.equal(en.environments.targets.primaryLocation, 'Primary effective location')
+  assert.equal(zhCN.environments.targets.primaryLocation, '主生效位置')
+  assert.equal(en.environments.targets.discoveryLocation, 'Discovery source')
+  assert.equal(zhCN.environments.targets.discoveryLocation, '发现来源')
+  assert.equal(en.environments.pool.scanDialog.advanced, 'Advanced options')
+  assert.equal(zhCN.environments.pool.scanDialog.advanced, '高级选项')
+})
+
+test('Skill Package presentation labels have English and Chinese parity', () => {
+  assert.equal(en.environments.resources.skillPackage, 'Skill package')
+  assert.equal(zhCN.environments.resources.skillPackage, '技能包')
+  assert.equal(en.environments.resources.packageSource, 'Package source')
+  assert.equal(zhCN.environments.resources.packageSource, '技能包来源')
+  assert.equal(en.environments.resources.packageVersion, 'Package version')
+  assert.equal(zhCN.environments.resources.packageVersion, '技能包版本')
+  assert.equal(en.environments.resources.missingPackageMember, 'Not installed')
+  assert.equal(zhCN.environments.resources.missingPackageMember, '未安装')
+  assert.equal(en.environments.resources.codexBuiltInSkills, 'Codex Built-in Skills')
+  assert.equal(zhCN.environments.resources.codexBuiltInSkills, 'Codex 内置 Skills')
+})
+
+test('preview known issues follow locale and preserve native details and unknown messages', async () => {
+  const nativeDetail = '/tmp/recovery <native> @ {detail}|原始'
+  const rawUnknown = 'Native provider error @ {code}| 原样'
+  const target = { id: 'target', target: { id: 'target', kind: 'system', path: '/system/skills' }, settingPlans: [],
+    skills: { changes: [{ name: 'Review', path: '/system/skills/review', operation: 'add_snapshot' }] },
+    blockers: [{ code: 'skill_artifact_unavailable', message: 'Untranslated artifact text', detail: nativeDetail }],
+    warnings: [{ Code: 'dangerous_codex_permissions', Message: 'Untranslated warning text', Detail: nativeDetail }, { code: 'native_future_issue', message: rawUnknown }] }
+  const host = mountEnvironment('EnvironmentDiffPanel.vue', { plans: [target], results: [{ targetId: 'target', status: 'failed', issues: [{ Code: 'authorization_denied', Message: 'Untranslated result text', Detail: nativeDetail }] }] })
+  try {
+    assert.match(host.visibleText(), /Skill artifact is unavailable or has changed/)
+    assert.match(host.visibleText(), /System authorization was denied/)
+    assert.match(host.visibleText(), /Add snapshot/)
+    assert.ok(host.visibleText().includes(rawUnknown)); assert.ok(host.visibleText().includes(nativeDetail))
+    host.i18n.global.locale.value = 'zh-CN'; await vue.nextTick()
+    assert.match(host.visibleText(), /Skill 制品不可用或已更改/)
+    assert.match(host.visibleText(), /已拒绝系统授权/)
+    assert.match(host.visibleText(), /Codex 将在禁用沙箱和审批的情况下运行/)
+    assert.match(host.visibleText(), /添加快照/)
+    assert.ok(host.visibleText().includes(rawUnknown)); assert.ok(host.visibleText().includes(nativeDetail))
+    assert.doesNotMatch(host.visibleText(), /Untranslated/)
+    assert.equal(host.find((element) => element.type === 'native'), undefined)
+  } finally { host.unmount() }
 })
 
 test('open preview and both confirmations follow locale while exact plans and native diff remain raw', async () => {

@@ -5,6 +5,7 @@ import * as vue from 'vue'
 import { createI18n, useI18n } from 'vue-i18n'
 import * as icons from 'lucide-vue-next'
 import * as projectEnvironmentUi from './projectEnvironmentUi.js'
+import * as skillFileBrowser from './skillFileBrowser.js'
 import en from './i18n/messages/en.js'
 import zhCN from './i18n/messages/zh-CN.js'
 import { compileComponent, mountVueComponent } from './testUtils/vueComponentHarness.mjs'
@@ -33,6 +34,14 @@ function poolDocument({ used = false } = {}) {
 
 const appButton = compileComponent(read('./components/ui/AppButton.vue'), { vue })
 const appIcon = compileComponent(read('./components/ui/AppIcon.vue'), { vue })
+const scanDialog = compileComponent(read('./components/environments/EnvironmentPoolScanDialog.vue'), {
+  vue,
+  '../../projectEnvironmentUi.js': projectEnvironmentUi,
+  'vue-i18n': { useI18n },
+  'lucide-vue-next': icons,
+  '../ui/AppButton.vue': appButton,
+  '../ui/AppIcon.vue': appIcon,
+})
 const dialog = compileComponent(read('./components/environments/EnvironmentPoolItemDialog.vue'), {
   vue,
   'vue-i18n': { useI18n },
@@ -49,6 +58,7 @@ const manager = compileComponent(read('./components/environments/EnvironmentPool
   '../ui/AppButton.vue': appButton,
   '../ui/AppIcon.vue': appIcon,
   './EnvironmentPoolItemDialog.vue': dialog,
+  './EnvironmentPoolScanDialog.vue': scanDialog,
   './EnvironmentPoolReplaceDialog.vue': compileComponent(read('./components/environments/EnvironmentPoolReplaceDialog.vue'), {
     vue,
     'vue-i18n': { useI18n },
@@ -79,6 +89,10 @@ function mountPoolManager(document, callbacks = {}) {
       replaceItem: async () => document,
       savePreset: async () => document,
       startScan: async () => undefined,
+      loadScanRoots: async () => [],
+      saveScanRoots: async () => undefined,
+      deleteScanRoot: async () => undefined,
+      pickScanRoot: async () => '',
       scanSummary: null,
       scanning: false,
       ...callbacks,
@@ -144,6 +158,7 @@ test('pool manager opens replacement for used items and submits each relationshi
     savePreset: async (request) => { presets.push(request); return document },
   })
   try {
+    host.state.selectEntry(host.state.entries.find((entry) => entry.id === 'pool-email'))
     host.state.openEdit()
     assert.equal(host.state.replaceOpen, true)
 
@@ -342,7 +357,6 @@ test('pool manager filters statuses and shows live preset and directory usage', 
   const host = mountPoolManager(poolDocument({ used: true }))
   try {
     assert.match(host.visibleText(), /Company preset/)
-    assert.match(host.visibleText(), /Work rule/)
     assert.match(host.visibleText(), /\/work\/company/)
     host.state.statusFilter = 'ignored'
     await vue.nextTick()
@@ -356,9 +370,51 @@ test('pool manager filters statuses and shows live preset and directory usage', 
   } finally { host.unmount() }
 })
 
-test('used pool items disable delete and ignore actions', () => {
-  const host = mountPoolManager(poolDocument({ used: true }))
+test('pool manager keeps relationship usage in list rows and opens details in a drawer', async () => {
+  const document = poolDocument({ used: true })
+  const host = mountPoolManager(document)
   try {
+    assert.equal(host.find((element) => element.props.role === 'dialog' && element.props['aria-label'] === 'Configuration item details'), undefined)
+    assert.ok(host.find((element) => element.props['aria-label'] === 'Preset references: 1; Company preset'))
+    assert.ok(host.find((element) => element.props['aria-label'] === 'Directory references: 1; /work/company'))
+
+    host.state.selectEntry(host.state.entries.find((entry) => entry.id === 'pool-email'))
+    await vue.nextTick()
+    assert.ok(host.find((element) => element.props.role === 'dialog' && element.props['aria-label'] === 'Configuration item details'))
+    assert.match(host.visibleText(), /Work rule/)
+
+    host.state.closeDetails()
+    await vue.nextTick()
+    assert.equal(host.find((element) => element.props.role === 'dialog' && element.props['aria-label'] === 'Configuration item details'), undefined)
+    assert.ok(host.find((element) => element.props['aria-label'] === 'Directory references: 1; /work/company'))
+  } finally { host.unmount() }
+})
+
+test('pool manager exposes keyboard-accessible column resize separators', () => {
+  const host = mountPoolManager(poolDocument())
+  try {
+    for (const label of [
+      'Adjust Configuration column width',
+      'Adjust Value column width',
+      'Adjust Presets column width',
+    ]) {
+      const separator = host.find((element) => element.props.role === 'separator' && element.props['aria-label'] === label)
+      assert.ok(separator, `missing separator: ${label}`)
+      assert.equal(separator.props.tabindex, 0)
+      assert.equal(separator.props['aria-orientation'], 'vertical')
+      assert.equal(separator.props['aria-valuemin'], 0)
+      assert.equal(separator.props['aria-valuemax'], 100)
+      assert.ok(separator.props['aria-valuenow'] >= 0 && separator.props['aria-valuenow'] <= 100)
+    }
+  } finally { host.unmount() }
+})
+
+test('used pool items disable delete and ignore actions', async () => {
+  const document = poolDocument({ used: true })
+  const host = mountPoolManager(document)
+  try {
+    host.state.selectEntry(host.state.entries.find((entry) => entry.id === 'pool-email'))
+    await vue.nextTick()
     const deleteButton = host.find((element) => element.type === 'button' && element.props['aria-label'] === 'Delete pool item')
     const ignoreButton = host.find((element) => element.type === 'button' && element.props['aria-label'] === 'Ignore pool item')
     assert.equal(deleteButton?.props.disabled, true)
@@ -366,18 +422,129 @@ test('used pool items disable delete and ignore actions', () => {
   } finally { host.unmount() }
 })
 
-test('pool scan starts explicitly and renders completion counts', async () => {
+test('pool scan opens scope chooser and starts only with confirmed roots', async () => {
   const calls = []
-  const host = mountPoolManager(poolDocument(), { startScan: async (ruleIDs) => { calls.push(ruleIDs) } })
+  const host = mountPoolManager(poolDocument(), { startScan: async (roots) => { calls.push(roots) } })
   try {
     await host.state.scanPool()
-    assert.deepEqual(calls, [[]])
+    assert.equal(host.state.scanScopeOpen, true)
+    assert.deepEqual(calls, [])
+    await host.state.startPoolScan(['/workspace', '/one-time'])
+    assert.deepEqual(calls, [['/workspace', '/one-time']])
+    assert.equal(host.state.scanScopeOpen, false)
     host.props.scanSummary = { addedItemIds: ['one', 'two'], existing: 3, ignored: 1, invalid: 2 }
     await vue.nextTick()
     assert.match(host.visibleText(), /2 added/)
     assert.match(host.visibleText(), /3 existing/)
     assert.match(host.visibleText(), /1 ignored/)
     assert.match(host.visibleText(), /2 invalid/)
+  } finally { host.unmount() }
+})
+
+test('pool scan scope persists selections, manages custom records, and skips unavailable folders', async () => {
+  const scans = []
+  const saves = []
+  const deletes = []
+  let picks = 0
+  const i18n = createI18n({ legacy: false, locale: 'en', messages: { en, 'zh-CN': zhCN } })
+  const host = mountVueComponent(scanDialog, {
+    props: {
+      open: true,
+      scanning: false,
+      loadRoots: async () => [
+        { path: '/workspace', selected: false, workspace: true, available: true },
+        { path: '/team', selected: true, workspace: false, available: true },
+        { path: '/missing', selected: true, workspace: false, available: false },
+        { path: ' /folder with spaces ', selected: false, workspace: false, available: true },
+      ],
+      saveRoots: async (roots) => { saves.push(roots) },
+      deleteRoot: async (path) => { deletes.push(path) },
+      pickDirectory: async () => { picks++; return '/one-time' },
+      onScan: (roots) => scans.push(roots),
+      onClose: () => {},
+    },
+    i18n,
+  })
+  try {
+    await vue.nextTick()
+    await vue.nextTick()
+    assert.deepEqual(host.state.roots.map((root) => root.path), ['/workspace', '/team', '/missing', ' /folder with spaces '])
+    assert.deepEqual([...host.state.selectedRoots].sort(), ['/missing', '/team'])
+    assert.ok(host.find((element) => element.type === 'input' && element.props['aria-label'] === 'Scan /workspace'))
+    const missingInput = host.find((element) => element.type === 'input' && element.props['aria-label'] === 'Scan /missing')
+    assert.equal(missingInput?.props.disabled, true)
+    assert.match(host.visibleText(), /Unavailable/)
+    await host.state.removeRoot(host.state.roots.find((root) => root.path === '/workspace'))
+    assert.deepEqual(deletes, [])
+    await host.state.removeRoot(host.state.roots.find((root) => root.path === '/missing'))
+    assert.deepEqual(deletes, [])
+    await host.state.addFolder()
+    await host.state.addFolder()
+    assert.equal(picks, 2)
+    assert.deepEqual(host.state.roots.map((root) => root.path), ['/workspace', '/team', ' /folder with spaces ', '/one-time'])
+    await host.state.submit()
+    assert.deepEqual(saves, [[
+      { path: '/workspace', selected: false },
+      { path: '/team', selected: true },
+      { path: ' /folder with spaces ', selected: false },
+      { path: '/one-time', selected: true },
+    ]])
+    assert.deepEqual(scans, [['/team', '/one-time']])
+
+    host.state.toggleRoot('/team')
+    host.state.toggleRoot('/one-time')
+    await vue.nextTick()
+    assert.equal(host.state.canScan, false)
+    const start = host.find((element) => element.type === 'button' && element.props['aria-label'] === 'Start scan')
+    assert.equal(start?.props.disabled, true)
+  } finally { host.unmount() }
+})
+
+test('pool scan scope stages custom root removal until a confirmed scan', async () => {
+  let persistedRoots = [
+    { path: '/workspace', selected: true, workspace: true, available: true },
+    { path: '/custom', selected: true, workspace: false, available: true },
+  ]
+  const deletes = []
+  const saves = []
+  const i18n = createI18n({ legacy: false, locale: 'en', messages: { en, 'zh-CN': zhCN } })
+  const host = mountVueComponent(scanDialog, {
+    props: {
+      open: true,
+      scanning: false,
+      loadRoots: async () => persistedRoots.map((root) => ({ ...root })),
+      saveRoots: async (roots) => {
+        saves.push(roots)
+        persistedRoots = roots.map((root) => ({ ...root, workspace: root.path === '/workspace', available: true }))
+      },
+      deleteRoot: async (path) => {
+        deletes.push(path)
+        persistedRoots = persistedRoots.filter((root) => root.path !== path)
+      },
+      pickDirectory: async () => '',
+      onScan: () => {},
+      onClose: () => {},
+    },
+    i18n,
+  })
+  try {
+    await vue.nextTick()
+    await vue.nextTick()
+    await host.state.removeRoot(host.state.roots.find((root) => root.path === '/custom'))
+    assert.deepEqual(deletes, [])
+    assert.deepEqual(host.state.roots.map((root) => root.path), ['/workspace'])
+
+    host.props.open = false
+    await vue.nextTick()
+    host.props.open = true
+    await vue.nextTick()
+    await vue.nextTick()
+    assert.deepEqual(host.state.roots.map((root) => root.path), ['/workspace', '/custom'])
+
+    await host.state.removeRoot(host.state.roots.find((root) => root.path === '/custom'))
+    await host.state.submit()
+    assert.deepEqual(deletes, [])
+    assert.deepEqual(saves, [[{ path: '/workspace', selected: true }]])
   } finally { host.unmount() }
 })
 
@@ -423,5 +590,463 @@ test('pool item copy requires a changed identity and exposes adapter-specific fi
     await vue.nextTick()
     assert.ok(host.state.fieldOptions.includes('sandbox_mode'))
     assert.ok(!host.state.fieldOptions.includes('user.email'))
+  } finally { host.unmount() }
+})
+
+function compileResourceComponent(name, extras = {}) {
+  const path = `./components/environments/${name}.vue`
+  assert.ok(fs.existsSync(new URL(path, import.meta.url)), `${name} must exist for the Resource Pool surface`)
+  return compileComponent(read(path), {
+    vue, 'vue-i18n': { useI18n }, 'lucide-vue-next': icons,
+    '../../projectEnvironmentUi.js': projectEnvironmentUi,
+    '../../skillFileBrowser.js': skillFileBrowser,
+    '../../../wailsjs/runtime/runtime': { BrowserOpenURL() {} },
+    '../ui/AppButton.vue': appButton, '../ui/AppIcon.vue': appIcon,
+    './EnvironmentPoolManager.vue': manager, './EnvironmentPoolScanDialog.vue': scanDialog,
+    ...extras,
+  })
+}
+
+function resourceDocument() {
+  return projectEnvironmentUi.normalizeEnvironmentDocument({ revision: 'latest', config: {
+    resources: { settings: poolDocument().config.pool.items, skills: [{ id: 'skill', name: 'Review', description: 'Review code',
+      contentHash: '0123456789abcdef'.repeat(4), artifact: 'skills/immutable', files: ['references/z.md', 'assets/icon.png', 'scripts/run.sh', 'SKILL.md', 'LICENSE', 'references/a.md'] }] },
+    presets: [{ id: 'preset', name: 'Work', skillIds: ['skill'] }],
+    targets: [{ id: 'target', kind: 'directory', path: '/work', presetId: 'preset' }],
+  } })
+}
+
+function packagedResourceDocument() {
+  return projectEnvironmentUi.normalizeEnvironmentDocument({ revision: 'packaged', config: {
+    resources: {
+      settings: [],
+      skills: [
+        { id: 'lark-task', name: 'lark-task', description: 'Manage tasks', contentHash: 'a'.repeat(64), artifact: 'skills/lark-task', files: ['SKILL.md'] },
+        { id: 'build', name: 'Build', description: 'Build projects', contentHash: 'b'.repeat(64), artifact: 'skills/build', files: ['SKILL.md'] },
+        { id: 'openai-docs', name: 'openai-docs', description: 'OpenAI documentation', contentHash: 'c'.repeat(64), artifact: 'skills/openai-docs', files: ['SKILL.md'] },
+      ],
+      skillPackages: [
+        {
+          id: 'lark-package', name: 'Lark CLI', source: 'cli:lark-cli', version: '1.0.100',
+          members: [{ name: 'lark-task', skillId: 'lark-task' }, { name: 'lark-missing', skillId: '' }],
+        },
+        {
+          id: 'codex-package', name: 'Codex System Skills', source: 'codex:system', version: '',
+          members: [{ name: 'openai-docs', skillId: 'openai-docs' }],
+        },
+      ],
+    },
+    presets: [{ id: 'work', name: 'Work', skillIds: ['lark-task'] }],
+    targets: [{ id: 'target', kind: 'directory', path: '/work', presetId: 'work' }],
+  } })
+}
+
+function mountResourceManager(callbacks = {}) {
+  const drawer = compileResourceComponent('EnvironmentSkillDrawer')
+  const component = compileResourceComponent('EnvironmentResourcePoolManager', { './EnvironmentSkillDrawer.vue': drawer })
+  const document = resourceDocument()
+  const i18n = createI18n({ legacy: false, locale: 'en', messages: { en, 'zh-CN': zhCN } })
+  return { ...mountVueComponent(component, {
+    props: { document, saveItem: async () => document, deleteItem: async () => document,
+      ignoreItem: async () => document, restoreItem: async () => document, replaceItem: async () => document,
+      savePreset: async () => document, startScan: async () => {},
+      loadScanRoots: async () => [], saveScanRoots: async () => {}, deleteScanRoot: async () => {}, pickScanRoot: async () => '',
+      readSkillFile: async () => '# Review\nRaw <script>example</script>', openSkillArtifact: async () => {},
+      acceptCandidate: async () => document, resourceScanResult: null, settingsScanResult: null,
+      scanProgress: {}, scanPhases: { setting: 'idle', skill: 'idle' }, ...callbacks },
+    i18n,
+  }), i18n }
+}
+
+// Production break: scan behavior follows the visible segment, forcing users to scan Settings and Skills separately.
+test('resource pool uses one full-scope scan action from settings and skills', async () => {
+  const scans = []
+  const host = mountResourceManager({
+    startScan: async (request) => { scans.push(request) },
+    loadScanRoots: async () => [{ path: '/workspace', selected: true, workspace: true, available: true }],
+  })
+  const flush = async () => { for (let i = 0; i < 6; i++) await vue.nextTick() }
+  const openAndSubmit = async () => {
+    const scanButton = host.find((element) => element.type === 'button' && element.props['aria-label'] === 'Scan resources')
+    assert.ok(scanButton, 'the active segment must expose the unified scan action')
+    scanButton.props.onClick()
+    await flush()
+    assert.equal(host.find((element) => element.props['aria-label'] === 'User-level Skills'), undefined)
+    assert.equal(host.find((element) => element.props['aria-label'] === 'System-level Skills'), undefined)
+    assert.ok(host.find((element) => element.type === 'button' && element.props['aria-label'] === 'Advanced options'))
+    const start = host.find((element) => element.type === 'button' && element.props['aria-label'] === 'Start scan')
+    assert.ok(start)
+    start.props.onClick()
+    await flush()
+  }
+  try {
+    await openAndSubmit()
+    assert.deepEqual(scans, [{ includeUser: true, includeSystem: false, targetIds: ['target'], roots: ['/workspace'], maxDepth: 3 }])
+    host.find((element) => element.type === 'button' && element.props['aria-label'] === 'Skills').props.onClick()
+    await flush()
+    await openAndSubmit()
+    assert.equal(scans.length, 2)
+    assert.deepEqual(scans[1], scans[0])
+  } finally { host.unmount() }
+})
+
+// Production break: the scan scope closes immediately, hiding both live work and the resources written by the scan.
+test('resource scan dialog transitions from phase progress to a written-result preview', async () => {
+  const host = mountResourceManager({
+    startScan: async () => {},
+    loadScanRoots: async () => [{ path: '/workspace', selected: true, workspace: true, available: true }],
+  })
+  const flush = async () => { for (let i = 0; i < 6; i++) await vue.nextTick() }
+  try {
+    host.find((element) => element.type === 'button' && element.props['aria-label'] === 'Scan resources').props.onClick()
+    await flush()
+    host.find((element) => element.type === 'button' && element.props['aria-label'] === 'Start scan').props.onClick()
+    await flush()
+
+    host.props.scanning = true
+    host.props.scanPhases = { setting: 'running', skill: 'pending' }
+    host.props.scanProgress = { path: '/workspace/repository', repositories: 2, warnings: 1 }
+    await flush()
+    assert.match(host.visibleText(), /Scanning Settings/)
+    assert.match(host.visibleText(), /Skills pending/)
+    assert.match(host.visibleText(), /\/workspace\/repository/)
+    assert.match(host.visibleText(), /2 processed/)
+    assert.match(host.visibleText(), /1 warning/)
+
+    host.props.scanning = false
+    host.props.scanPhases = { setting: 'complete', skill: 'complete' }
+    host.props.settingsScanResult = {
+      poolImport: { addedItemIds: ['pool-email'], existing: 3, ignored: 1, invalid: 1 },
+      warnings: [{ message: 'Unreadable config', path: '/workspace/broken' }],
+    }
+    host.props.resourceScanResult = {
+      imported: [{ id: 'new-skill', name: 'New Skill', description: 'Newly imported', contentHash: 'a'.repeat(64), files: ['SKILL.md'] }],
+      existing: [{ id: 'existing-skill', name: 'Existing Skill', description: 'Already present', contentHash: 'b'.repeat(64), files: ['SKILL.md'] }],
+      candidates: [{ id: 'candidate', path: '/unregistered', skills: [{ path: '/unregistered/.agents/skills/review', name: 'Candidate Skill', description: 'Needs registration', contentHash: 'c'.repeat(64), files: ['SKILL.md'] }] }],
+      warnings: [{ message: 'Invalid Skill', path: '/workspace/invalid' }],
+    }
+    await flush()
+    assert.match(host.visibleText(), /Scan results/)
+    assert.match(host.visibleText(), /dev@example\.com/)
+    assert.match(host.visibleText(), /3 existing/)
+    assert.match(host.visibleText(), /New Skill/)
+    assert.match(host.visibleText(), /Newly imported/)
+    assert.match(host.visibleText(), /Existing Skill/)
+    assert.match(host.visibleText(), /Candidate Skill/)
+    assert.match(host.visibleText(), /Unreadable config/)
+    assert.match(host.visibleText(), /Invalid Skill/)
+  } finally { host.unmount() }
+})
+
+// Production break: Skill descriptions are searchable and visible in details but absent from the scannable list.
+test('skill list includes the description column and full-value tooltip', async () => {
+  const host = mountResourceManager()
+  try {
+    host.find((element) => element.type === 'button' && element.props['aria-label'] === 'Skills').props.onClick()
+    await vue.nextTick()
+    assert.ok(host.find((element) => element.props.role === 'columnheader' && element.text === 'Description'))
+    const description = host.find((element) => element.props.role === 'cell' && element.props.title === 'Review code')
+    assert.ok(description)
+    assert.equal(description.text, 'Review code')
+  } finally { host.unmount() }
+})
+
+// Production break: verified packages can be persisted but remain invisible,
+// hide missing members, or consume the detail pane as a second fixed column.
+test('skill list presents collapsible packages and package metadata in the drawer', async () => {
+  const host = mountResourceManager({ document: packagedResourceDocument() })
+  try {
+    host.find((element) => element.type === 'button' && element.props['aria-label'] === 'Skills').props.onClick()
+    await vue.nextTick()
+    assert.match(host.visibleText(), /Lark CLI/)
+    assert.match(host.visibleText(), /Codex Built-in Skills/)
+    assert.doesNotMatch(host.visibleText(), /Codex System Skills/)
+    assert.match(host.visibleText(), /cli:lark-cli/)
+    assert.match(host.visibleText(), /1\.0\.100/)
+    assert.match(host.visibleText(), /1\/2 installed/)
+    assert.match(host.visibleText(), /lark-task/)
+    assert.match(host.visibleText(), /lark-missing/)
+    assert.match(host.visibleText(), /Not installed/)
+    assert.match(host.visibleText(), /Build/)
+
+    host.i18n.global.locale.value = 'zh-CN'
+    await vue.nextTick()
+    assert.match(host.visibleText(), /Codex 内置 Skills/)
+    assert.doesNotMatch(host.visibleText(), /Codex System Skills/)
+    host.i18n.global.locale.value = 'en'
+    await vue.nextTick()
+
+    const collapse = host.find((element) => element.type === 'button' && element.props['aria-label'] === 'Collapse Lark CLI')
+    assert.ok(collapse)
+    collapse.props.onClick()
+    await vue.nextTick()
+    assert.doesNotMatch(host.visibleText(), /lark-task/)
+    assert.doesNotMatch(host.visibleText(), /lark-missing/)
+    assert.match(host.visibleText(), /Build/)
+    const expand = host.find((element) => element.type === 'button' && element.props['aria-label'] === 'Expand Lark CLI')
+    assert.ok(expand)
+    expand.props.onClick()
+    await vue.nextTick()
+
+    host.find((element) => element.type === 'button' && element.props.title === 'lark-task').props.onClick()
+    await vue.nextTick(); await vue.nextTick()
+    assert.ok(host.find((element) => element.props.role === 'dialog' && element.props['aria-label'] === 'Skill details'))
+    assert.match(host.visibleText(), /Skill package/)
+    assert.match(host.visibleText(), /Lark CLI/)
+    assert.match(host.visibleText(), /Package source/)
+    assert.match(host.visibleText(), /cli:lark-cli/)
+    assert.match(host.visibleText(), /Package version/)
+
+    host.state.search = 'missing'
+    await vue.nextTick()
+    assert.match(host.visibleText(), /lark-missing/)
+    host.state.search = 'build projects'
+    await vue.nextTick()
+    assert.match(host.visibleText(), /Build/)
+  } finally { host.unmount() }
+})
+
+// Production break: the pool has no in-page kind control; Settings actions must survive a round trip.
+test('resource pool switches settings and skills without navigation', async () => {
+  const host = mountResourceManager()
+  try {
+    assert.match(host.visibleText(), /dev@example.com/)
+    const skills = host.find((e) => e.type === 'button' && e.props['aria-label'] === 'Skills')
+    assert.ok(skills)
+    skills.props.onClick()
+    await vue.nextTick()
+    assert.match(host.visibleText(), /Review/)
+    assert.match(host.visibleText(), /0123456789ab/)
+    assert.equal(host.state.rows[0].files.length, 6)
+    assert.equal(host.state.rows[0].usage.presets.length, 1)
+    assert.equal(host.state.rows[0].usage.targets.length, 1)
+    host.state.search = 'missing'
+    await vue.nextTick()
+    assert.doesNotMatch(host.visibleText(), /0123456789ab/)
+    host.find((e) => e.type === 'button' && e.props['aria-label'] === 'Settings').props.onClick()
+    await vue.nextTick()
+    assert.ok(host.find((e) => e.props['aria-label'] === 'Create pool item'))
+    host.props.document = projectEnvironmentUi.normalizeEnvironmentDocument({ config: {} })
+    await vue.nextTick()
+    assert.doesNotMatch(host.visibleText(), /dev@example.com/)
+  } finally { host.unmount() }
+})
+
+// Production break: Skill metadata, file inventory and raw markdown cannot be inspected.
+test('skill drawer browses nested files and renders source without executing HTML', async () => {
+  const reads = [], opens = []
+  const document = resourceDocument()
+  const i18n = createI18n({ legacy: false, locale: 'en', messages: { en, 'zh-CN': zhCN } })
+  const host = mountVueComponent(compileResourceComponent('EnvironmentSkillDrawer'), {
+    props: { skill: document.config.resources.skills[0], usage: projectEnvironmentUi.skillResourceUsage(document, 'skill'),
+      readSkillFile: async (request) => { reads.push(request); return '# Review\nRaw <script>example</script>' },
+      openSkillArtifact: async (request) => { opens.push(request) }, onClose: () => {} },
+    i18n,
+  })
+  try {
+    await vue.nextTick(); await vue.nextTick()
+    assert.deepEqual(reads, [{ skillId: 'skill', path: 'SKILL.md' }])
+    assert.match(host.visibleText(), /Review code/)
+    assert.match(host.visibleText(), /0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef/)
+    const folder = host.find((e) => e.type === 'button' && e.props.title === 'references')
+    assert.equal(folder.props['aria-expanded'], false)
+    assert.equal(host.find((e) => e.type === 'button' && e.props.title === 'references/a.md'), undefined)
+    folder.props.onClick()
+    await vue.nextTick()
+    assert.equal(folder.props['aria-expanded'], true)
+    assert.ok(host.visibleText().indexOf('a.md') < host.visibleText().indexOf('z.md'))
+    const preview = host.find((e) => e.props.class === 'skill-markdown')
+    assert.match(preview?.props.innerHTML || '', /<h1>Review<\/h1>/)
+    assert.match(preview.props.innerHTML, /&lt;script&gt;/)
+    assert.equal(host.find((e) => e.type === 'pre'), undefined)
+    host.find((e) => e.type === 'button' && e.props['aria-label'] === 'View source').props.onClick()
+    await vue.nextTick()
+    assert.match(host.find((e) => e.type === 'pre')?.text || '', /Raw <script>example<\/script>/)
+    assert.equal(host.find((e) => e.type === 'script'), undefined)
+    await host.find((e) => e.type === 'button' && e.props.title === 'references/a.md').props.onClick()
+    await vue.nextTick()
+    assert.deepEqual(reads.at(-1), { skillId: 'skill', path: 'references/a.md' })
+    assert.ok(host.find((e) => e.props.class === 'skill-markdown'), 'each Markdown file defaults to preview')
+    assert.equal(host.find((e) => e.type === 'button' && e.props.title === 'references/a.md').props['aria-pressed'], true)
+    assert.match(host.visibleText(), /Work/)
+    assert.match(host.visibleText(), /\/work/)
+    await host.find((e) => e.type === 'button' && e.props['aria-label'] === 'Open in file manager').props.onClick()
+    assert.deepEqual(opens, [{ skillId: 'skill' }])
+    i18n.global.locale.value = 'zh-CN'
+    await vue.nextTick()
+    assert.ok(host.find((e) => e.props['aria-label'] === '在文件管理器中打开'))
+    assert.match(host.visibleText(), /文件浏览器/)
+    assert.match(host.visibleText(), /只读/)
+    assert.equal(host.state.selectedPath, 'references/a.md')
+  } finally { host.unmount() }
+})
+
+function mountSkillDrawer(readSkillFile, skill = resourceDocument().config.resources.skills[0]) {
+  return mountVueComponent(compileResourceComponent('EnvironmentSkillDrawer'), {
+    props: { skill, readSkillFile, openSkillArtifact: async () => {}, onClose: () => {} },
+    i18n: createI18n({ legacy: false, locale: 'en', messages: { en, 'zh-CN': zhCN } }),
+  })
+}
+
+const flushSkillDrawer = async () => { for (let i = 0; i < 5; i++) await vue.nextTick() }
+
+test('skill browser skips known binary files and detects binary text responses', async () => {
+  const reads = []
+  const host = mountSkillDrawer(async (request) => {
+    reads.push(request)
+    return request.path === 'LICENSE' ? 'binary\u0000data' : '# Skill'
+  })
+  try {
+    await flushSkillDrawer()
+    host.find((e) => e.type === 'button' && e.props.title === 'assets').props.onClick()
+    await vue.nextTick()
+    await host.find((e) => e.type === 'button' && e.props.title === 'assets/icon.png').props.onClick()
+    await flushSkillDrawer()
+    assert.equal(reads.length, 1)
+    assert.match(host.visibleText(), /Preview unavailable/)
+    assert.equal(host.find((e) => e.type === 'pre'), undefined)
+    await host.find((e) => e.type === 'button' && e.props.title === 'LICENSE').props.onClick()
+    await flushSkillDrawer()
+    assert.equal(reads.length, 2)
+    assert.match(host.visibleText(), /Preview unavailable/)
+    assert.doesNotMatch(host.visibleText(), /binary\u0000data/)
+  } finally { host.unmount() }
+})
+
+test('skill browser ignores stale file and skill reads and pending reads after unmount', async () => {
+  const pending = []
+  const host = mountSkillDrawer((request) => new Promise((resolve, reject) => pending.push({ request, resolve, reject })))
+  await flushSkillDrawer()
+  const license = host.find((e) => e.type === 'button' && e.props.title === 'LICENSE')
+  license.props.onClick()
+  await flushSkillDrawer()
+  assert.match(host.visibleText(), /Loading/)
+  assert.equal(host.find((e) => e.type === 'pre'), undefined)
+  pending[1].resolve('current license')
+  await flushSkillDrawer()
+  pending[0].reject(new Error('stale error'))
+  await flushSkillDrawer()
+  assert.match(host.visibleText(), /current license/)
+  assert.doesNotMatch(host.visibleText(), /stale error/)
+  host.props.skill = { ...host.props.skill, id: 'other' }
+  await flushSkillDrawer()
+  assert.equal(host.state.selectedPath, 'SKILL.md')
+  assert.deepEqual(pending[2].request, { skillId: 'other', path: 'SKILL.md' })
+  license.props.onClick()
+  await flushSkillDrawer()
+  pending[2].resolve('stale skill content')
+  await flushSkillDrawer()
+  assert.doesNotMatch(host.visibleText(), /stale skill content/)
+  host.unmount()
+  pending[3].resolve('unmounted content')
+  await flushSkillDrawer()
+  assert.equal(host.state.fileContent, '')
+})
+
+test('skill browser shows read errors, retries and clears errors on selection', async () => {
+  let attempts = 0
+  const host = mountSkillDrawer(async () => {
+    if (++attempts === 1) throw new Error('read denied')
+    return 'retried source'
+  })
+  try {
+    await flushSkillDrawer()
+    assert.match(host.visibleText(), /read denied/)
+    await host.find((e) => e.type === 'button' && e.props['aria-label'] === 'Retry').props.onClick()
+    await flushSkillDrawer()
+    assert.match(host.find((e) => e.props.class === 'skill-markdown').props.innerHTML, /retried source/)
+    assert.doesNotMatch(host.visibleText(), /read denied/)
+    await host.find((e) => e.type === 'button' && e.props.title === 'LICENSE').props.onClick()
+    await flushSkillDrawer()
+    assert.equal(host.state.selectedPath, 'LICENSE')
+    assert.match(host.visibleText(), /retried source/)
+  } finally { host.unmount() }
+})
+
+// Production break: candidate discovery currently has no explicit registration/dismissal completion flow.
+test('scan completion exposes register and ignore candidate actions', async () => {
+  const accepts = []
+  const host = mountResourceManager({ acceptCandidate: async (request) => { accepts.push(request); return resourceDocument() },
+    resourceScanResult: { Candidates: [
+      { ID: 'candidate', Path: '/new', Skills: [
+        { Path: '/new/review', Name: 'Review', ContentHash: 'abcdef', Files: ['SKILL.md'] },
+        { Path: '/new/broken', Name: 'Broken', Files: [] },
+      ] },
+      { ID: 'ignored', Path: '/ignored', Skills: [] },
+    ] } })
+  try {
+    host.state.kind = 'skill'; await vue.nextTick()
+    assert.match(host.visibleText(), /Register/)
+    assert.match(host.visibleText(), /Ignore/)
+    assert.equal(host.find((e) => e.type === 'input' && e.props['aria-label'] === 'Import Broken')?.props.disabled, true)
+    host.state.dismissCandidate('ignored')
+    await vue.nextTick()
+    assert.doesNotMatch(host.visibleText(), /\/ignored/)
+    assert.equal(accepts.length, 0)
+    await host.state.registerCandidate(host.state.candidates[0])
+    assert.deepEqual(accepts, [{ candidateId: 'candidate', skillPaths: ['/new/review'] }])
+    await vue.nextTick()
+    assert.doesNotMatch(host.visibleText(), /\/new/)
+  } finally { host.unmount() }
+})
+
+// Production break: native and registered Skill sources can be omitted, while the depth control dominates the primary scan flow.
+test('skill scan scope automatically includes native and registered sources with depth in advanced options', async () => {
+  const scans = [], saves = []
+  const i18n = createI18n({ legacy: false, locale: 'en', messages: { en, 'zh-CN': zhCN } })
+  const host = mountVueComponent(scanDialog, {
+    props: { open: true, resourceMode: true, targets: [
+      { id: 'known', kind: 'directory', path: '/known', name: 'Known' },
+      { id: 'target_user', kind: 'user', path: '/home' },
+    ], loadRoots: async () => [{ path: '/saved', selected: true, available: true }, { path: '/missing', selected: true, available: false }],
+    saveRoots: async (roots) => { saves.push(roots) }, deleteRoot: async () => {}, pickDirectory: async () => '/temporary',
+    onScan: (request) => scans.push(request), onClose: () => {} }, i18n,
+  })
+  try {
+    await vue.nextTick(); await vue.nextTick()
+    assert.equal(host.find((e) => e.type === 'input' && e.props['aria-label'] === 'User-level Skills'), undefined)
+    assert.equal(host.find((e) => e.type === 'input' && e.props['aria-label'] === 'System-level Skills'), undefined)
+    assert.equal(host.find((e) => e.type === 'input' && e.props['aria-label'] === 'Scan application scope /known'), undefined)
+    assert.equal(host.find((e) => e.type === 'input' && e.props['aria-label'] === 'Maximum depth'), undefined)
+    const advanced = host.find((e) => e.type === 'button' && e.props['aria-label'] === 'Advanced options')
+    assert.ok(advanced)
+    advanced.props.onClick()
+    await vue.nextTick()
+    assert.ok(host.find((e) => e.type === 'input' && e.props['aria-label'] === 'Maximum depth'))
+    assert.equal(host.find((e) => e.type === 'input' && e.props['aria-label'] === 'Scan /missing')?.props.disabled, true)
+    host.state.maxDepth = 99
+    await host.state.addOneTimeFolder()
+    await host.state.submit()
+    assert.deepEqual(scans, [{ includeUser: true, includeSystem: false, targetIds: ['known'], roots: ['/saved', '/temporary'], maxDepth: 6 }])
+    assert.deepEqual(saves, [[{ path: '/saved', selected: true }, { path: '/missing', selected: true }]])
+    host.state.toggleRoot('/saved'); host.state.toggleRoot('/temporary')
+    await vue.nextTick()
+    assert.equal(host.state.canScan, true)
+    host.state.maxDepth = -3
+    await host.state.submit()
+    assert.deepEqual(scans[1], { includeUser: true, includeSystem: false, targetIds: ['known'], roots: [], maxDepth: 1 })
+    assert.equal(scans[1].maxDepth, 1)
+    i18n.global.locale.value = 'zh-CN'; await vue.nextTick()
+    assert.ok(host.find((e) => e.props['aria-label'] === '高级选项'))
+    assert.match(host.visibleText(), /单次目录/)
+  } finally { host.unmount() }
+})
+
+// Production break: Vue forwards undeclared template attributes in kebab case, losing scan-root callbacks.
+test('resource pool forwards template-style scan root bindings into Skill scope', async () => {
+  const drawer = compileResourceComponent('EnvironmentSkillDrawer')
+  const component = compileResourceComponent('EnvironmentResourcePoolManager', { './EnvironmentSkillDrawer.vue': drawer })
+  const loads = []
+  const host = mountVueComponent(component, { props: {
+    document: resourceDocument(), saveItem: async () => {}, deleteItem: async () => {}, ignoreItem: async () => {}, restoreItem: async () => {}, replaceItem: async () => {}, savePreset: async () => {}, startScan: async () => {},
+    'load-scan-roots': async () => { loads.push(true); return [{ path: '/saved-template-root', selected: true, available: true }] },
+    'save-scan-roots': async () => {}, 'delete-scan-root': async () => {}, 'pick-scan-root': async () => '',
+    acceptCandidate: async () => {}, readSkillFile: async () => '', openSkillArtifact: async () => {},
+  }, i18n: createI18n({ legacy: false, locale: 'en', messages: { en, 'zh-CN': zhCN } }) })
+  try {
+    host.state.kind = 'skill'; host.state.scanOpen = true
+    await vue.nextTick(); await vue.nextTick(); await vue.nextTick()
+    assert.deepEqual(loads, [true])
+    assert.match(host.visibleText(), /\/saved-template-root/)
   } finally { host.unmount() }
 })

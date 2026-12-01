@@ -41,7 +41,7 @@ summarizeApplyResults(results)
 | File browser | `FileBrowser.vue`, `fileExplorer/*` | Project-scoped file operations |
 | Dialogs | `*Dialog.vue` | Modal editing/confirmation flows |
 | App settings | `SettingsDialog.vue` | Language, default shell, and live log typography preferences |
-| Environments | `EnvironmentWorkspace.vue` | Overview, Configuration Pool, Presets, Directory Rules, and Repositories views |
+| Environments | `EnvironmentWorkspace.vue` | Overview, Resource Pool, Presets, Directory Rules, and Application Scopes views |
 | UI primitives | `components/ui/*` | Buttons, icons, pills, theme toggle |
 
 ### Layout Constraints
@@ -182,40 +182,96 @@ Applicable to `EnvironmentWorkspace.vue`, `components/environments/*`, and
 `projectEnvironmentUi.js`.
 
 1. Environments is a top-level operational workspace with five stable views in this order: Overview,
-   Configuration Pool, Presets, Directory Rules, and Repositories. It is not a settings modal or a
+   Resource Pool, Presets, Directory Rules, and Application Scopes. It is not a settings modal or a
    launcher-project subview. Projects / Containers / Environments top-level navigation remains ahead
    of page-specific summary content.
+   While Environments is active, the shell header shows live Settings/Skills, Preset and Application Scope
+   counts plus loading, scan, preview, apply, ready or error status. Pending counts refer to unapplied
+   displayed changes; successful Scope results leave that count. Compact widths hide secondary counts
+   while preserving operation status and the complete summary in a tooltip.
 2. Vue calls generated Wails bindings for document/state access, CRUD, scans, planning, doctor, and
    apply. It may subscribe to `projectenv:scan-progress` and `projectenv:scan-complete`; it must not
    read environment files, walk directories, or invoke native environment tools.
 3. Normalization, pool identity/filter/usage/conflict helpers, Git/Codex field editing, validation,
    status filtering, canonical-target selection, plan/result summaries, and stale/conflict detection
    stay pure in `projectEnvironmentUi.js` with `node:test` coverage.
-4. The Configuration Pool view provides active/ignored tabs, search and adapter/field/usage filters,
+4. The Resource Pool has a keyboard-accessible Settings/Skills kind filter. Settings provide active/ignored
+   tabs, search and adapter/field/usage filters,
    create/copy/edit/delete/ignore/restore controls, manual local import, live preset/directory usage,
    multi-select add-to-preset, and in-use replacement. Conflicting selections for one adapter/field
-   cannot be submitted. Replacement requires explicit preset selection, and source deletion remains
-   disabled until every referencing preset is selected.
+   cannot be submitted. Its primary surface is a full-width information list: each row keeps adapter,
+   field, value, display metadata, preset-reference count/names, and directory-reference count/path
+   scannable without opening details. Clicking a row opens a right-side detail drawer containing the
+   complete relationship lists and item actions; the drawer overlays rather than permanently consuming
+   list width. Replacement requires explicit preset selection, and source deletion remains disabled
+   until every referencing preset is selected. Settings and Skills expose the same Scan Resources action
+   and full-scope dialog. One confirmed action runs the Settings import first, refreshes the document
+   revision, then runs Skill discovery; each phase retains its own result/error and a Settings failure
+   does not suppress the Skill phase. After confirmation, the dialog remains open and transitions to an
+   indeterminate two-phase progress view with the current path and processed/warning counts; completion
+   replaces progress with a non-confirming preview of added/existing/ignored/invalid Settings, imported or
+   existing Skills, pending Application Scopes, and warnings. The Skill list includes its metadata description as a
+   dedicated ellipsized column with the full value available as a tooltip.
 5. Preset Git/Codex `set` editors select exact adapter/field pool references and can create a matching
    item inline; Global Defaults and Directory Rules keep concrete value editors. Replacement and
    add-to-preset saves show that repository files were not applied.
-6. Saving pool items, defaults, presets, or directory rules never implies apply. Repository selection
-   excludes blocked rows, select-all skips them, and aliases sharing a target count once.
+6. Saving Resources, Defaults, Presets, rules or Application Scope bindings never implies apply. Scopes
+   are ordered user global, system global, then directories. Unavailable/blocked scopes cannot apply. The
+   list's first column is Effective location. The drawer shows primary publication and discovery-only
+   locations, effective binding/source, capabilities, resources and history; newly completed results merge
+   while it is open. User-global discovery includes both `~/.agents/skills` and `~/.codex/skills`, but only
+   the former is presented as the primary publication location. Persisted launcher Projects appear through
+   additive directory-scope synchronization without overwriting or removing existing scope configuration.
 7. Preset, Global Defaults, and Directory Rule field areas use compact `Git` and `Codex` sub-tabs.
    Model/reasoning controls accept non-empty free-form values; fixed Codex enums use selects.
-8. Preview groups by worktree and then adapter, showing adapter, config path, exact per-key source,
+   Selected segmented options use semantic selection colors and a bottom indicator in both themes.
+   Defaults/Rule editors expand Preset pool references for display and show inherited values with their
+   Preset/default source. Choosing a Preset never copies values into inline overrides; explicit `set`
+   and `clear` intents retain their existing precedence. Changing to `set` can initialize from the
+   displayed inherited value.
+8. Preview groups by Application Scope and then Settings/Skills, showing provider, native path, exact per-key source,
    current value, operation, desired value, warnings, blockers, and Codex native diff lines. Apply
-   receives those displayed plans unchanged. Every apply requires the exact-change checkbox; plans
+   receives those displayed TargetPlans unchanged, including Skill add/replace/archive/unchanged rows.
+   System plans explicitly show the authorization requirement. Every apply requires the exact-change checkbox; plans
    containing `dangerous_codex_permissions` require a second high-risk checkbox.
-9. Repository status is the worst per-adapter state. Stale results require re-preview; blocked targets
+9. Repository status is the worst per-adapter state. Stale results require re-preview; blocked scopes
    remain disabled.
 10. At 1440x900 the repository list and diff may use side-by-side tracks. At 1024x768 the preview stacks
    into bounded list/diff rows without overlap, clipped controls, or horizontal layout growth. Below the
    compact breakpoint, the environment sidebar collapses to icons while preserving tooltips/labels for
-   accessibility. Pool lists and relationship dialogs must likewise avoid overlap and horizontal growth.
+   accessibility. Pool lists and relationship dialogs must likewise avoid overlap and horizontal growth;
+   compact pool rows may hide secondary names and paths but retain preset and directory reference counts,
+   while the detail drawer expands to the available content width. Above 680px, pool data columns use
+   draggable, keyboard-accessible separators; resizing transfers space between adjacent columns, persists
+   locally, and resets to the default proportions on double-click. At 680px and below, the fixed compact
+   grid replaces saved proportions and hides the resize controls.
+
+11. Skills show name/description, hash, inventory and live Preset/Application Scope usage. The detail drawer keeps
+    metadata above a read-only file browser built from the authoritative artifact inventory. Its collapsible
+    directory list and source pane scroll independently, with SKILL.md selected by default; compact screens
+    stack the list above the preview. Markdown opens in rendered preview mode with an explicit source
+    toggle; frontmatter remains in source while metadata stays above the browser. Raw HTML stays escaped,
+    remote images are not loaded, and relative links select only listed files inside the same Skill.
+    External HTTP(S)/mailto links use the native browser action. File reads use the bounded Skill read binding, show loading/error/retry
+    states and ignore stale responses after selection, Skill changes or unmount. Text is rendered as source
+    (never executable HTML); known media/binary paths and detected binary content show an unsupported-preview
+    message and an explicit artifact-open action. Metadata wraps long hashes; usage expands below the browser.
+    Preset Skill selection uses one compact checkbox/name/description/file-count row per Skill. Hashes
+    are hidden from normal rows; same-name content variants show a focusable warning with a tooltip and
+    exact-version radios identified by version number (full hashes remain in tooltips/accessible labels).
+    Presets select an exact Skill set; adding/removing choices is a config-only save. Scan dialogs automatically
+    include native and registered sources, offer extra folders and bounded depth under advanced options, then
+    show results with candidate registration/Skill selection. Dialog, Skill, and Application Scope drawers trap keyboard focus, close with Escape,
+    and restore focus to the activating control. Controls have translated accessible names.
+    The Application Scope drawer overlays the full viewport independently of the target-list/diff grid;
+    its body scrolls while its header and action footer retain their heights.
+12. Git/Codex segmented controls, inherit/set/clear selectors, and Skill version radios expose their
+    selected state and support keyboard selection. Codex model suggestions include nested TargetPlan.settingPlans. Both locales
+    (`zh-CN`, `en`) and light/dark themes must be checked at 1440x900, 1024x768 and 640x800 with no
+    overlap or horizontal document growth. `<html lang>` follows the effective locale.
 
 Reference implementation: `frontend/src/components/environments`,
-`frontend/src/projectEnvironmentUi.js`.
+`frontend/src/projectEnvironmentUi.js`, `frontend/src/dialogFocus.js`.
 
 ### 3.8 Localization Pattern
 

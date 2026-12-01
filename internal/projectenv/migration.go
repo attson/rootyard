@@ -1,10 +1,87 @@
 package projectenv
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
 )
+
+type presetV2 struct {
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	Description string   `json:"description,omitempty"`
+	Git         FieldMap `json:"git,omitempty"`
+	Codex       FieldMap `json:"codex,omitempty"`
+}
+
+type configV2 struct {
+	Version  int         `json:"version"`
+	Pool     Pool        `json:"pool"`
+	Defaults LayerConfig `json:"defaults"`
+	Presets  []presetV2  `json:"presets"`
+	Rules    []Rule      `json:"rules"`
+}
+
+func configV3FromV2(legacy configV2) Config {
+	result := Config{
+		Version:   CurrentConfigVersion,
+		Resources: Resources{Settings: legacy.Pool.Items, IgnoredSettings: legacy.Pool.Ignored},
+		Defaults:  legacy.Defaults,
+		Rules:     legacy.Rules,
+	}
+	for _, preset := range legacy.Presets {
+		result.Presets = append(result.Presets, Preset{ID: preset.ID, Name: preset.Name, Description: preset.Description, Git: preset.Git, Codex: preset.Codex, SkillIDs: []string{}})
+	}
+	normalizeConfigCollections(&result)
+	return result
+}
+
+func validateConfigV2(cfg configV2) error {
+	if cfg.Version != 2 {
+		return newError(ErrUnsupportedVersion, "unsupported project environment version", fmt.Sprintf("version %d", cfg.Version))
+	}
+	return ValidateConfig(configV3FromV2(cfg))
+}
+
+func migrateV2(data []byte, _ func(string) (string, error), now time.Time, roots TargetPaths) (Config, error) {
+	var legacy configV2
+	if err := decodeStrictJSON(data, &legacy); err != nil {
+		return Config{}, err
+	}
+	if err := validateConfigV2(legacy); err != nil {
+		return Config{}, err
+	}
+	result := configV3FromV2(legacy)
+	result.Targets = []ManagedTarget{builtInUserTarget(roots.UserSkills, now), builtInSystemTarget(roots.SystemSkills, now)}
+	if err := ValidateConfig(result); err != nil {
+		return Config{}, err
+	}
+	return result, nil
+}
+
+func builtInUserTarget(path string, now time.Time) ManagedTarget {
+	return ManagedTarget{ID: UserTargetID, Kind: TargetUser, Path: normalizePath(path), CreatedAt: now.UTC().Format(time.RFC3339Nano)}
+}
+
+func builtInSystemTarget(path string, now time.Time) ManagedTarget {
+	return ManagedTarget{ID: SystemTargetID, Kind: TargetSystem, Path: normalizePath(path), CreatedAt: now.UTC().Format(time.RFC3339Nano)}
+}
+
+// migrateToV3 keeps both semantic migrations in memory so the store writes only v3.
+func migrateToV3(data []byte, version int, newID func(string) (string, error), now time.Time, roots TargetPaths) (Config, error) {
+	if version == 1 {
+		legacy, err := migrateV1(data, newID, now)
+		if err != nil {
+			return Config{}, err
+		}
+		data, err = json.Marshal(legacy)
+		if err != nil {
+			return Config{}, err
+		}
+	}
+	return migrateV2(data, newID, now, roots)
+}
 
 type fieldIntentV1 struct {
 	Mode  Mode   `json:"mode"`
@@ -45,17 +122,17 @@ type configV1 struct {
 	Rules    []ruleV1      `json:"rules"`
 }
 
-func migrateV1(data []byte, newID func(string) (string, error), now time.Time) (Config, error) {
+func migrateV1(data []byte, newID func(string) (string, error), now time.Time) (configV2, error) {
 	var legacy configV1
 	if err := decodeStrictJSON(data, &legacy); err != nil {
-		return Config{}, err
+		return configV2{}, err
 	}
 	if err := validateConfigV1(legacy); err != nil {
-		return Config{}, err
+		return configV2{}, err
 	}
 
 	timestamp := now.UTC().Format(time.RFC3339Nano)
-	result := Config{
+	result := configV2{
 		Version: 2,
 		Pool: Pool{
 			Items:   []PoolItem{},
@@ -66,7 +143,7 @@ func migrateV1(data []byte, newID func(string) (string, error), now time.Time) (
 			Git:      concreteFieldMapFromV1(legacy.Defaults.Git),
 			Codex:    concreteFieldMapFromV1(legacy.Defaults.Codex),
 		},
-		Presets: make([]Preset, 0, len(legacy.Presets)),
+		Presets: make([]presetV2, 0, len(legacy.Presets)),
 		Rules:   make([]Rule, 0, len(legacy.Rules)),
 	}
 	identities := make(map[string]string)
@@ -88,7 +165,7 @@ func migrateV1(data []byte, newID func(string) (string, error), now time.Time) (
 	}
 
 	for _, legacyPreset := range legacy.Presets {
-		preset := Preset{
+		preset := presetV2{
 			ID: legacyPreset.ID, Name: legacyPreset.Name, Description: legacyPreset.Description,
 			Git: FieldMap{}, Codex: FieldMap{},
 		}
@@ -99,7 +176,7 @@ func migrateV1(data []byte, newID func(string) (string, error), now time.Time) (
 			}
 			converted, err := migratePresetIntent(AdapterGit, key, intent, poolReference)
 			if err != nil {
-				return Config{}, err
+				return configV2{}, err
 			}
 			preset.Git[key] = converted
 		}
@@ -110,7 +187,7 @@ func migrateV1(data []byte, newID func(string) (string, error), now time.Time) (
 			}
 			converted, err := migratePresetIntent(AdapterCodex, key, intent, poolReference)
 			if err != nil {
-				return Config{}, err
+				return configV2{}, err
 			}
 			preset.Codex[key] = converted
 		}
@@ -126,8 +203,8 @@ func migrateV1(data []byte, newID func(string) (string, error), now time.Time) (
 			Codex:    concreteFieldMapFromV1(legacyRule.Codex),
 		})
 	}
-	if err := ValidateConfig(result); err != nil {
-		return Config{}, err
+	if err := validateConfigV2(result); err != nil {
+		return configV2{}, err
 	}
 	return result, nil
 }

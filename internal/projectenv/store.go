@@ -16,18 +16,32 @@ import (
 )
 
 type Store struct {
-	paths       Paths
-	idGenerator func(string) (string, error)
-	now         func() time.Time
-	writeFile   func(string, []byte, os.FileMode) error
+	paths           Paths
+	targetPaths     TargetPaths
+	systemAuthority installedSystemAuthority
+	initErr         error
+	idGenerator     func(string) (string, error)
+	now             func() time.Time
+	writeFile       func(string, []byte, os.FileMode) error
 }
 
-func NewStore(configPath string) *Store {
+func NewStore(configPath string, targetPaths ...TargetPaths) *Store {
+	roots, err := defaultTargetPaths()
+	authority := installedSystemAuthority{}
+	if len(targetPaths) > 0 {
+		roots = targetPaths[0]
+		// Explicit in-process constructor injection is the only source of this
+		// capability. Neither later path changes nor persisted targets inherit it.
+		authority.simulatedRoot = roots.SystemSkills
+	}
 	return &Store{
-		paths:       PathsForConfig(configPath),
-		idGenerator: generateOpaqueID,
-		now:         time.Now,
-		writeFile:   atomicWriteFile,
+		paths:           PathsForConfig(configPath),
+		targetPaths:     roots,
+		systemAuthority: authority,
+		initErr:         err,
+		idGenerator:     generateOpaqueID,
+		now:             time.Now,
+		writeFile:       atomicWriteFile,
 	}
 }
 
@@ -76,9 +90,19 @@ func (s *Store) Update(ctx context.Context, expectedRevision string, mutate func
 }
 
 func (s *Store) loadUnlocked() (Document, error) {
+	if s.initErr != nil {
+		return Document{}, s.initErr
+	}
 	data, err := os.ReadFile(s.paths.Config)
 	if errors.Is(err, os.ErrNotExist) {
 		cfg := emptyConfig()
+		cfg.Targets = []ManagedTarget{
+			builtInUserTarget(s.targetPaths.UserSkills, time.Unix(0, 0).UTC()),
+			builtInSystemTarget(s.targetPaths.SystemSkills, time.Unix(0, 0).UTC()),
+		}
+		if err := ValidateConfig(cfg); err != nil {
+			return Document{}, err
+		}
 		canonical, marshalErr := marshalConfig(cfg)
 		if marshalErr != nil {
 			return Document{}, marshalErr
@@ -94,8 +118,8 @@ func (s *Store) loadUnlocked() (Document, error) {
 	if err := json.Unmarshal(data, &header); err != nil {
 		return Document{}, &Error{Code: ErrInvalidEnvironment, Message: "parse project environment configuration", Detail: err.Error(), Cause: err}
 	}
-	if header.Version == 1 {
-		cfg, err := migrateV1(data, s.idGenerator, s.now())
+	if header.Version == 1 || header.Version == 2 {
+		cfg, err := migrateToV3(data, header.Version, s.idGenerator, s.now(), s.targetPaths)
 		if err != nil {
 			return Document{}, &Error{Code: ErrInvalidEnvironment, Message: "migrate project environment configuration", Detail: err.Error(), Cause: err}
 		}
@@ -108,7 +132,7 @@ func (s *Store) loadUnlocked() (Document, error) {
 		}
 		return Document{Config: cfg, Revision: revisionFor(canonical)}, nil
 	}
-	if header.Version != 2 {
+	if header.Version != CurrentConfigVersion {
 		return Document{}, newError(ErrUnsupportedVersion, "unsupported project environment version", fmt.Sprintf("version %d", header.Version))
 	}
 	var cfg Config
@@ -123,29 +147,47 @@ func (s *Store) loadUnlocked() (Document, error) {
 }
 
 func emptyConfig() Config {
-	return Config{
-		Version: 2,
-		Pool: Pool{
-			Items:   []PoolItem{},
-			Ignored: []IgnoredPoolItem{},
-		},
-		Presets: []Preset{},
-		Rules:   []Rule{},
-	}
+	cfg := Config{Version: CurrentConfigVersion}
+	normalizeConfigCollections(&cfg)
+	return cfg
 }
 
 func normalizeConfigCollections(cfg *Config) {
-	if cfg.Pool.Items == nil {
-		cfg.Pool.Items = []PoolItem{}
+	if cfg.Resources.Settings == nil {
+		cfg.Resources.Settings = []PoolItem{}
 	}
-	if cfg.Pool.Ignored == nil {
-		cfg.Pool.Ignored = []IgnoredPoolItem{}
+	if cfg.Resources.IgnoredSettings == nil {
+		cfg.Resources.IgnoredSettings = []IgnoredPoolItem{}
+	}
+	if cfg.Resources.Skills == nil {
+		cfg.Resources.Skills = []SkillResource{}
+	}
+	for i := range cfg.Resources.Skills {
+		if cfg.Resources.Skills[i].Files == nil {
+			cfg.Resources.Skills[i].Files = []string{}
+		}
+	}
+	if cfg.Resources.SkillPackages == nil {
+		cfg.Resources.SkillPackages = []SkillPackage{}
+	}
+	for i := range cfg.Resources.SkillPackages {
+		if cfg.Resources.SkillPackages[i].Members == nil {
+			cfg.Resources.SkillPackages[i].Members = []SkillPackageMember{}
+		}
 	}
 	if cfg.Presets == nil {
 		cfg.Presets = []Preset{}
 	}
+	for i := range cfg.Presets {
+		if cfg.Presets[i].SkillIDs == nil {
+			cfg.Presets[i].SkillIDs = []string{}
+		}
+	}
 	if cfg.Rules == nil {
 		cfg.Rules = []Rule{}
+	}
+	if cfg.Targets == nil {
+		cfg.Targets = []ManagedTarget{}
 	}
 }
 

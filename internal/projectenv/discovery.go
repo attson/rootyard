@@ -124,6 +124,14 @@ func Discover(ctx context.Context, rules []Rule, opts DiscoverOptions, emit func
 	return result
 }
 
+func DiscoverRoots(ctx context.Context, roots []string, emit func(ScanProgress)) ScanResult {
+	rules := make([]Rule, 0, len(roots))
+	for _, root := range roots {
+		rules = append(rules, Rule{Path: root, Recursive: true})
+	}
+	return Discover(ctx, rules, DiscoverOptions{}, emit)
+}
+
 func hasGitMarker(path string) bool {
 	_, err := os.Lstat(filepath.Join(path, ".git"))
 	return err == nil
@@ -141,7 +149,14 @@ func ignoredDiscoveryDirectory(name string) bool {
 func mergeRepositoryCandidate(candidates map[string]*RepositoryCandidate, path, ruleID string) {
 	candidate, ok := candidates[path]
 	if !ok {
-		candidates[path] = &RepositoryCandidate{Path: path, RuleIDs: []string{ruleID}}
+		ruleIDs := []string{}
+		if ruleID != "" {
+			ruleIDs = append(ruleIDs, ruleID)
+		}
+		candidates[path] = &RepositoryCandidate{Path: path, RuleIDs: ruleIDs}
+		return
+	}
+	if ruleID == "" {
 		return
 	}
 	for _, existing := range candidate.RuleIDs {

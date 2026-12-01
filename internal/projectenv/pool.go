@@ -18,8 +18,8 @@ type PoolUsage struct {
 }
 
 func poolItemsByID(cfg Config) map[string]PoolItem {
-	items := make(map[string]PoolItem, len(cfg.Pool.Items))
-	for _, item := range cfg.Pool.Items {
+	items := make(map[string]PoolItem, len(cfg.Resources.Settings))
+	for _, item := range cfg.Resources.Settings {
 		items[item.ID] = item
 	}
 	return items

@@ -2,6 +2,8 @@ import { EventsEmit } from './mockWailsRuntime.mjs'
 
 const clone = (value) => JSON.parse(JSON.stringify(value))
 
+const demoWorkspaces = ['/Users/demo/workspaces', '/Users/demo/sandboxes']
+
 const projects = [
   {
     id: 'atlas-api',
@@ -289,7 +291,7 @@ function idleUpdateState(extra = {}) {
 export async function ListProjects() { return clone(projects) }
 export async function ListGroups() { return clone(groups) }
 export async function ListMissingProjectIDs() { return [] }
-export async function GetWorkspaces() { return ['/Users/demo/workspaces', '/Users/demo/sandboxes'] }
+export async function GetWorkspaces() { return clone(demoWorkspaces) }
 export async function SetWorkspaces() {}
 let demoSettings = {
   shell: '', autoShell: '/bin/zsh', availableShells: ['/bin/zsh', '/bin/bash'],
@@ -306,22 +308,28 @@ export async function SaveAppSettings(settings) {
 const demoEnvironment = {
   revision: 'demo-env-0',
   config: {
-    version: 2,
-    pool: {
-      items: [
+    version: 3,
+    resources: {
+      skills: [{ id: "skill_demo_review", name: "review", description: "Review changed code", contentHash: "a".repeat(64), artifact: "skills/skill_demo_review", files: ["SKILL.md"], createdAt: "2026-11-30T00:00:00Z" }],
+      settings: [
         { id: 'pool-email', adapter: 'git', field: 'user.email', value: 'dev@acme.test', name: 'Acme work email', description: 'Shared by the Acme preset', createdAt: '2026-11-28T09:00:00Z', updatedAt: '2026-11-28T09:00:00Z' },
         { id: 'pool-name', adapter: 'git', field: 'user.name', value: 'Ada Lovelace', name: 'Developer identity', description: '', createdAt: '2026-11-28T09:00:00Z', updatedAt: '2026-11-28T09:00:00Z' },
         { id: 'pool-model', adapter: 'codex', field: 'model', value: 'gpt-6.1', name: 'Primary model', description: '', createdAt: '2026-11-28T09:00:00Z', updatedAt: '2026-11-28T09:00:00Z' },
       ],
-      ignored: [
+      ignoredSettings: [
         { adapter: 'git', field: 'user.email', value: 'legacy@acme.test', ignoredAt: '2026-11-28T09:00:00Z' },
       ],
     },
+    targets: [
+      { id: 'target_user', kind: 'user', path: '/Users/demo/.agents/skills', presetId: '' },
+      { id: 'target_system', kind: 'system', path: '/etc/codex/skills', presetId: '' },
+    ],
     defaults: { presetId: 'preset-acme', git: {}, codex: {} },
     presets: [{
       id: 'preset-acme',
       name: 'Acme development',
       description: 'Shared Git identity and Codex model',
+      skillIds: ['skill_demo_review'],
       git: {
         'user.email': { mode: 'set', poolItemId: 'pool-email' },
         'user.name': { mode: 'set', poolItemId: 'pool-name' },
@@ -343,6 +351,50 @@ const demoEnvironment = {
 let environmentRevision = 0
 let environmentId = 0
 const environmentScans = new Map()
+const environmentResourceScans = new Set()
+let environmentPoolScanRoots = []
+
+function environmentPoolScanRootPath(value) {
+  const path = String(value ?? '')
+  return path.trim() ? path : ''
+}
+
+export async function GetEnvironmentPoolScanRoots() {
+  const workspacePaths = new Set(demoWorkspaces)
+  const records = []
+  const seen = new Set()
+  for (const root of [...environmentPoolScanRoots, ...demoWorkspaces.map((path) => ({ path, selected: true }))]) {
+    const path = environmentPoolScanRootPath(root.path ?? root.Path)
+    if (!path || seen.has(path)) continue
+    seen.add(path)
+    records.push({
+      path,
+      selected: Boolean(root.selected ?? root.Selected),
+      workspace: workspacePaths.has(path),
+      available: true,
+    })
+  }
+  return clone(records)
+}
+
+export async function SaveEnvironmentPoolScanRoots(roots) {
+  const next = []
+  const seen = new Set()
+  for (const root of roots || []) {
+    const path = environmentPoolScanRootPath(root.path ?? root.Path)
+    if (!path || seen.has(path)) continue
+    seen.add(path)
+    next.push({ path, selected: Boolean(root.selected ?? root.Selected) })
+  }
+  environmentPoolScanRoots = next
+}
+
+export async function DeleteEnvironmentPoolScanRoot(value) {
+  const path = environmentPoolScanRootPath(value)
+  if (!path) throw new Error('scan root path is required')
+  if (demoWorkspaces.includes(path)) throw new Error('workspace scan root cannot be deleted')
+  environmentPoolScanRoots = environmentPoolScanRoots.filter((root) => root.path !== path)
+}
 
 function editEnvironment(request, edit) {
   if (request.revision !== demoEnvironment.revision) throw new Error('environment_stale')
@@ -381,7 +433,7 @@ function poolItemReferenced(id) {
 }
 
 function removeIgnoredPoolIdentity(identity) {
-  demoEnvironment.config.pool.ignored = demoEnvironment.config.pool.ignored.filter((item) => (
+  demoEnvironment.config.resources.ignoredSettings = demoEnvironment.config.resources.ignoredSettings.filter((item) => (
     poolIdentity(item) !== identity
   ))
 }
@@ -400,51 +452,51 @@ function newPoolItem(draft) {
 }
 
 export async function GetEnvironmentDocument() { return clone(demoEnvironment) }
-export async function GetEnvironmentState() { return { version: 2, ruleScans: [], repositories: [] } }
+export async function GetEnvironmentState() { return { version: 2, ruleScans: [], repositories: [], targetHistory: Object.fromEntries([...environmentTargetHistory].map(([id, history]) => [id, clone(history)])) } }
 export async function SaveEnvironmentDefaults(request) {
   return editEnvironment(request, () => {
     const { revision, ...defaults } = clone(request)
     demoEnvironment.config.defaults = { ...demoEnvironment.config.defaults, ...defaults }
   })
 }
-export async function SaveEnvironmentPreset(request) { return saveEnvironmentItem(demoEnvironment.config.presets, request) }
+export async function SaveEnvironmentPreset(request) { return saveEnvironmentItem(demoEnvironment.config.presets, request.id ? request : { skillIds: [], ...request }) }
 export async function SaveEnvironmentRule(request) { return saveEnvironmentItem(demoEnvironment.config.rules, request) }
 export async function SaveEnvironmentPoolItem(request) {
   return editEnvironment(request, () => {
     const { revision, ...draft } = clone(request)
-    const duplicate = demoEnvironment.config.pool.items.find((item) => (
+    const duplicate = demoEnvironment.config.resources.settings.find((item) => (
       poolIdentity(item) === poolIdentity(draft) && item.id !== draft.id
     ))
     if (duplicate) throw new Error('duplicate_pool_item')
     const index = draft.id
-      ? demoEnvironment.config.pool.items.findIndex((item) => item.id === draft.id)
+      ? demoEnvironment.config.resources.settings.findIndex((item) => item.id === draft.id)
       : -1
     if (index >= 0) {
-      const current = demoEnvironment.config.pool.items[index]
+      const current = demoEnvironment.config.resources.settings[index]
       if (poolItemReferenced(current.id) && poolIdentity(current) !== poolIdentity(draft)) {
         throw new Error('pool_item_in_use')
       }
       if (poolIdentity(current) !== poolIdentity(draft)) removeIgnoredPoolIdentity(poolIdentity(draft))
-      demoEnvironment.config.pool.items[index] = newPoolItem({ ...current, ...draft, createdAt: current.createdAt })
+      demoEnvironment.config.resources.settings[index] = newPoolItem({ ...current, ...draft, createdAt: current.createdAt })
       return
     }
     removeIgnoredPoolIdentity(poolIdentity(draft))
-    demoEnvironment.config.pool.items.push(newPoolItem(draft))
+    demoEnvironment.config.resources.settings.push(newPoolItem(draft))
   })
 }
 export async function DeleteEnvironmentPoolItem(request) {
   return editEnvironment(request, () => {
     if (poolItemReferenced(request.id)) throw new Error('pool_item_in_use')
-    demoEnvironment.config.pool.items = demoEnvironment.config.pool.items.filter((item) => item.id !== request.id)
+    demoEnvironment.config.resources.settings = demoEnvironment.config.resources.settings.filter((item) => item.id !== request.id)
   })
 }
 export async function IgnoreEnvironmentPoolItem(request) {
   return editEnvironment(request, () => {
     if (poolItemReferenced(request.id)) throw new Error('pool_item_in_use')
-    const item = demoEnvironment.config.pool.items.find((candidate) => candidate.id === request.id)
+    const item = demoEnvironment.config.resources.settings.find((candidate) => candidate.id === request.id)
     if (!item) throw new Error('pool_item_not_found')
-    demoEnvironment.config.pool.items = demoEnvironment.config.pool.items.filter((candidate) => candidate.id !== request.id)
-    demoEnvironment.config.pool.ignored.push({
+    demoEnvironment.config.resources.settings = demoEnvironment.config.resources.settings.filter((candidate) => candidate.id !== request.id)
+    demoEnvironment.config.resources.ignoredSettings.push({
       adapter: item.adapter,
       field: item.field,
       value: item.value,
@@ -455,23 +507,23 @@ export async function IgnoreEnvironmentPoolItem(request) {
 export async function RestoreIgnoredEnvironmentPoolItem(request) {
   return editEnvironment(request, () => {
     const identity = poolIdentity(request)
-    const ignored = demoEnvironment.config.pool.ignored.find((item) => poolIdentity(item) === identity)
+    const ignored = demoEnvironment.config.resources.ignoredSettings.find((item) => poolIdentity(item) === identity)
     if (!ignored) throw new Error('ignored_pool_item_not_found')
-    demoEnvironment.config.pool.ignored = demoEnvironment.config.pool.ignored.filter((item) => poolIdentity(item) !== identity)
-    demoEnvironment.config.pool.items.push(newPoolItem(ignored))
+    demoEnvironment.config.resources.ignoredSettings = demoEnvironment.config.resources.ignoredSettings.filter((item) => poolIdentity(item) !== identity)
+    demoEnvironment.config.resources.settings.push(newPoolItem(ignored))
   })
 }
 export async function ReplaceEnvironmentPoolItem(request) {
   return editEnvironment(request, () => {
-    const source = demoEnvironment.config.pool.items.find((item) => item.id === request.id)
+    const source = demoEnvironment.config.resources.settings.find((item) => item.id === request.id)
     if (!source) throw new Error('pool_item_not_found')
     const identity = poolIdentity(request)
     if (identity === poolIdentity(source)) throw new Error('duplicate_pool_item')
-    let target = demoEnvironment.config.pool.items.find((item) => poolIdentity(item) === identity)
+    let target = demoEnvironment.config.resources.settings.find((item) => poolIdentity(item) === identity)
     if (!target) {
       target = newPoolItem({ ...request, id: '' })
       removeIgnoredPoolIdentity(identity)
-      demoEnvironment.config.pool.items.push(target)
+      demoEnvironment.config.resources.settings.push(target)
     }
     const selected = new Set(request.presetIds || [])
     for (const preset of demoEnvironment.config.presets) {
@@ -484,7 +536,7 @@ export async function ReplaceEnvironmentPoolItem(request) {
     }
     if (request.deleteSource) {
       if (poolItemReferenced(source.id)) throw new Error('pool_item_in_use')
-      demoEnvironment.config.pool.items = demoEnvironment.config.pool.items.filter((item) => item.id !== source.id)
+      demoEnvironment.config.resources.settings = demoEnvironment.config.resources.settings.filter((item) => item.id !== source.id)
     }
   })
 }
@@ -498,7 +550,7 @@ export async function CloneEnvironmentPreset(request) {
 export async function DeleteEnvironmentPreset(request) {
   return editEnvironment(request, () => {
     demoEnvironment.config.presets = demoEnvironment.config.presets.filter((item) => item.id !== request.id)
-    for (const layer of [demoEnvironment.config.defaults, ...demoEnvironment.config.rules]) {
+    for (const layer of [demoEnvironment.config.defaults, ...demoEnvironment.config.rules, ...demoEnvironment.config.targets]) {
       if (layer.presetId === request.id) layer.presetId = ''
     }
   })
@@ -519,7 +571,7 @@ export async function StartEnvironmentScan() {
   }, 0))
   return scanId
 }
-export async function StartEnvironmentPoolScan(_ruleIds, revision) {
+export async function StartEnvironmentPoolScan(_roots, revision) {
   if (revision !== demoEnvironment.revision) throw new Error('environment_stale')
   const scanId = `demo-env-pool-scan-${++environmentId}`
   environmentScans.set(scanId, setTimeout(() => {
@@ -545,6 +597,9 @@ export function CancelEnvironmentScan(scanId) {
   if (!environmentScans.has(scanId)) return false
   clearTimeout(environmentScans.get(scanId))
   environmentScans.delete(scanId)
+  if (environmentResourceScans.delete(scanId)) {
+    EventsEmit('projectenv:scan-complete', { scanId, result: { imported: [], existing: [], candidates: [], warnings: [], canceled: true }, error: 'context canceled' })
+  }
   return true
 }
 
@@ -847,3 +902,136 @@ export async function ProjectAbsPath(projectId, relPath) { return '/Users/demo/w
 export async function WatchProjectDir() { return Date.now() }
 export async function UnwatchProjectDir() {}
 export async function UpdateProjectCommand() {}
+
+
+const environmentTargetHistory = new Map()
+const environmentTargetPlans = new Map()
+const environmentCandidates = new Map()
+const demoSkillMarkdown = '---\nname: review\ndescription: Review changed code\n---\nReview the changes.\n'
+
+function environmentSkill(id) {
+  const skill = demoEnvironment.config.resources.skills.find((item) => item.id === id)
+  if (!skill) throw new Error('skill_not_found')
+  return skill
+}
+export async function ReadEnvironmentSkillFile(request) {
+  const skill = environmentSkill(request.skillId)
+  if (!skill.files.includes(request.path)) throw new Error('invalid_skill')
+  return demoSkillMarkdown
+}
+export async function OpenEnvironmentSkillArtifact(request) { environmentSkill(request.skillId) }
+export async function PickEnvironmentTargetDirectory() { return '/Users/demo/selected-target' }
+function targetView(target) {
+  let presetId = target.presetId || ''
+  let effectiveSource = presetId ? { kind: 'target', id: target.id } : { kind: '' }
+  if (!presetId && target.kind === 'directory') {
+    const rules = demoEnvironment.config.rules.filter((rule) => rule.path === target.path || (rule.recursive && target.path.startsWith(`${rule.path}/`)))
+      .sort((left, right) => left.path.length - right.path.length || left.path.localeCompare(right.path))
+    for (const rule of rules) {
+      if (!rule.presetId) continue
+      presetId = rule.presetId
+      effectiveSource = { kind: 'rule', id: rule.id, name: rule.name || '' }
+    }
+  }
+  return { target, capabilities: { git: false, codex: false, skills: true, available: true }, effectivePresetId: presetId, effectiveSource }
+}
+export async function GetEnvironmentTargets() { return clone(demoEnvironment.config.targets.map(targetView)) }
+export async function AddEnvironmentTarget(request) {
+  return editEnvironment(request, () => {
+    if (!request.path?.startsWith('/')) throw new Error('target_unavailable')
+    if (demoEnvironment.config.targets.some((target) => target.path === request.path)) throw new Error('duplicate_target')
+    demoEnvironment.config.targets.push({ id: `target_demo_${++environmentId}`, kind: 'directory', path: request.path, name: request.name || '', presetId: '', createdAt: '2026-11-30T00:00:00Z' })
+  })
+}
+export async function UpdateEnvironmentTarget(request) {
+  return editEnvironment(request, () => {
+    const target = demoEnvironment.config.targets.find((item) => item.id === request.id)
+    if (!target) throw new Error('target_not_found')
+    if (request.name !== undefined && target.kind !== 'directory') throw new Error('invalid_environment')
+    if (request.name !== undefined) target.name = request.name
+    if (request.presetId !== undefined) target.presetId = request.presetId
+  })
+}
+export async function DeleteEnvironmentTarget(request) {
+  return editEnvironment(request, () => {
+    const target = demoEnvironment.config.targets.find((item) => item.id === request.id)
+    if (!target) throw new Error('target_not_found')
+    if (target.kind !== 'directory') throw new Error('invalid_environment')
+    demoEnvironment.config.targets = demoEnvironment.config.targets.filter((item) => item.id !== request.id)
+  })
+}
+export async function StartEnvironmentResourceScan(request) {
+  if (request.revision !== demoEnvironment.revision) throw new Error('environment_stale')
+  const scanId = `demo-resource-scan-${++environmentId}`
+  environmentResourceScans.add(scanId)
+  environmentScans.set(scanId, setTimeout(() => {
+    EventsEmit('projectenv:scan-progress', { scanId, progress: { repositories: 0 } })
+    if (!environmentScans.has(scanId)) return
+    environmentScans.delete(scanId)
+    environmentResourceScans.delete(scanId)
+    const candidates = [...new Set(request.roots || [])].filter((path) => !demoEnvironment.config.targets.some((target) => target.path === path)).map((path) => ({ id: `candidate_demo_${++environmentId}`, path, capabilities: { git: false, codex: false, skills: true, available: true }, skills: [{ path: `${path}/.agents/skills/review`, name: 'review', description: 'Review changed code', contentHash: 'a'.repeat(64), files: ['SKILL.md'] }] }))
+    for (const candidate of candidates) environmentCandidates.set(candidate.id, clone(candidate))
+    EventsEmit('projectenv:scan-complete', { scanId, result: { imported: [], existing: [], candidates, warnings: [], canceled: false } })
+  }, 0))
+  return scanId
+}
+export async function AcceptEnvironmentTargetCandidate(request) {
+  const candidate = environmentCandidates.get(request.candidateId)
+  if (!candidate || (request.skillPaths || []).some((path) => !candidate.skills.some((skill) => skill.path === path))) throw new Error('invalid_target_candidate')
+  const document = await AddEnvironmentTarget({ revision: request.revision, path: candidate.path, name: request.name })
+  environmentCandidates.delete(request.candidateId)
+  return document
+}
+export async function PlanEnvironmentTargets(request) {
+  const ids = request.targetIds?.length ? [...new Set(request.targetIds)] : demoEnvironment.config.targets.map((target) => target.id)
+  return clone(ids.map((id) => {
+    const target = demoEnvironment.config.targets.find((item) => item.id === id)
+    if (!target) throw new Error('target_not_found')
+    const effectivePresetId = targetView(target).effectivePresetId
+    const preset = demoEnvironment.config.presets.find((item) => item.id === effectivePresetId)
+    const desiredIds = [...(preset?.skillIds || [])]
+    const nativePath = target.kind === 'directory' ? `${target.path}/.agents/skills` : target.path
+    const changes = desiredIds.map((resourceId) => {
+      const skill = environmentSkill(resourceId)
+      return { name: skill.name, path: `${nativePath}/${skill.name}`, resourceId, linkTarget: `/Users/demo/.config/rootyard/environment-resources/${skill.artifact}`, operation: 'add_link' }
+    }).sort((left, right) => left.name.localeCompare(right.name))
+    const plan = { id: `plan_demo_${++environmentId}`, revision: demoEnvironment.revision, fingerprint: `demo-${environmentId}`, target, effectivePresetId, settingPlans: [], observedSettingFingerprints: {}, skills: { nativePath, fingerprint: `demo-skills-${environmentId}`, desiredIds, changes, warnings: [], blockers: [] }, warnings: [], blockers: [], authorizationRequired: target.kind === 'system' }
+    environmentTargetPlans.set(plan.id, clone(plan))
+    return plan
+  }))
+}
+function demoTargetResult(targetId, planId, status, extra = {}) {
+  const result = { applyId: `apply_demo_${++environmentId}`, targetId, status, providerResults: [], issues: [], rolledBack: false, createdAt: '2026-11-30T00:00:00Z', planId, rollbackOf: '', archive: '', ...extra }
+  const history = environmentTargetHistory.get(targetId) || []
+  history.push(result)
+  environmentTargetHistory.set(targetId, history)
+  return clone(result)
+}
+function canonicalPlanContent(value) {
+  if (Array.isArray(value)) return value.map(canonicalPlanContent)
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonicalPlanContent(value[key])]))
+  }
+  return value
+}
+function samePlanContent(left, right) {
+  return JSON.stringify(canonicalPlanContent(left)) === JSON.stringify(canonicalPlanContent(right))
+}
+function rejectedTargetPlan(plan, detail) {
+  return { applyId: '', targetId: plan?.target?.id || '', status: 'blocked', providerResults: [], issues: [{ code: 'invalid_environment', message: 'Target plan does not match the issued preview', detail, blocking: true }], rolledBack: false, createdAt: '', planId: plan?.id || '', rollbackOf: '', archive: '' }
+}
+export async function ApplyEnvironmentTargetPlans(plans) {
+  return plans.map((plan) => {
+    const issued = environmentTargetPlans.get(plan?.id)
+    if (!issued) return rejectedTargetPlan(plan, 'Unknown plan ID')
+    if (plan.fingerprint !== issued.fingerprint) return rejectedTargetPlan(plan, 'Changed fingerprint')
+    if (!samePlanContent(plan.target, issued.target)) return rejectedTargetPlan(plan, 'Changed target')
+    if (!samePlanContent(plan, issued)) return rejectedTargetPlan(plan, 'Changed plan content')
+    return demoTargetResult(issued.target.id, issued.id, issued.revision !== demoEnvironment.revision ? 'stale' : issued.authorizationRequired ? 'blocked' : 'unchanged')
+  })
+}
+export async function GetEnvironmentTargetHistory(request) { return clone(environmentTargetHistory.get(request.targetId) || []) }
+export async function RollbackEnvironmentTarget(request) {
+  const previous = (environmentTargetHistory.get(request.targetId) || []).find((item) => item.applyId === request.applyId)
+  return demoTargetResult(request.targetId, '', previous ? 'rolled_back' : 'blocked', { rolledBack: Boolean(previous), rollbackOf: request.applyId })
+}

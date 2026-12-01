@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"sync"
 	"time"
 )
 
@@ -19,12 +20,13 @@ type SaveDefaultsRequest struct {
 }
 
 type SavePresetRequest struct {
-	Revision    string   `json:"revision"`
-	ID          string   `json:"id,omitempty"`
-	Name        *string  `json:"name,omitempty"`
-	Description *string  `json:"description,omitempty"`
-	Git         FieldMap `json:"git,omitempty"`
-	Codex       FieldMap `json:"codex,omitempty"`
+	Revision    string    `json:"revision"`
+	ID          string    `json:"id,omitempty"`
+	Name        *string   `json:"name,omitempty"`
+	Description *string   `json:"description,omitempty"`
+	Git         FieldMap  `json:"git,omitempty"`
+	Codex       FieldMap  `json:"codex,omitempty"`
+	SkillIDs    *[]string `json:"skillIds,omitempty"`
 }
 
 type ClonePresetRequest struct {
@@ -56,10 +58,11 @@ type DeleteRuleRequest struct {
 }
 
 type ScanRequest struct {
-	RuleIDs     []string `json:"ruleIds,omitempty"`
-	AutoOnly    bool     `json:"autoOnly,omitempty"`
-	CollectPool bool     `json:"collectPool,omitempty"`
-	Revision    string   `json:"revision,omitempty"`
+	RuleIDs         []string `json:"ruleIds,omitempty"`
+	RepositoryRoots []string `json:"repositoryRoots,omitempty"`
+	AutoOnly        bool     `json:"autoOnly,omitempty"`
+	CollectPool     bool     `json:"collectPool,omitempty"`
+	Revision        string   `json:"revision,omitempty"`
 }
 
 type ResolveRequest struct {
@@ -80,12 +83,17 @@ type DoctorRequest struct {
 }
 
 type Service struct {
-	store         *Store
-	state         *StateStore
-	adapters      []Adapter
-	adapterByName map[string]Adapter
-	idGenerator   func(string) (string, error)
-	now           func() time.Time
+	privilegedWriter    PrivilegedWriter
+	store               *Store
+	state               *StateStore
+	adapters            []Adapter
+	adapterByName       map[string]Adapter
+	idGenerator         func(string) (string, error)
+	now                 func() time.Time
+	skillPackageCatalog func(context.Context) ([]recognizedSkillPackage, []Issue)
+
+	pendingCandidatesMu sync.Mutex
+	pendingCandidates   map[string]PendingTargetCandidate
 }
 
 func NewService(configPath string, adapters ...Adapter) *Service {
@@ -94,12 +102,13 @@ func NewService(configPath string, adapters ...Adapter) *Service {
 		byName[adapter.Name()] = adapter
 	}
 	return &Service{
-		store:         NewStore(configPath),
-		state:         NewStateStore(configPath),
-		adapters:      append([]Adapter(nil), adapters...),
-		adapterByName: byName,
-		idGenerator:   generateOpaqueID,
-		now:           time.Now,
+		store:               NewStore(configPath),
+		state:               NewStateStore(configPath),
+		adapters:            append([]Adapter(nil), adapters...),
+		adapterByName:       byName,
+		idGenerator:         generateOpaqueID,
+		now:                 time.Now,
+		skillPackageCatalog: larkSkillPackageCatalog,
 	}
 }
 
@@ -165,6 +174,7 @@ func (s *Service) ClonePreset(ctx context.Context, request ClonePresetRequest) (
 			clone.Name = request.Name
 			clone.Git = cloneFieldMap(preset.Git)
 			clone.Codex = cloneFieldMap(preset.Codex)
+			clone.SkillIDs = append([]string{}, preset.SkillIDs...)
 			cfg.Presets = append(cfg.Presets, clone)
 			return nil
 		}
@@ -180,6 +190,11 @@ func (s *Service) DeletePreset(ctx context.Context, request DeletePresetRequest)
 		for _, rule := range cfg.Rules {
 			if rule.PresetID == request.ID {
 				return newError(ErrPresetInUse, "environment preset is referenced by a directory rule", rule.ID)
+			}
+		}
+		for _, target := range cfg.Targets {
+			if target.PresetID == request.ID {
+				return newError(ErrPresetInUse, "environment preset is referenced by a managed target", target.ID)
 			}
 		}
 		for index, preset := range cfg.Presets {
@@ -232,16 +247,26 @@ func (s *Service) Scan(ctx context.Context, request ScanRequest, emit func(ScanP
 	if err != nil {
 		return ScanResult{}, err
 	}
-	result := Discover(ctx, doc.Config.Rules, DiscoverOptions{RuleIDs: request.RuleIDs, AutoOnly: request.AutoOnly}, emit)
-	var poolCandidates []poolCandidate
-	if request.CollectPool && !result.Canceled {
-		var warnings []Issue
-		poolCandidates, warnings = s.collectPoolCandidates(ctx, result.Repositories)
+	if request.CollectPool {
+		result := DiscoverRoots(ctx, request.RepositoryRoots, emit)
+		if result.Canceled {
+			return result, nil
+		}
+		poolCandidates, warnings := s.collectPoolCandidates(ctx, result.Repositories)
 		result.Warnings = append(result.Warnings, warnings...)
 		if ctx.Err() != nil {
 			result.Canceled = true
+			return result, ctx.Err()
 		}
+		poolImport, err := s.importPoolCandidates(ctx, request.Revision, poolCandidates, result.Warnings)
+		if err != nil {
+			return result, err
+		}
+		result.PoolImport = &poolImport
+		return result, nil
 	}
+
+	result := Discover(ctx, doc.Config.Rules, DiscoverOptions{RuleIDs: request.RuleIDs, AutoOnly: request.AutoOnly}, emit)
 	selectedRules := selectedRules(doc.Config.Rules, request.RuleIDs, request.AutoOnly)
 	scanID, err := s.idGenerator("scan_")
 	if err != nil {
@@ -259,14 +284,6 @@ func (s *Service) Scan(ctx context.Context, request ScanRequest, emit func(ScanP
 	}); err != nil {
 		return result, err
 	}
-	if !request.CollectPool || result.Canceled {
-		return result, nil
-	}
-	poolImport, err := s.importPoolCandidates(ctx, request.Revision, poolCandidates, result.Warnings)
-	if err != nil {
-		return result, err
-	}
-	result.PoolImport = &poolImport
 	return result, nil
 }
 
@@ -420,6 +437,9 @@ func (s *Service) Doctor(ctx context.Context, request DoctorRequest) ([]Issue, e
 }
 
 func applyPresetRequest(preset *Preset, request SavePresetRequest) {
+	if request.SkillIDs != nil {
+		preset.SkillIDs = append([]string{}, (*request.SkillIDs)...)
+	}
 	if request.Name != nil {
 		preset.Name = *request.Name
 	}
@@ -468,7 +488,7 @@ func (s *Service) normalizePresetRequestFields(cfg *Config, adapter AdapterName,
 
 func (s *Service) upsertPoolValue(cfg *Config, adapter AdapterName, field, value string) (string, error) {
 	identity := poolIdentity(adapter, field, value)
-	for _, item := range cfg.Pool.Items {
+	for _, item := range cfg.Resources.Settings {
 		if poolIdentity(item.Adapter, item.Field, item.Value) == identity {
 			return item.ID, nil
 		}
@@ -478,8 +498,8 @@ func (s *Service) upsertPoolValue(cfg *Config, adapter AdapterName, field, value
 		return "", err
 	}
 	timestamp := s.now().UTC().Format(time.RFC3339Nano)
-	cfg.Pool.Ignored = removeIgnoredIdentity(cfg.Pool.Ignored, identity)
-	cfg.Pool.Items = append(cfg.Pool.Items, PoolItem{
+	cfg.Resources.IgnoredSettings = removeIgnoredIdentity(cfg.Resources.IgnoredSettings, identity)
+	cfg.Resources.Settings = append(cfg.Resources.Settings, PoolItem{
 		ID: id, Adapter: adapter, Field: field, Value: value,
 		CreatedAt: timestamp, UpdatedAt: timestamp,
 	})

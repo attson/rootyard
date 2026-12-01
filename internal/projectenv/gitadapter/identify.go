@@ -17,6 +17,8 @@ type Adapter struct {
 }
 
 var _ projectenv.Adapter = (*Adapter)(nil)
+var _ projectenv.PoolDefaultsInspector = (*Adapter)(nil)
+var _ projectenv.PoolRepositoryInspector = (*Adapter)(nil)
 
 func New() *Adapter {
 	path, err := exec.LookPath("git")

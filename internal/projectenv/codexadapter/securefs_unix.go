@@ -13,8 +13,9 @@ import (
 )
 
 type secureConfigDir struct {
-	root *os.File
-	dir  *os.File
+	beforePublish func()
+	root          *os.File
+	dir           *os.File
 }
 
 func openSecureConfigDir(worktree string) (*secureConfigDir, error) {
@@ -140,6 +141,9 @@ func secureAtomicWrite(s *secureConfigDir, data []byte, mode os.FileMode) (retur
 	}
 	if err := s.verifyIdentity(); err != nil {
 		return err
+	}
+	if s.beforePublish != nil {
+		s.beforePublish()
 	}
 	if err := unix.Renameat(int(s.dir.Fd()), tempName, int(s.dir.Fd()), "config.toml"); err != nil {
 		return err

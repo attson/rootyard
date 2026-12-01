@@ -42,25 +42,10 @@ func Resolve(cfg Config, repoPath string, session EnvironmentFields) (ResolvedEn
 
 	applyLayer(cfg.Defaults.PresetID, cfg.Defaults.Git, cfg.Defaults.Codex, Source{Kind: SourceDefault, ID: "defaults", Name: "Global Defaults"})
 
-	matching := make([]Rule, 0, len(cfg.Rules))
-	for _, rule := range cfg.Rules {
-		rulePath, pathErr := canonicalResolutionPath(rule.Path)
-		if pathErr != nil {
-			return ResolvedEnvironment{}, newError(ErrInvalidEnvironment, "invalid directory rule path", pathErr.Error())
-		}
-		exact := rulePath == repoPath
-		if exact || (rule.Recursive && PathContains(rulePath, repoPath)) {
-			matching = append(matching, rule)
-		}
+	matching, err := matchingDirectoryRules(cfg.Rules, repoPath)
+	if err != nil {
+		return ResolvedEnvironment{}, err
 	}
-	sort.SliceStable(matching, func(i, j int) bool {
-		left, _ := canonicalResolutionPath(matching[i].Path)
-		right, _ := canonicalResolutionPath(matching[j].Path)
-		if len(left) == len(right) {
-			return left < right
-		}
-		return len(left) < len(right)
-	})
 	for _, rule := range matching {
 		result.MatchingRuleIDs = append(result.MatchingRuleIDs, rule.ID)
 		applyLayer(rule.PresetID, rule.Git, rule.Codex, Source{Kind: SourceRule, ID: rule.ID, Name: rule.Name})
@@ -76,4 +61,66 @@ func Resolve(cfg Config, repoPath string, session EnvironmentFields) (ResolvedEn
 	applyFields(result.Git, session.Git, sessionSource)
 	applyFields(result.Codex, session.Codex, sessionSource)
 	return result, nil
+}
+
+// EffectivePreset selects one exact Preset for target resource selection. Setting
+// fields, including inline rule layers, continue to be resolved through Resolve.
+func EffectivePreset(cfg Config, target ManagedTarget) (Preset, Source, bool, error) {
+	if err := ValidateConfig(cfg); err != nil {
+		return Preset{}, Source{}, false, err
+	}
+	presetID := target.PresetID
+	source := Source{Kind: SourceTarget, ID: target.ID}
+	if presetID == "" {
+		if target.Kind != TargetDirectory {
+			return Preset{}, Source{}, false, nil
+		}
+		path, err := canonicalResolutionPath(target.Path)
+		if err != nil {
+			return Preset{}, Source{}, false, newError(ErrInvalidEnvironment, "invalid directory target path", err.Error())
+		}
+		matching, err := matchingDirectoryRules(cfg.Rules, path)
+		if err != nil {
+			return Preset{}, Source{}, false, err
+		}
+		for _, rule := range matching {
+			if rule.PresetID != "" {
+				presetID = rule.PresetID
+				source = Source{Kind: SourceRule, ID: rule.ID, Name: rule.Name}
+			}
+		}
+	}
+	if presetID == "" {
+		return Preset{}, Source{}, false, nil
+	}
+	for _, preset := range cfg.Presets {
+		if preset.ID == presetID {
+			return preset, source, true, nil
+		}
+	}
+	return Preset{}, Source{}, false, newError(ErrPresetNotFound, "environment preset not found", presetID)
+}
+
+// matchingDirectoryRules preserves the resolver's shallow-to-deep, stable order.
+// path must already be canonicalized for resolution, including missing paths.
+func matchingDirectoryRules(rules []Rule, path string) ([]Rule, error) {
+	matching := make([]Rule, 0, len(rules))
+	for _, rule := range rules {
+		rulePath, err := canonicalResolutionPath(rule.Path)
+		if err != nil {
+			return nil, newError(ErrInvalidEnvironment, "invalid directory rule path", err.Error())
+		}
+		if rulePath == path || (rule.Recursive && PathContains(rulePath, path)) {
+			matching = append(matching, rule)
+		}
+	}
+	sort.SliceStable(matching, func(i, j int) bool {
+		left, _ := canonicalResolutionPath(matching[i].Path)
+		right, _ := canonicalResolutionPath(matching[j].Path)
+		if len(left) == len(right) {
+			return left < right
+		}
+		return len(left) < len(right)
+	})
+	return matching, nil
 }

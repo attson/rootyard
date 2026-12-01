@@ -56,6 +56,7 @@ func runEnvCLI(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 
 	service := projectenv.NewService(configPath, gitadapter.New(), codexadapter.New())
+	service.SetPrivilegedWriter(projectenv.NewPrivilegedWriter(configPath))
 	data, err := dispatchEnvironmentCLI(context.Background(), service, commandArgs, stdin, stdout, jsonMode)
 	if err != nil {
 		writeEnvironmentErrorWithData(stdout, err, data)

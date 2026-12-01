@@ -3,6 +3,8 @@ package projectenv
 import (
 	"os"
 	"path/filepath"
+	"reflect"
+	"runtime"
 	"testing"
 )
 
@@ -11,6 +13,9 @@ func TestPathsForConfigUsesSiblingEnvironmentFiles(t *testing.T) {
 	paths := PathsForConfig(configPath)
 	dir := filepath.Dir(configPath)
 
+	if paths.Resources != filepath.Join(dir, "environment-resources") || paths.Skills != filepath.Join(dir, "environment-resources", "skills") || paths.Archives != filepath.Join(dir, "environment-resources", "archives") {
+		t.Fatalf("resource paths = %+v", paths)
+	}
 	if paths.Config != filepath.Join(dir, "environments.json") {
 		t.Fatalf("Config = %q", paths.Config)
 	}
@@ -68,5 +73,34 @@ func TestPathContainsUsesPathComponents(t *testing.T) {
 	}
 	if PathContains(root, filepath.Join(string(filepath.Separator), "work", "api-old")) {
 		t.Fatal("string prefix must not count as path ancestry")
+	}
+}
+
+func TestDefaultTargetPathsAreAbsoluteNativeLocations(t *testing.T) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	roots, err := defaultTargetPaths()
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantUserSources := []string{
+		filepath.Join(home, ".agents", "skills"),
+		filepath.Join(home, ".codex", "skills"),
+	}
+	if roots.UserSkills != wantUserSources[0] || !reflect.DeepEqual(roots.UserSkillSources, wantUserSources) || !filepath.IsAbs(roots.UserSkills) || !filepath.IsAbs(roots.SystemSkills) {
+		t.Fatalf("roots=%+v", roots)
+	}
+	if runtime.GOOS != "windows" && roots.SystemSkills != "/etc/codex/skills" {
+		t.Fatalf("system=%q", roots.SystemSkills)
+	}
+}
+
+func TestTargetPathsFallsBackToCanonicalUserSkillsSource(t *testing.T) {
+	primary := filepath.Join(t.TempDir(), ".agents", "skills")
+	roots := TargetPaths{UserSkills: primary}
+	if got := roots.normalizedUserSkillSources(); !reflect.DeepEqual(got, []string{primary}) {
+		t.Fatalf("sources=%v", got)
 	}
 }

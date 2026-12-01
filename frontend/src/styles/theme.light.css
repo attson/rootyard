@@ -24,6 +24,9 @@ html[data-theme="light"] {
   --accent-strong: #10b981;
   --accent-fg: #ffffff;
   --accent-line: #047857;
+  --selection-bg: #d1fae5;
+  --selection-fg: #065f46;
+  --selection-border: #059669;
 
   /* Primary button */
   --primary: #059669;

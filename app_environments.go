@@ -4,12 +4,127 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
+	"os"
+	"strings"
 
+	"github.com/wailsapp/wails/v2/pkg/runtime"
 	"rootyard/internal/projectenv"
+	"rootyard/internal/store"
 )
 
+type EnvironmentPoolScanRoot struct {
+	Path      string `json:"path"`
+	Selected  bool   `json:"selected"`
+	Workspace bool   `json:"workspace"`
+	Available bool   `json:"available"`
+}
+
+func (a *App) GetEnvironmentPoolScanRoots() ([]EnvironmentPoolScanRoot, error) {
+	cfg, err := a.store.Load()
+	if err != nil {
+		return nil, err
+	}
+	workspacePaths := make(map[string]struct{}, len(cfg.Workspaces))
+	for _, path := range cfg.Workspaces {
+		path = normalizeEnvironmentPoolScanRootPath(path)
+		if path != "" {
+			workspacePaths[path] = struct{}{}
+		}
+	}
+	records := make([]store.EnvironmentPoolScanRoot, 0, len(cfg.EnvironmentPoolScanRoots)+len(workspacePaths))
+	seen := make(map[string]struct{}, cap(records))
+	for _, record := range cfg.EnvironmentPoolScanRoots {
+		path := normalizeEnvironmentPoolScanRootPath(record.Path)
+		if path == "" {
+			continue
+		}
+		if _, exists := seen[path]; exists {
+			continue
+		}
+		seen[path] = struct{}{}
+		records = append(records, store.EnvironmentPoolScanRoot{Path: path, Selected: record.Selected})
+	}
+	for _, path := range cfg.Workspaces {
+		path = normalizeEnvironmentPoolScanRootPath(path)
+		if path == "" {
+			continue
+		}
+		if _, exists := seen[path]; exists {
+			continue
+		}
+		seen[path] = struct{}{}
+		records = append(records, store.EnvironmentPoolScanRoot{Path: path, Selected: true})
+	}
+	result := make([]EnvironmentPoolScanRoot, 0, len(records))
+	for _, record := range records {
+		_, workspace := workspacePaths[record.Path]
+		info, statErr := os.Stat(record.Path)
+		result = append(result, EnvironmentPoolScanRoot{
+			Path: record.Path, Selected: record.Selected, Workspace: workspace,
+			Available: statErr == nil && info.IsDir(),
+		})
+	}
+	return result, nil
+}
+
+func (a *App) SaveEnvironmentPoolScanRoots(roots []EnvironmentPoolScanRoot) error {
+	records := make([]store.EnvironmentPoolScanRoot, 0, len(roots))
+	seen := make(map[string]struct{}, len(roots))
+	for _, root := range roots {
+		path := normalizeEnvironmentPoolScanRootPath(root.Path)
+		if path == "" {
+			continue
+		}
+		if _, exists := seen[path]; exists {
+			continue
+		}
+		seen[path] = struct{}{}
+		records = append(records, store.EnvironmentPoolScanRoot{Path: path, Selected: root.Selected})
+	}
+	return a.store.SetEnvironmentPoolScanRoots(records)
+}
+
+func (a *App) DeleteEnvironmentPoolScanRoot(path string) error {
+	path = normalizeEnvironmentPoolScanRootPath(path)
+	if path == "" {
+		return errors.New("scan root path is required")
+	}
+	cfg, err := a.store.Load()
+	if err != nil {
+		return err
+	}
+	for _, workspace := range cfg.Workspaces {
+		if normalizeEnvironmentPoolScanRootPath(workspace) == path {
+			return errors.New("workspace scan root cannot be deleted")
+		}
+	}
+	records := make([]store.EnvironmentPoolScanRoot, 0, len(cfg.EnvironmentPoolScanRoots))
+	for _, record := range cfg.EnvironmentPoolScanRoots {
+		if normalizeEnvironmentPoolScanRootPath(record.Path) != path {
+			records = append(records, record)
+		}
+	}
+	return a.store.SetEnvironmentPoolScanRoots(records)
+}
+
+func normalizeEnvironmentPoolScanRootPath(path string) string {
+	if strings.TrimSpace(path) == "" {
+		return ""
+	}
+	return normalizePath(path)
+}
+
 func (a *App) GetEnvironmentDocument() (projectenv.Document, error) {
-	return a.envService.GetDocument(a.environmentContext())
+	cfg, err := a.store.Load()
+	if err != nil {
+		return projectenv.Document{}, err
+	}
+	scopes := make([]projectenv.ProjectScope, 0, len(cfg.Projects))
+	for _, project := range cfg.Projects {
+		scopes = append(scopes, projectenv.ProjectScope{Name: project.Name, Path: project.Path})
+	}
+	return a.envService.SyncProjectScopes(a.environmentContext(), scopes)
 }
 
 func (a *App) SaveEnvironmentDefaults(request projectenv.SaveDefaultsRequest) (projectenv.Document, error) {
@@ -80,8 +195,8 @@ func (a *App) StartEnvironmentScan(ruleIDs []string) (string, error) {
 	return a.startEnvironmentScan(projectenv.ScanRequest{RuleIDs: ruleIDs})
 }
 
-func (a *App) StartEnvironmentPoolScan(ruleIDs []string, revision string) (string, error) {
-	return a.startEnvironmentScan(projectenv.ScanRequest{RuleIDs: ruleIDs, CollectPool: true, Revision: revision})
+func (a *App) StartEnvironmentPoolScan(roots []string, revision string) (string, error) {
+	return a.startEnvironmentScan(projectenv.ScanRequest{RepositoryRoots: roots, CollectPool: true, Revision: revision})
 }
 
 func (a *App) CancelEnvironmentScan(scanID string) bool {
@@ -99,7 +214,19 @@ func (a *App) startAutomaticEnvironmentScan() {
 	_, _ = a.startEnvironmentScan(projectenv.ScanRequest{AutoOnly: true})
 }
 
+func (a *App) StartEnvironmentResourceScan(request projectenv.ResourceScanRequest) (string, error) {
+	return a.startEnvironmentScanJob(func(ctx context.Context, emit func(projectenv.ScanProgress)) (any, error) {
+		return a.envService.ScanResources(ctx, request, emit)
+	})
+}
+
 func (a *App) startEnvironmentScan(request projectenv.ScanRequest) (string, error) {
+	return a.startEnvironmentScanJob(func(ctx context.Context, emit func(projectenv.ScanProgress)) (any, error) {
+		return a.environmentScan(ctx, request, emit)
+	})
+}
+
+func (a *App) startEnvironmentScanJob(scan func(context.Context, func(projectenv.ScanProgress)) (any, error)) (string, error) {
 	scanID, err := a.environmentScanID()
 	if err != nil {
 		return "", err
@@ -110,7 +237,8 @@ func (a *App) startEnvironmentScan(request projectenv.ScanRequest) (string, erro
 	a.environmentScanMu.Unlock()
 
 	go func() {
-		result, scanErr := a.environmentScan(ctx, request, func(progress projectenv.ScanProgress) {
+		defer cancel()
+		result, scanErr := scan(ctx, func(progress projectenv.ScanProgress) {
 			a.environmentEmit("projectenv:scan-progress", map[string]any{
 				"scanId":   scanID,
 				"progress": progress,
@@ -154,4 +282,83 @@ func newEnvironmentScanID() (string, error) {
 		return "", err
 	}
 	return "scan_" + hex.EncodeToString(value), nil
+}
+
+type EnvironmentTargetHistoryRequest struct {
+	TargetID string `json:"targetId"`
+}
+
+func (a *App) GetEnvironmentTargets() ([]projectenv.TargetView, error) {
+	return a.envService.ListTargets(a.environmentContext())
+}
+
+func (a *App) AddEnvironmentTarget(request projectenv.AddTargetRequest) (projectenv.Document, error) {
+	return a.envService.AddTarget(a.environmentContext(), request)
+}
+
+func (a *App) UpdateEnvironmentTarget(request projectenv.UpdateTargetRequest) (projectenv.Document, error) {
+	return a.envService.UpdateTarget(a.environmentContext(), request)
+}
+
+func (a *App) DeleteEnvironmentTarget(request projectenv.DeleteTargetRequest) (projectenv.Document, error) {
+	return a.envService.DeleteTarget(a.environmentContext(), request)
+}
+
+func (a *App) AcceptEnvironmentTargetCandidate(request projectenv.AcceptTargetCandidateRequest) (projectenv.Document, error) {
+	return a.envService.AcceptTargetCandidate(a.environmentContext(), request)
+}
+
+func (a *App) PlanEnvironmentTargets(request projectenv.TargetPlanRequest) ([]projectenv.TargetPlan, error) {
+	return a.envService.PlanTargets(a.environmentContext(), request)
+}
+
+func (a *App) ApplyEnvironmentTargetPlans(plans []projectenv.TargetPlan) []projectenv.TargetApplyResult {
+	return a.envService.ApplyTargetPlans(a.environmentContext(), plans)
+}
+
+func (a *App) GetEnvironmentTargetHistory(request EnvironmentTargetHistoryRequest) ([]projectenv.TargetApplyResult, error) {
+	return a.envService.TargetHistory(a.environmentContext(), request.TargetID)
+}
+
+func (a *App) RollbackEnvironmentTarget(request projectenv.RollbackTargetRequest) projectenv.TargetApplyResult {
+	return a.envService.RollbackTarget(a.environmentContext(), request)
+}
+
+type EnvironmentSkillFileRequest struct {
+	SkillID string `json:"skillId"`
+	Path    string `json:"path"`
+}
+
+type EnvironmentSkillArtifactRequest struct {
+	SkillID string `json:"skillId"`
+}
+
+func (a *App) ReadEnvironmentSkillFile(request EnvironmentSkillFileRequest) (string, error) {
+	resource, err := a.envService.SkillResource(a.environmentContext(), request.SkillID)
+	if err != nil {
+		return "", err
+	}
+	data, err := projectenv.NewSkillArtifactStore(projectenv.PathsForConfig(a.configPath)).ReadFile(resource, request.Path)
+	return string(data), err
+}
+
+func (a *App) OpenEnvironmentSkillArtifact(request EnvironmentSkillArtifactRequest) error {
+	ctx := a.environmentContext()
+	resource, err := a.envService.SkillResource(ctx, request.SkillID)
+	if err != nil {
+		return err
+	}
+	path, err := projectenv.NewSkillArtifactStore(projectenv.PathsForConfig(a.configPath)).ArtifactPath(ctx, resource)
+	if err != nil {
+		return err
+	}
+	return a.environmentOpen(path)
+}
+
+func (a *App) PickEnvironmentTargetDirectory(locale string) (string, error) {
+	title := "Select target directory"
+	if locale == "zh-CN" {
+		title = "选择目标目录"
+	}
+	return a.environmentDirectoryDialog(a.environmentContext(), runtime.OpenDialogOptions{Title: title})
 }

@@ -66,13 +66,19 @@ type AppSettings struct {
 	LogLetterSpacing int    `json:"logLetterSpacing,omitempty"`
 }
 
+type EnvironmentPoolScanRoot struct {
+	Path     string `json:"path"`
+	Selected bool   `json:"selected"`
+}
+
 // Config 是配置文件的顶层结构。
 type Config struct {
-	Version    int           `json:"version"`
-	Workspaces []string      `json:"workspaces"`
-	Projects   []Project     `json:"projects"`
-	Groups     []LaunchGroup `json:"groups"`
-	Settings   AppSettings   `json:"settings,omitempty"`
+	Version                  int                       `json:"version"`
+	Workspaces               []string                  `json:"workspaces"`
+	Projects                 []Project                 `json:"projects"`
+	Groups                   []LaunchGroup             `json:"groups"`
+	Settings                 AppSettings               `json:"settings,omitempty"`
+	EnvironmentPoolScanRoots []EnvironmentPoolScanRoot `json:"environmentPoolScanRoots,omitempty"`
 }
 
 // IDForPath 由项目绝对路径生成稳定 ID(去重依据)。

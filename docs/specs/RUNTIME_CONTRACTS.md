@@ -83,7 +83,7 @@ projectenv.Service.Apply(ctx, displayedPlans) []projectenv.ApplyResult
 | Run ID compose logs | `compose:<projectID>[:<service>]` | Runner-managed `docker compose logs -f` |
 | Compose lifecycle | docker CLI detached commands | Not persisted as runner processes |
 | Control state path | `<config path>.control.json` | Runtime-only CLI/MCP discovery file |
-| Environment config path | sibling `environments.json` | Authoritative strict version 2 pool, defaults, preset references, and rules |
+| Environment config path | sibling `environments.json` | Authoritative strict version 3 Resources, Presets, rules and durable Targets |
 | Environment state path | sibling `environment-state.json` | Rebuildable version 2 per-adapter discovery and apply state |
 | Git environment target | canonical common directory | De-duplicates linked-worktree aliases |
 | Codex environment target | canonical worktree root | Owns `<worktree>/.codex/config.toml` independently |
@@ -249,9 +249,10 @@ Reference implementation: `control_server.go`, `cli.go`, `mcp.go`, `internal/con
 Applicable to `internal/projectenv`, `internal/projectenv/gitadapter`,
 `internal/projectenv/codexadapter`, `env_cli.go`, and `app_environments.go`.
 
-1. Load `environments.json` strictly. Version 1 is migration input only: while holding the config lock,
-   deduplicate preset concrete values into pool items and atomically persist version 2. Every absent,
-   newly created, or rewritten document is strict version 2. Reject unknown fields, trailing JSON,
+1. Load `environments.json` strictly. Versions 1/2 are migration inputs only: while holding the config
+   lock, migrate concrete values/references and built-in Targets and atomically persist version 3.
+   Migration creates no versioned backup; a failure before replacement preserves the original document. Every absent,
+   newly created, or rewritten document is strict version 3. Reject unknown fields, trailing JSON,
    unsupported versions, invalid field intents, missing/mismatched pool references, duplicate active or
    ignored identities, active/ignored overlap, and duplicate canonical rule paths.
 2. Serialize config mutation with a sibling file lock. Under the lock, reload and compare the caller's
@@ -259,7 +260,7 @@ Applicable to `internal/projectenv`, `internal/projectenv/gitadapter`,
    sync it, atomically rename it, and sync the directory on Unix. Lock waits are context bounded and
    report `lock_timeout`.
 3. Treat `environment-state.json` as derived. Version 2 stores status, fingerprints, blockers, and apply
-   results per adapter. Lock and atomically save it separately; migrate a valid version 1 record into
+   results per adapter, plus target apply/rollback history with retained archive references. Lock and atomically save it separately; migrate a valid version 1 record into
    its Git adapter entry, but quarantine any other invalid state as `.corrupt-<UTC timestamp>` and
    rebuild. State never participates in resolution.
 4. Every pool and preset mutation is revision checked under the same config lock. Pool identity is the
@@ -267,11 +268,20 @@ Applicable to `internal/projectenv`, `internal/projectenv/gitadapter`,
    In-use items reject delete/ignore; identity changes use atomic replacement and explicit preset
    reference migration.
 5. Discovery is cancellable, does not follow descendant symlinks, and never writes native environment
-   configuration. Ordinary and automatic scans never mutate the Configuration Pool. Manual pool import
-   reads only supported adapter snapshot values marked `MainConfig == true`, deduplicates exact
-   identities, honors ignored identities, and reports added/existing/ignored/invalid counts. Desktop
-   scans emit `projectenv:scan-progress` and one `projectenv:scan-complete`; app shutdown cancels
-   outstanding scans.
+   configuration. Ordinary and automatic scans use directory rules and never mutate the Configuration
+   Pool. Manual pool import instead scans caller-selected workspace roots directly, remains available
+   when no directory rules exist, and does not reconcile rule scan state. Before inspecting repository-local
+   snapshots, adapters may contribute supported global defaults once per scan. Git reads its global config
+   with includes; Codex reads `$CODEX_HOME/config.toml`, defaulting to `~/.codex/config.toml`. Repository
+   snapshots still contribute only values marked `MainConfig == true`. Pool import deduplicates exact
+   identities, honors ignored identities, and reports added/existing/ignored/invalid counts. A global-default
+   inspection failure is a non-blocking scan warning. Desktop scans emit
+   `projectenv:scan-progress` and one `projectenv:scan-complete`; app shutdown cancels outstanding scans.
+   The desktop stores the pool-scan root path and selected state only when the user confirms a scan. Reads
+   merge stored records with current Workspaces, default newly seen Workspaces to selected, and derive
+   workspace membership plus current directory availability. Custom records may be deleted; Workspace
+   records reject deletion through this API. Unavailable records remain visible and persisted but are
+   omitted from the scan request.
 6. Before resolution, expand every preset `poolItemId` into a concrete intent and preserve preset source
    provenance. Defaults, rule inline fields, and session fields remain concrete. Then resolve aliases
    independently and identify targets through each adapter. Git uses the canonical
@@ -298,7 +308,99 @@ Applicable to `internal/projectenv`, `internal/projectenv/gitadapter`,
     Codex executable is a non-blocking `codex_unavailable` warning. Invalid TOML and unsafe Codex paths
     block; the `danger-full-access` plus `never` pair emits non-blocking
     `dangerous_codex_permissions` but requires a separate explicit confirmation before apply.
-12. `rootyard env` works without the desktop. Existing `rootyard cli` and `rootyard mcp` still require
+12. Resource scans accept explicit user/system scopes, registered Target IDs and bounded recursive roots.
+    They import supported Settings and validated immutable Skill artifacts. Unregistered native Skill
+    folders yield pending candidates; only explicit acceptance registers Targets/imports selected Skills.
+    Candidate identity and revision are checked again on acceptance. Automatic scans never imply apply.
+13. `target_user` and `target_system` are permanent Skills-only destinations. Directory Targets may be
+    ordinary folders (Codex + Skills) or repositories (Git + Codex + Skills). Managed Codex targets use
+    the exact directory's `.codex/config.toml`, including a non-Git directory or a repository subdirectory;
+    the optional `DirectoryTargetIdentifier` is also used by rollback. Legacy repository discovery still
+    uses `Adapter.Identify`. Missing directories stay
+    registered and unavailable. Manual Preset binding overrides rules/defaults; otherwise the deepest
+    directory rule supplies the effective Preset. Unbound means unmanaged; a bound empty Skill set means
+    archive all native entries. Desired names must be unique after portable filesystem normalization.
+14. Apply consumes the exact displayed TargetPlan, verifies config revision, target identity and full
+    fingerprint, and holds target plus provider/native locks from final inspection through history.
+    Planning and publication rechecks verify each complete immutable Skill artifact against its canonical
+    content hash and file inventory, including executable bits and added/removed files. Edited artifacts
+    invalidate the preview and must be imported as a new version.
+    An installed system Skill is unchanged only when the root and every nested directory/regular file
+    are administrator-owned and have no non-administrator mutation rights. No-follow inspection checks
+    Unix owner/group/modes and access/default ACLs, or Windows owner/DACLs; links, set-ID modes and
+    unsupported security policy cannot qualify. Safe reader groups/ACLs remain unchanged. Security
+    metadata is part of the preview fingerprint, so metadata-only edits invalidate displayed plans.
+    Store defaults and helper roots share the OS-owned resolver (`FOLDERID_ProgramData` on Windows);
+    environment overrides never select system authority, and resolution errors fail closed. Simulated
+    administrator ownership requires an internal capability established by explicit Store constructor
+    root injection, scoped to that exact non-native root; paths or serialized data alone cannot grant it.
+    Archive all changing native resources first; publish Git, Codex, then Skills; compensate started
+    publications on failure. Never undo an outside edit or compensate a provider that never published.
+    Native raw fingerprints include absence, mode, bytes and link text. Other targets remain independent.
+15. Every archive records original files/trees, modes, links, missing paths and created-parent markers.
+    Rollback validates the selected successful archive, or a verified archive from a failed publication
+    whose compensation is incomplete, creates a new safety archive, then restores raw state without
+    requiring valid current TOML. Each provider restoration exclusively displaces the actual native
+    object and verifies it against the safety snapshot before publication. Compensation verifies its
+    own restored output in the same way; native locks do not authorize overwriting outside edits.
+    Neither archives nor history are automatically pruned. The UI offers confirmed rollback for a
+    successful archive or a failed, not-rolled-back record with started publication and an archive,
+    and preserves raw diagnostic detail, including administrator recovery paths.
+16. System preview and stage construction are unprivileged. Only final system publication and
+    rollback call the injected PrivilegedWriter. New system Skills stage readable regular-file snapshots,
+    never symlinks; Windows requires no preauthorization symlink privilege. User/directory targets keep
+    artifact links. System rollback names the retained archive directly for authorized construction.
+    Denial returns `authorization_denied` without native,
+    archive or history changes; private staged inputs are cleaned. Other failures explicitly report
+    whether publication started and compensation completed. Cleanup requires known no-publication or
+    complete compensation; uncertain delivery and incomplete compensation retain recovery input even
+    when the underlying error is `stale_plan`. History persistence failure compensates via the same
+    writer, accepting only the fingerprint of the publication just produced, never a later outside edit.
+17. Privileged requests contain typed explicit paths/fingerprints, exact `target_system`/apply IDs and
+    per-Skill normalized names/resource IDs/content hashes for new publication (including an explicit empty set);
+    never a command. Before launch and inside the helper, reject relative/unclean/out-of-root paths,
+    duplicate destinations, symlink/reparse parents, missing/wrong-type sources and stale fingerprints.
+    Native destination is exactly the configured system Skill root; storage is confined to Rootyard
+    staging/archive/request roots. Only the platform-owned macOS `/etc` alias may be canonicalized.
+    An originally absent native parent may be archived only after it becomes empty; unrelated siblings
+    cause refusal. The elevated helper creates a private administrator-owned transaction directory on
+    the native filesystem, captures each untrusted source/native leaf with an exclusive rename, and
+    validates the actual captured object. The native operation also binds its expected security
+    fingerprint and rechecks it after capture. New publication requires an exact regular-directory Skill set
+    and verifies canonical hashes on both captured input and an independent protected copy. Installed
+    files are independent of the caller's private artifact store. Caller-owned staged inodes and retained
+    writable handles cannot become system directory control. Native parents/new roots and snapshot
+    directories are readable/searchable (`0755` on Unix; files `0644`/`0755`;
+    protected admin/SYSTEM full-control and Users read/execute DACL on Windows); staging and archives
+    remain private. Existing safe native modes are preserved, group/other-writable and set-ID payloads
+    are rejected on Unix, and inherited ACLs cannot grant native write/control rights. Unix reader GIDs
+    and read-only ACLs come from the helper-captured administrator-owned native root on apply, or from
+    the verified prior archive recursively on rollback. Staged GIDs/ACLs cannot widen access. A rollback
+    request may use only the exact prior target archive entry as its source, bound to its raw fingerprint.
+    After capture and recursive administrator-control verification, the helper retains an independent
+    verified archive copy and publishes the original archived object. This exact restoration permits
+    preexisting internal or external symlink text without following the targets; new desired snapshots
+    never contain links. Caller-selected paths or link metadata cannot substitute for a trusted archive.
+    Fresh roots use the fixed administrator-owned `0755` policy. Windows also
+    requires the elevated token's default creation owner to be Administrators or SYSTEM and rejects
+    unsupported parent ACE layouts, so copied children are protected from their creation. Original archived
+    inodes preserve their ownership and metadata. Native rename bookkeeping records identity, raw
+    fingerprint and owner/group/ACL/DACL metadata fingerprint before subsequent durability steps.
+    Compensation recaptures and compares all three independently of policy safety. At the first
+    changed object it restores that edited object to the publication/archive path, refuses the inverse
+    move and retains its administrator recovery directory. Private staging/manifest moves do not
+    carry a native security fingerprint. The protocol never
+    exposes arbitrary copy/delete/command operations. Native parent creation is registered immediately
+    after mkdir, before ownership, ACL, chmod or fsync can fail, so compensation includes partial creation.
+18. Requests/results are strict JSON (unknown/duplicate fields and trailing values rejected), nonce-bound,
+    singly linked, owner-matched private files (`0600`, request root `0700`; protected owner/SYSTEM/admin
+    DACLs on Windows). Requests are consumed once before mutation; results must match nonce/target/apply.
+    macOS uses Security.framework argv, Linux `pkexec` argv, Windows ShellExecuteExW `runas` plus tested
+    CRT quoting and exit-code wait. Cancellation cannot kill a helper midway through its transaction.
+    Writing the success result is inside the compensation scope: delivery failure restores the original
+    state when safe and reports the final publication/compensation outcome. Cross-filesystem capture or
+    archive rename is an explicit safe failure; protected copying is not a cross-filesystem fallback.
+19. `rootyard env` works without the desktop. Existing `rootyard cli` and `rootyard mcp` still require
    the localhost control server for projects, processes, logs, Docker, compose, and groups.
 
 Reference implementation: `internal/projectenv`, `internal/projectenv/gitadapter`,

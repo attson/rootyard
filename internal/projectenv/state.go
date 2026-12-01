@@ -13,6 +13,10 @@ type StateDocument struct {
 	Version      int                `json:"version"`
 	RuleScans    []RuleScanState    `json:"ruleScans"`
 	Repositories []RepositoryRecord `json:"repositories"`
+	// Wails v2's default map-of-slices converter constructs Array(history),
+	// which adds a nesting level. Keep the JSON shape and generate element-wise
+	// result conversion through Wails' supported field tags instead.
+	TargetHistory map[string][]TargetApplyResult `json:"targetHistory" ts_type:"Record<string, Array<TargetApplyResult>>" ts_transform:"Object.fromEntries(Object.entries(__VALUE__ ?? {}).map(([id, history]) => [id, ((history ?? []) as any[]).map(result => new TargetApplyResult(result))]))"`
 }
 
 type RuleScanState struct {
@@ -47,12 +51,13 @@ type RepositoryAlias struct {
 }
 
 type StateStore struct {
-	paths Paths
-	now   func() time.Time
+	paths     Paths
+	now       func() time.Time
+	writeFile func(string, []byte, os.FileMode) error
 }
 
 func NewStateStore(configPath string) *StateStore {
-	return &StateStore{paths: PathsForConfig(configPath), now: time.Now}
+	return &StateStore{paths: PathsForConfig(configPath), now: time.Now, writeFile: atomicWriteFile}
 }
 
 func (s *StateStore) Load(ctx context.Context) (StateDocument, error) {
@@ -140,14 +145,26 @@ func (s *StateStore) saveUnlocked(state StateDocument) error {
 		return err
 	}
 	data = append(data, '\n')
-	return atomicWriteFile(s.paths.State, data, 0o600)
+	return s.writeFile(s.paths.State, data, 0o600)
 }
 
 func emptyState() StateDocument {
-	return StateDocument{Version: 2, RuleScans: []RuleScanState{}, Repositories: []RepositoryRecord{}}
+	return StateDocument{Version: 2, RuleScans: []RuleScanState{}, Repositories: []RepositoryRecord{}, TargetHistory: map[string][]TargetApplyResult{}}
 }
 
 func normalizeStateCollections(state *StateDocument) {
+	if state.TargetHistory == nil {
+		state.TargetHistory = map[string][]TargetApplyResult{}
+	}
+	for id, results := range state.TargetHistory {
+		if results == nil {
+			results = []TargetApplyResult{}
+		}
+		for i := range results {
+			normalizeTargetApplyResult(&results[i])
+		}
+		state.TargetHistory[id] = results
+	}
 	if state.RuleScans == nil {
 		state.RuleScans = []RuleScanState{}
 	}

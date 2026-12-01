@@ -1,0 +1,12 @@
+//go:build darwin
+
+package projectenv
+
+import (
+	"golang.org/x/sys/unix"
+	"os"
+)
+
+func transactionRenameBetween(from *os.File, source string, to *os.File, destination string) error {
+	return unix.RenameatxNp(int(from.Fd()), source, int(to.Fd()), destination, unix.RENAME_EXCL)
+}
