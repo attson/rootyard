@@ -722,6 +722,12 @@ export function normalizeTargetView(value = {}) {
   const target = normalizeTarget(valueFor(value, 'target', 'Target', value))
   const capabilities = valueFor(value, 'capabilities', 'Capabilities', {}) || {}
   const source = valueFor(value, 'effectiveSource', 'EffectiveSource', {}) || {}
+  const rawLocations = valueFor(value, 'locations', 'Locations', []) || []
+  const locations = rawLocations.map((location) => ({
+    path: valueFor(location, 'path', 'Path', ''),
+    role: valueFor(location, 'role', 'Role', ''),
+  })).filter((location) => location.path)
+  if (!locations.length && target.path) locations.push({ path: target.path, role: 'primary' })
   let effectivePresetId = valueFor(value, 'effectivePresetId', 'EffectivePresetID', '')
   let effectiveSource = {
     kind: valueFor(source, 'kind', 'Kind', ''),
@@ -743,7 +749,7 @@ export function normalizeTargetView(value = {}) {
       skills: Boolean(valueFor(capabilities, 'skills', 'Skills', false)),
       available: Boolean(valueFor(capabilities, 'available', 'Available', false)),
     },
-    effectivePresetId, effectiveSource,
+    locations, effectivePresetId, effectiveSource,
   }
 }
 

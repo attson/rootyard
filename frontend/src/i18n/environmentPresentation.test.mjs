@@ -36,6 +36,21 @@ const plan = () => ({
   blockers: [], nativeDiff: ['-sandbox_mode = "read-only"', '+sandbox_mode = "danger-full-access" # 原始 @ {x}|'],
 })
 
+test('application scope terminology is global and scan labels describe Skill levels', () => {
+  assert.equal(en.environments.views.targets, 'Application Scopes')
+  assert.equal(zhCN.environments.views.targets, '生效范围')
+  assert.equal(en.environments.targets.target, 'Effective location')
+  assert.equal(zhCN.environments.targets.target, '生效位置')
+  assert.equal(en.environments.targets.primaryLocation, 'Primary effective location')
+  assert.equal(zhCN.environments.targets.primaryLocation, '主生效位置')
+  assert.equal(en.environments.targets.discoveryLocation, 'Discovery source')
+  assert.equal(zhCN.environments.targets.discoveryLocation, '发现来源')
+  assert.equal(en.environments.pool.scanDialog.user, 'User-level Skills')
+  assert.equal(en.environments.pool.scanDialog.system, 'System-level Skills')
+  assert.equal(zhCN.environments.pool.scanDialog.user, '用户级 Skills')
+  assert.equal(zhCN.environments.pool.scanDialog.system, '系统级 Skills')
+})
+
 test('preview known issues follow locale and preserve native details and unknown messages', async () => {
   const nativeDetail = '/tmp/recovery <native> @ {detail}|原始'
   const rawUnknown = 'Native provider error @ {code}| 原样'

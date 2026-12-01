@@ -16,11 +16,12 @@ const search = ref(''), selectedId = ref(''), pendingPath = ref(''), pendingName
 const errorMessage = computed(() => isEnvironmentStaleError(error.value) ? t('environments.pool.errors.stale') : String(error.value?.message || error.value || ''))
 const historyErrorMessage = computed(() => isEnvironmentStaleError(historyError.value) ? t('environments.pool.errors.stale') : String(historyError.value?.message || historyError.value || ''))
 const label = (view) => view.target.kind === 'directory' ? view.target.name || view.target.path : t(`environments.targets.${view.target.kind}`)
+const effectiveLocation = (view) => view.locations.find((location) => location.role === 'primary')?.path || view.target.path
 const rows = computed(() => props.targets.map(normalizeTargetView).sort((a, b) => {
   const rank = { user: 0, system: 1, directory: 2 }
   return (rank[a.target.kind] ?? 3) - (rank[b.target.kind] ?? 3) || (a.target.name || a.target.path).localeCompare(b.target.name || b.target.path, 'en', { numeric: true, sensitivity: 'base' }) || a.target.path.localeCompare(b.target.path, 'en') || a.target.id.localeCompare(b.target.id, 'en')
 }))
-const visible = computed(() => rows.value.filter((row) => [label(row), row.target.path].some((value) => value.toLowerCase().includes(search.value.trim().toLowerCase()))))
+const visible = computed(() => rows.value.filter((row) => [label(row), ...row.locations.map((location) => location.path)].some((value) => value.toLowerCase().includes(search.value.trim().toLowerCase()))))
 const selected = computed(() => rows.value.find((row) => row.target.id === selectedId.value))
 const planFor = (id) => props.plans.find((plan) => (plan.target || plan.Target)?.id === id || (plan.target || plan.Target)?.ID === id)
 const visibleHistory = computed(() => mergeTargetHistory(history.value, props.results.filter((result) => (result.targetId || result.TargetID) === selectedId.value)))
@@ -73,7 +74,7 @@ function preview(row) {
     <div class="target-table" role="table" :aria-label="t('environments.views.targets')">
       <div class="target-header" role="row"><span>{{ t('environments.targets.target') }}</span><span>{{ t('environments.targets.binding') }}</span><span>{{ t('environments.targets.capabilities') }}</span><span>{{ t('environments.repositories.status') }}</span><span></span></div>
       <div v-for="row in visible" :key="row.target.id" :data-target-id="row.target.id" class="target-row" role="row">
-        <div class="target-identity" role="cell"><strong :title="label(row)">{{ label(row) }}</strong><code :title="row.target.path">{{ row.target.path }}</code></div>
+        <div class="target-identity" role="cell"><strong :title="label(row)">{{ label(row) }}</strong><code :title="effectiveLocation(row)">{{ effectiveLocation(row) }}</code></div>
         <div class="target-binding" role="cell"><span :title="document.config.presets.find((preset) => preset.id === row.effectivePresetId)?.name">{{ document.config.presets.find((preset) => preset.id === row.effectivePresetId)?.name || t('environments.targets.unbound') }}</span><small :title="source(row)">{{ source(row) }}</small></div>
         <div class="target-capabilities" role="cell"><span v-if="row.capabilities.git">{{ t('environments.targets.git') }}</span><span v-if="row.capabilities.codex">{{ t('environments.targets.codex') }}</span><span v-if="row.capabilities.skills">{{ t('environments.targets.skills') }}</span></div>
         <span class="target-status" role="cell" :class="status(row)">{{ t(`environments.status.${status(row)}`) }}</span>

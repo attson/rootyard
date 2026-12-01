@@ -47,7 +47,10 @@ onBeforeUnmount(() => releaseFocus())
     <aside ref="drawerRef" tabindex="-1" class="target-drawer" role="dialog" aria-modal="true" :aria-label="t('environments.targets.details')">
       <header><strong>{{ t('environments.targets.details') }}</strong><AppButton icon-only size="sm" :title="t('environments.targets.close')" :aria-label="t('environments.targets.close')" @click="emit('close')"><template #icon><AppIcon :icon="X" :size="15" /></template></AppButton></header>
       <div class="drawer-body">
-        <code :title="view.target.path">{{ view.target.path }}</code>
+        <div v-for="location in view.locations" :key="`${location.role}:${location.path}`" class="detail-line native-location">
+          <span>{{ t(location.role === 'discovery' ? 'environments.targets.discoveryLocation' : 'environments.targets.primaryLocation') }}</span>
+          <code :title="location.path">{{ location.path }}</code>
+        </div>
         <label>{{ t('common.name') }}<input v-model="draftName" :disabled="view.target.kind !== 'directory' || busy" :aria-label="t('environments.targets.name')"></label>
         <label>{{ t('environments.targets.binding') }}<select v-model="presetId" :disabled="busy" :aria-label="t('environments.targets.binding')"><option value="">{{ t('environments.targets.unbound') }}</option><option v-for="item in document.config.presets" :key="item.id" :value="item.id">{{ item.name }}</option></select></label>
         <div class="detail-line"><span>{{ t('environments.targets.source') }}</span><span :title="sourceText">{{ sourceText }}</span></div>
