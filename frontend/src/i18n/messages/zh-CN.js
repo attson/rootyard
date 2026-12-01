@@ -567,7 +567,11 @@ export default {
       "presets": "预设",
       "targets": "目标",
       "search": "搜索技能",
-      "scan": "扫描技能",
+      "scan": "扫描资源",
+      "scanErrors": {
+        "setting": "配置扫描失败：{message}",
+        "skill": "技能扫描失败：{message}"
+      },
       "empty": "暂无技能",
       "skillDetails": "技能详情",
       "openArtifact": "在文件管理器中打开",

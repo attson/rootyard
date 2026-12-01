@@ -17,13 +17,14 @@ const props = defineProps({
   deleteScanRoot: { type: Function, required: true },
   pickScanRoot: { type: Function, required: true },
   scanning: { type: Boolean, default: false },
-  resourceScanning: { type: Boolean, default: false },
-  startResourceScan: { type: Function, required: true },
+  startScan: { type: Function, required: true },
   acceptCandidate: { type: Function, required: true },
   readSkillFile: { type: Function, required: true },
   openSkillArtifact: { type: Function, required: true },
   resourceScanResult: { type: Object, default: null },
   scanError: { type: String, default: '' },
+  settingsScanError: { type: String, default: '' },
+  skillScanError: { type: String, default: '' },
 })
 const emit = defineEmits(['dismiss-candidate'])
 const kind = ref('setting')
@@ -81,7 +82,7 @@ async function registerCandidate(candidate) {
 async function scan(request) {
   error.value = ''; stale.value = false
   try {
-    await props.startResourceScan(request)
+    await props.startScan(request)
     scanOpen.value = false
   } catch (cause) {
     stale.value = isEnvironmentStaleError(cause)
@@ -96,11 +97,13 @@ async function scan(request) {
       <button v-for="option in ['setting', 'skill']" :key="option" type="button" :aria-label="t(`environments.resources.kinds.${option}`)" :aria-pressed="kind === option" :class="{ active: kind === option }" @click="kind = option">{{ t(`environments.resources.kinds.${option}`) }}</button>
     </div>
     <p v-if="scanError" class="resource-error" role="alert">{{ scanError }}</p>
-    <EnvironmentPoolManager v-show="kind === 'setting'" v-bind="$attrs" :document="document" :scanning="scanning" :load-scan-roots="loadScanRoots" :save-scan-roots="saveScanRoots" :delete-scan-root="deleteScanRoot" :pick-scan-root="pickScanRoot" />
+    <p v-if="settingsScanError" class="resource-error" role="alert">{{ t('environments.resources.scanErrors.setting', { message: settingsScanError }) }}</p>
+    <p v-if="skillScanError" class="resource-error" role="alert">{{ t('environments.resources.scanErrors.skill', { message: skillScanError }) }}</p>
+    <EnvironmentPoolManager v-show="kind === 'setting'" v-bind="$attrs" :document="document" :scanning="scanning" :start-scan="startScan" :open-scan="() => { scanOpen = true }" :load-scan-roots="loadScanRoots" :save-scan-roots="saveScanRoots" :delete-scan-root="deleteScanRoot" :pick-scan-root="pickScanRoot" />
     <div v-if="kind === 'skill'" class="resource-skills">
       <div class="resource-toolbar">
         <label class="resource-search"><AppIcon :icon="Search" :size="14" /><input v-model="search" :placeholder="t('environments.resources.search')" :aria-label="t('environments.resources.search')"></label>
-        <AppButton size="sm" :disabled="scanning || resourceScanning" :title="t('environments.resources.scan')" :aria-label="t('environments.resources.scan')" @click="scanOpen = true"><template #icon><AppIcon :icon="Radar" :size="14" /></template>{{ t('environments.resources.scan') }}</AppButton>
+        <AppButton size="sm" :disabled="scanning" :title="t('environments.resources.scan')" :aria-label="t('environments.resources.scan')" @click="scanOpen = true"><template #icon><AppIcon :icon="Radar" :size="14" /></template>{{ t('environments.resources.scan') }}</AppButton>
       </div>
       <div class="resource-scroll">
         <div class="skill-table" role="table" :aria-label="t('environments.resources.kinds.skill')">
@@ -124,7 +127,7 @@ async function scan(request) {
         <p v-if="errorMessage" class="resource-error" role="alert">{{ errorMessage }}</p>
       </div>
     </div>
-    <EnvironmentPoolScanDialog :open="scanOpen" resource-mode :targets="document.config.targets" :scanning="resourceScanning" :load-roots="loadScanRoots" :save-roots="saveScanRoots" :delete-root="deleteScanRoot" :pick-directory="pickScanRoot" @scan="scan" @close="scanOpen = false" />
+    <EnvironmentPoolScanDialog :open="scanOpen" resource-mode :targets="document.config.targets" :scanning="scanning" :load-roots="loadScanRoots" :save-roots="saveScanRoots" :delete-root="deleteScanRoot" :pick-directory="pickScanRoot" @scan="scan" @close="scanOpen = false" />
     <EnvironmentSkillDrawer v-if="kind === 'skill' && selected" :skill="selected" :usage="selected.usage" :read-skill-file="readSkillFile" :open-skill-artifact="openSkillArtifact" @close="selectedID = ''" />
   </section>
 </template>

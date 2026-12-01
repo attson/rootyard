@@ -57,11 +57,17 @@ const error = ref('')
 const errorMessage = computed(() => isEnvironmentStaleError(error.value) ? t('environments.pool.errors.stale') : error.value)
 const scanError = ref('')
 const scanErrorMessage = computed(() => isEnvironmentStaleError(scanError.value) ? t('environments.pool.errors.stale') : String(scanError.value?.message || scanError.value || ''))
+const settingsScanError = ref('')
+const skillScanError = ref('')
+const scanPhaseError = (value) => isEnvironmentStaleError(value) ? t('environments.pool.errors.stale') : String(value?.message || value || '')
+const settingsScanErrorMessage = computed(() => scanPhaseError(settingsScanError.value))
+const skillScanErrorMessage = computed(() => scanPhaseError(skillScanError.value))
 const scanID = ref('')
 const scanStarting = ref(false)
 const scanKind = ref('')
 const poolScanSummary = ref(null)
 const resourceScanResult = ref(null)
+const unifiedResourceScan = ref(null)
 const pendingScanCompletions = new Map()
 const acceptingCandidates = new Map()
 let scanGeneration = 0
@@ -164,6 +170,59 @@ async function startResourceScan(scope) {
   } finally {
     scanStarting.value = false
     pendingScanCompletions.clear()
+  }
+}
+
+async function startUnifiedSkillPhase(generation) {
+  const unified = unifiedResourceScan.value
+  if (!unified || unified.generation !== generation) return
+  scanStarting.value = true
+  scanKind.value = 'resources'
+  scanProgress.value = {}
+  try {
+    scanID.value = await StartEnvironmentResourceScan({ ...unified.scope, revision: document.value.revision })
+    const completion = pendingScanCompletions.get(scanID.value)
+    if (completion) {
+      pendingScanCompletions.delete(scanID.value)
+      await onScanComplete(completion)
+    }
+  } catch (cause) {
+    scanID.value = ''
+    scanKind.value = ''
+    skillScanError.value = cause
+    unifiedResourceScan.value = null
+  } finally {
+    scanStarting.value = false
+  }
+}
+
+async function startUnifiedResourceScan(scope) {
+  if (scanStarting.value || scanID.value || unifiedResourceScan.value) return
+  const generation = ++scanGeneration
+  unifiedResourceScan.value = { scope: { ...scope }, generation }
+  scanStarting.value = true
+  scanKind.value = 'pool'
+  poolScanSummary.value = null
+  resourceScanResult.value = null
+  settingsScanError.value = ''
+  skillScanError.value = ''
+  scanError.value = ''
+  error.value = ''
+  scanProgress.value = {}
+  try {
+    scanID.value = await StartEnvironmentPoolScan(scope.roots || [], document.value.revision)
+    const completion = pendingScanCompletions.get(scanID.value)
+    if (completion) {
+      pendingScanCompletions.delete(scanID.value)
+      await onScanComplete(completion)
+    }
+  } catch (cause) {
+    scanID.value = ''
+    scanKind.value = ''
+    settingsScanError.value = cause
+    await startUnifiedSkillPhase(generation)
+  } finally {
+    scanStarting.value = false
   }
 }
 
@@ -411,6 +470,7 @@ async function onScanComplete(payload) {
   if (payload.scanId !== scanID.value) return
   const generation = scanGeneration
   const completedKind = scanKind.value
+  const unified = unifiedResourceScan.value?.generation === generation
   scanID.value = ''
   scanKind.value = ''
   if (completedKind === 'pool') poolScanSummary.value = payload.result?.poolImport || payload.result?.PoolImport || null
@@ -418,9 +478,15 @@ async function onScanComplete(payload) {
   await refreshEnvironmentData(generation)
   if (generation !== scanGeneration) return
   if (payload.error && !payload.result?.canceled) {
-    if (completedKind === 'pool' || completedKind === 'resources') scanError.value = payload.error
+    if (unified && completedKind === 'pool') settingsScanError.value = payload.error
+    else if (unified && completedKind === 'resources') skillScanError.value = payload.error
+    else if (completedKind === 'pool' || completedKind === 'resources') scanError.value = payload.error
     else error.value = payload.error
   }
+  if (unified && completedKind === 'pool') {
+    if (payload.result?.canceled) unifiedResourceScan.value = null
+    else await startUnifiedSkillPhase(generation)
+  } else if (unified && completedKind === 'resources') unifiedResourceScan.value = null
 }
 
 onMounted(async () => {
@@ -476,21 +542,21 @@ onUnmounted(() => {
         :restore-item="restorePoolItem"
         :replace-item="replacePoolItem"
         :save-preset="savePreset"
-        :start-scan="startPoolScan"
-        :start-resource-scan="startResourceScan"
+        :start-scan="startUnifiedResourceScan"
         :accept-candidate="acceptCandidate"
         @dismiss-candidate="dismissCandidate"
         :read-skill-file="readSkillFile"
         :open-skill-artifact="openSkillArtifact"
         :resource-scan-result="resourceScanResult"
         :scan-error="scanErrorMessage"
-        :resource-scanning="scanKind === 'resources' && (scanStarting || Boolean(scanID))"
+        :settings-scan-error="settingsScanErrorMessage"
+        :skill-scan-error="skillScanErrorMessage"
         :load-scan-roots="loadPoolScanRoots"
         :save-scan-roots="savePoolScanRoots"
         :delete-scan-root="deletePoolScanRoot"
         :pick-scan-root="pickPoolScanRoot"
         :scan-summary="poolScanSummary"
-        :scanning="scanKind === 'pool' && (scanStarting || Boolean(scanID))"
+        :scanning="Boolean(unifiedResourceScan) || ((scanKind === 'pool' || scanKind === 'resources') && (scanStarting || Boolean(scanID)))"
       />
       <EnvironmentPresetManager
         v-else-if="activeView === 'presets'"

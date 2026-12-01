@@ -620,13 +620,43 @@ function mountResourceManager(callbacks = {}) {
   return mountVueComponent(component, {
     props: { document, saveItem: async () => document, deleteItem: async () => document,
       ignoreItem: async () => document, restoreItem: async () => document, replaceItem: async () => document,
-      savePreset: async () => document, startScan: async () => {}, startResourceScan: async () => {},
+      savePreset: async () => document, startScan: async () => {},
       loadScanRoots: async () => [], saveScanRoots: async () => {}, deleteScanRoot: async () => {}, pickScanRoot: async () => '',
       readSkillFile: async () => '# Review\nRaw <script>example</script>', openSkillArtifact: async () => {},
       acceptCandidate: async () => document, resourceScanResult: null, ...callbacks },
     i18n: createI18n({ legacy: false, locale: 'en', messages: { en, 'zh-CN': zhCN } }),
   })
 }
+
+// Production break: scan behavior follows the visible segment, forcing users to scan Settings and Skills separately.
+test('resource pool uses one full-scope scan action from settings and skills', async () => {
+  const scans = []
+  const host = mountResourceManager({
+    startScan: async (request) => { scans.push(request) },
+    loadScanRoots: async () => [{ path: '/workspace', selected: true, workspace: true, available: true }],
+  })
+  const flush = async () => { for (let i = 0; i < 6; i++) await vue.nextTick() }
+  const openAndSubmit = async () => {
+    const scanButton = host.find((element) => element.type === 'button' && element.props['aria-label'] === 'Scan resources')
+    assert.ok(scanButton, 'the active segment must expose the unified scan action')
+    scanButton.props.onClick()
+    await flush()
+    assert.ok(host.find((element) => element.props['aria-label'] === 'User target'), 'Settings must open the full Skill-capable scope')
+    const start = host.find((element) => element.type === 'button' && element.props['aria-label'] === 'Start scan')
+    assert.ok(start)
+    start.props.onClick()
+    await flush()
+  }
+  try {
+    await openAndSubmit()
+    assert.deepEqual(scans, [{ includeUser: true, includeSystem: false, targetIds: ['target'], roots: ['/workspace'], maxDepth: 3 }])
+    host.find((element) => element.type === 'button' && element.props['aria-label'] === 'Skills').props.onClick()
+    await flush()
+    await openAndSubmit()
+    assert.equal(scans.length, 2)
+    assert.deepEqual(scans[1], scans[0])
+  } finally { host.unmount() }
+})
 
 // Production break: the pool has no in-page kind control; Settings actions must survive a round trip.
 test('resource pool switches settings and skills without navigation', async () => {
@@ -688,9 +718,9 @@ test('skill drawer renders file inventory and raw markdown', async () => {
 
 // Production break: candidate discovery currently has no explicit registration/dismissal completion flow.
 test('scan completion exposes register and ignore candidate actions', async () => {
-  const accepts = [], scans = []
+  const accepts = []
   const host = mountResourceManager({ acceptCandidate: async (request) => { accepts.push(request); return resourceDocument() },
-    startResourceScan: async (request) => { scans.push(request) }, resourceScanResult: { Candidates: [
+    resourceScanResult: { Candidates: [
       { ID: 'candidate', Path: '/new', Skills: [
         { Path: '/new/review', Name: 'Review', ContentHash: 'abcdef', Files: ['SKILL.md'] },
         { Path: '/new/broken', Name: 'Broken', Files: [] },
@@ -710,7 +740,6 @@ test('scan completion exposes register and ignore candidate actions', async () =
     assert.deepEqual(accepts, [{ candidateId: 'candidate', skillPaths: ['/new/review'] }])
     await vue.nextTick()
     assert.doesNotMatch(host.visibleText(), /\/new/)
-    assert.deepEqual(scans, [])
   } finally { host.unmount() }
 })
 
@@ -760,7 +789,7 @@ test('resource pool forwards template-style scan root bindings into Skill scope'
     document: resourceDocument(), saveItem: async () => {}, deleteItem: async () => {}, ignoreItem: async () => {}, restoreItem: async () => {}, replaceItem: async () => {}, savePreset: async () => {}, startScan: async () => {},
     'load-scan-roots': async () => { loads.push(true); return [{ path: '/saved-template-root', selected: true, available: true }] },
     'save-scan-roots': async () => {}, 'delete-scan-root': async () => {}, 'pick-scan-root': async () => '',
-    startResourceScan: async () => {}, acceptCandidate: async () => {}, readSkillFile: async () => '', openSkillArtifact: async () => {},
+    acceptCandidate: async () => {}, readSkillFile: async () => '', openSkillArtifact: async () => {},
   }, i18n: createI18n({ legacy: false, locale: 'en', messages: { en, 'zh-CN': zhCN } }) })
   try {
     host.state.kind = 'skill'; host.state.scanOpen = true

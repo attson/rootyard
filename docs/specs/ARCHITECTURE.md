@@ -112,8 +112,11 @@ and then imports supported repository-local values from adapter snapshots whose 
 Exact pool identities are deduplicated across both sources. It does not update directory-rule discovery
 state. The UI persists pool-scan root records and their selected state in `config.json`, merges them with
 the current Workspace list, and excludes currently unavailable directories from the scan request while
-retaining those records for later recovery. Only an explicit apply may write an adapter's canonical
-project-local config.
+retaining those records for later recovery. The Resource Pool presents one scan action for both payload
+kinds. Its frontend coordinator runs the setting-pool import before Skill discovery and refreshes the
+schema revision between phases, avoiding concurrent writes against the same revision while preserving
+independent phase results and errors. Only an explicit apply may write an adapter's canonical project-local
+config.
 
 ## 4. Wails Binding Surface
 

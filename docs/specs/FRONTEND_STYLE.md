@@ -200,7 +200,10 @@ Applicable to `EnvironmentWorkspace.vue`, `components/environments/*`, and
    scannable without opening details. Clicking a row opens a right-side detail drawer containing the
    complete relationship lists and item actions; the drawer overlays rather than permanently consuming
    list width. Replacement requires explicit preset selection, and source deletion remains disabled
-   until every referencing preset is selected.
+   until every referencing preset is selected. Settings and Skills expose the same Scan Resources action
+   and full-scope dialog. One confirmed action runs the Settings import first, refreshes the document
+   revision, then runs Skill discovery; each phase retains its own result/error and a Settings failure
+   does not suppress the Skill phase.
 5. Preset Git/Codex `set` editors select exact adapter/field pool references and can create a matching
    item inline; Global Defaults and Directory Rules keep concrete value editors. Replacement and
    add-to-preset saves show that repository files were not applied.

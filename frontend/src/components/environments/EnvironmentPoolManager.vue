@@ -36,6 +36,7 @@ const props = defineProps({
   saveScanRoots: { type: Function, required: true },
   deleteScanRoot: { type: Function, required: true },
   pickScanRoot: { type: Function, required: true },
+  openScan: { type: Function, default: null },
   scanSummary: { type: Object, default: null },
   scanning: { type: Boolean, default: false },
 })
@@ -365,6 +366,10 @@ function requestIgnore() {
 
 async function scanPool() {
   clearError()
+  if (props.openScan) {
+    props.openScan()
+    return
+  }
   scanScopeOpen.value = true
 }
 
@@ -400,7 +405,7 @@ watch(selected, async (next) => {
         <AppButton size="sm" icon-only :title="t('environments.pool.actions.new')" :aria-label="t('environments.pool.actions.new')" @click="openCreate">
           <template #icon><AppIcon :icon="Plus" :size="14" /></template>
         </AppButton>
-        <AppButton size="sm" icon-only :disabled="scanning" :title="t('environments.pool.actions.scan')" :aria-label="t('environments.pool.actions.scan')" @click="scanPool">
+        <AppButton size="sm" icon-only :disabled="scanning" :title="t(openScan ? 'environments.resources.scan' : 'environments.pool.actions.scan')" :aria-label="t(openScan ? 'environments.resources.scan' : 'environments.pool.actions.scan')" @click="scanPool">
           <template #icon><AppIcon :icon="Radar" :size="14" /></template>
         </AppButton>
         <AppButton size="sm" icon-only :disabled="!selectedItems.length || selectionConflicts.length > 0" :title="t('environments.pool.actions.addToPreset')" :aria-label="t('environments.pool.actions.addToPreset')" @click="openAddToPreset">

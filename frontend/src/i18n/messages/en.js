@@ -567,7 +567,11 @@ export default {
       "presets": "Presets",
       "targets": "Targets",
       "search": "Search Skills",
-      "scan": "Scan Skills",
+      "scan": "Scan resources",
+      "scanErrors": {
+        "setting": "Settings scan failed: {message}",
+        "skill": "Skill scan failed: {message}"
+      },
       "empty": "No Skills",
       "skillDetails": "Skill details",
       "openArtifact": "Open in file manager",

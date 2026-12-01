@@ -156,6 +156,57 @@ test('workspace skill scans publish pending candidates and accept authoritative 
   } finally { host.unmount() }
 })
 
+// Production break: one Resource Pool scan must not launch both writers against the same document revision.
+test('unified resource scan runs settings before Skills with the refreshed revision', async () => {
+  const poolScans = [], resourceScans = []
+  let revision = 'rev-1'
+  const { host, events } = await mountResourceWorkspace({
+    StartEnvironmentPoolScan: async (...args) => { poolScans.push(args); return 'settings-scan' },
+    StartEnvironmentResourceScan: async (request) => { resourceScans.push(request); return 'skills-scan' },
+    GetEnvironmentDocument: async () => ({ revision, config: { resources: { skills: [] } } }),
+  })
+  const scope = { includeUser: true, includeSystem: false, targetIds: ['known'], roots: ['/workspace'], maxDepth: 4 }
+  try {
+    await host.state.startUnifiedResourceScan(scope)
+    assert.deepEqual(poolScans, [[['/workspace'], 'rev-1']])
+    assert.deepEqual(resourceScans, [])
+    revision = 'rev-2'
+    const poolImport = { addedItemIds: ['pool-new'], existing: 2 }
+    await events.get('projectenv:scan-complete')({ scanId: 'settings-scan', result: { poolImport } })
+    assert.deepEqual(resourceScans, [{ ...scope, revision: 'rev-2' }])
+    assert.equal(host.state.scanID, 'skills-scan')
+    const skillResult = { imported: [{ id: 'skill-new' }], candidates: [] }
+    await events.get('projectenv:scan-complete')({ scanId: 'skills-scan', result: skillResult })
+    assert.deepEqual(host.state.poolScanSummary, poolImport)
+    assert.deepEqual(host.state.resourceScanResult, skillResult)
+    assert.equal(host.state.unifiedResourceScan, null)
+  } finally { host.unmount() }
+})
+
+// Production break: a Settings scan failure must not suppress discoverable Skills from the same user action.
+test('unified resource scan continues Skills and retains a separate settings error', async () => {
+  const resourceScans = []
+  let revision = 'rev-1'
+  const { host, events } = await mountResourceWorkspace({
+    StartEnvironmentPoolScan: async () => 'settings-scan',
+    StartEnvironmentResourceScan: async (request) => { resourceScans.push(request); return 'skills-scan' },
+    GetEnvironmentDocument: async () => ({ revision, config: { resources: { skills: [] } } }),
+  })
+  try {
+    await host.state.startUnifiedResourceScan({ includeUser: true, roots: ['/workspace'], targetIds: [], maxDepth: 3 })
+    revision = 'rev-2'
+    await events.get('projectenv:scan-complete')({ scanId: 'settings-scan', error: 'settings unavailable' })
+    assert.equal(host.state.settingsScanError, 'settings unavailable')
+    assert.equal(host.state.skillScanError, '')
+    assert.equal(resourceScans[0].revision, 'rev-2')
+    const skillResult = { imported: [{ id: 'skill-new' }], candidates: [] }
+    await events.get('projectenv:scan-complete')({ scanId: 'skills-scan', result: skillResult })
+    assert.deepEqual(host.state.resourceScanResult, skillResult)
+    assert.equal(host.state.settingsScanError, 'settings unavailable')
+    assert.equal(host.state.unifiedResourceScan, null)
+  } finally { host.unmount() }
+})
+
 // Production break: Settings saves currently drop existing v3 Skill selections.
 test('workspace preset saves preserve skill selections in settings mutations', async () => {
   const requests = []
@@ -232,8 +283,7 @@ for (const protocol of ['resources', 'pool']) {
       assert.doesNotMatch(host.visibleText(), /配置已更改/)
       await navigate('资源池')
       if (protocol === 'resources') await navigate('技能')
-      const scanLabel = protocol === 'resources' ? '扫描技能' : '扫描本地配置'
-      const scanButton = host.find((e) => e.type === 'button' && e.props['aria-label'] === scanLabel)
+      const scanButton = host.find((e) => e.type === 'button' && e.props['aria-label'] === '扫描资源')
       assert.ok(scanButton, 'scan control remains available after returning')
       assert.equal(scanButton.props.disabled, false)
       scanButton.props.onClick(); await flush()
