@@ -41,7 +41,7 @@ summarizeApplyResults(results)
 | File browser | `FileBrowser.vue`, `fileExplorer/*` | Project-scoped file operations |
 | Dialogs | `*Dialog.vue` | Modal editing/confirmation flows |
 | App settings | `SettingsDialog.vue` | Language, default shell, and live log typography preferences |
-| Environments | `EnvironmentWorkspace.vue` | Overview, Resource Pool, Presets, Directory Rules, and Targets views |
+| Environments | `EnvironmentWorkspace.vue` | Overview, Resource Pool, Presets, Directory Rules, and Application Scopes views |
 | UI primitives | `components/ui/*` | Buttons, icons, pills, theme toggle |
 
 ### Layout Constraints
@@ -182,7 +182,7 @@ Applicable to `EnvironmentWorkspace.vue`, `components/environments/*`, and
 `projectEnvironmentUi.js`.
 
 1. Environments is a top-level operational workspace with five stable views in this order: Overview,
-   Resource Pool, Presets, Directory Rules, and Targets. It is not a settings modal or a
+   Resource Pool, Presets, Directory Rules, and Application Scopes. It is not a settings modal or a
    launcher-project subview. Projects / Containers / Environments top-level navigation remains ahead
    of page-specific summary content.
 2. Vue calls generated Wails bindings for document/state access, CRUD, scans, planning, doctor, and
@@ -206,22 +206,26 @@ Applicable to `EnvironmentWorkspace.vue`, `components/environments/*`, and
    does not suppress the Skill phase. After confirmation, the dialog remains open and transitions to an
    indeterminate two-phase progress view with the current path and processed/warning counts; completion
    replaces progress with a non-confirming preview of added/existing/ignored/invalid Settings, imported or
-   existing Skills, pending targets, and warnings. The Skill list includes its metadata description as a
+   existing Skills, pending Application Scopes, and warnings. The Skill list includes its metadata description as a
    dedicated ellipsized column with the full value available as a tooltip.
 5. Preset Git/Codex `set` editors select exact adapter/field pool references and can create a matching
    item inline; Global Defaults and Directory Rules keep concrete value editors. Replacement and
    add-to-preset saves show that repository files were not applied.
-6. Saving Resources, Defaults, Presets, rules or Target bindings never implies apply. Targets are ordered
-   user, system, then directories. Unavailable/blocked targets cannot apply. The drawer shows effective
-   binding/source, capabilities, resources and history; newly completed results merge while it is open.
+6. Saving Resources, Defaults, Presets, rules or Application Scope bindings never implies apply. Scopes
+   are ordered user global, system global, then directories. Unavailable/blocked scopes cannot apply. The
+   list's first column is Effective location. The drawer shows primary publication and discovery-only
+   locations, effective binding/source, capabilities, resources and history; newly completed results merge
+   while it is open. User-global discovery includes both `~/.agents/skills` and `~/.codex/skills`, but only
+   the former is presented as the primary publication location. Persisted launcher Projects appear through
+   additive directory-scope synchronization without overwriting or removing existing scope configuration.
 7. Preset, Global Defaults, and Directory Rule field areas use compact `Git` and `Codex` sub-tabs.
    Model/reasoning controls accept non-empty free-form values; fixed Codex enums use selects.
-8. Preview groups by Target and then Settings/Skills, showing provider, native path, exact per-key source,
+8. Preview groups by Application Scope and then Settings/Skills, showing provider, native path, exact per-key source,
    current value, operation, desired value, warnings, blockers, and Codex native diff lines. Apply
    receives those displayed TargetPlans unchanged, including Skill add/replace/archive/unchanged rows.
    System plans explicitly show the authorization requirement. Every apply requires the exact-change checkbox; plans
    containing `dangerous_codex_permissions` require a second high-risk checkbox.
-9. Repository status is the worst per-adapter state. Stale results require re-preview; blocked targets
+9. Repository status is the worst per-adapter state. Stale results require re-preview; blocked scopes
    remain disabled.
 10. At 1440x900 the repository list and diff may use side-by-side tracks. At 1024x768 the preview stacks
    into bounded list/diff rows without overlap, clipped controls, or horizontal layout growth. Below the
@@ -233,11 +237,11 @@ Applicable to `EnvironmentWorkspace.vue`, `components/environments/*`, and
    locally, and resets to the default proportions on double-click. At 680px and below, the fixed compact
    grid replaces saved proportions and hides the resize controls.
 
-11. Skills show name/description, hash, inventory and live Preset/Target usage. The detail drawer renders
+11. Skills show name/description, hash, inventory and live Preset/Application Scope usage. The detail drawer renders
     raw SKILL.md as text (never executable HTML), grouped files and an explicit artifact-open action.
     Presets select an exact Skill set; adding/removing choices is a config-only save. Scan dialogs expose
     user/system/registered scopes, one-time folders and bounded depth, followed by explicit candidate
-    registration/Skill selection. Dialog/Skill/Target drawers trap keyboard focus, close with Escape,
+    registration/Skill selection. Dialog, Skill, and Application Scope drawers trap keyboard focus, close with Escape,
     and restore focus to the activating control. Controls have translated accessible names.
 12. Git/Codex segmented controls, inherit/set/clear selectors, and Skill version radios expose their
     selected state and support keyboard selection. Codex model suggestions include nested TargetPlan.settingPlans. Both locales

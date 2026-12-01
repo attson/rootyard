@@ -31,6 +31,7 @@ Codex intent. Docker, files, logs, groups, environments, and updates remain in o
 | Configuration Pool Item | `projectenv.PoolItem` | Deduplicated Git or Codex field value reusable through preset references | `internal/projectenv/model.go` |
 | Environment Preset | `projectenv.Preset` | Named, reusable Git and Codex field intents independent of filesystem paths | `internal/projectenv/model.go` |
 | Directory Rule | `projectenv.Rule` | Canonical directory path, match/discovery scope, optional preset, and inline overrides | `internal/projectenv/model.go` |
+| Application Scope | `projectenv.ManagedTarget` | Durable user-global, system-global, or directory location where one Preset can take effect | `internal/projectenv/model.go` |
 | Resolved Environment | `projectenv.ResolvedEnvironment` | Effective field intents and source provenance for one repository path | `internal/projectenv/model.go` |
 | Change Plan | `projectenv.ChangePlan` | Immutable, fingerprint-bound preview of native adapter operations for one canonical target | `internal/projectenv/adapter.go` |
 
@@ -43,7 +44,7 @@ Codex intent. Docker, files, logs, groups, environments, and updates remain in o
 - Use "compose service" for Docker compose children. They are not `LaunchCommand` values.
 - Use "environment preset" for reusable values and "directory rule" for path matching. Neither save
   operation implies repository mutation.
-- A discovered repository is not a launcher `Project`; it becomes an environment target independently.
+- A discovered repository is not a launcher `Project`; it becomes an Application Scope independently.
 
 ## 3. Bounded Contexts
 
@@ -63,7 +64,7 @@ The core domain is project launch management: `Project`, `LaunchCommand`, `Launc
 | Updater | Manages application binary update state | Does not touch project config |
 | Tray | Displays runtime count and exit controls | Delegates process state to runner/app |
 | Local Control | Lets CLI/MCP call desktop runtime operations | Does not own business state |
-| Project Environment | Resolves presets/rules and orchestrates repository plans | Separate authoritative config; no launcher-project dependency |
+| Project Environment | Resolves presets/rules and orchestrates repository plans | Separate authoritative config; Wails additively projects launcher Projects into scopes while the core service stays independent |
 | Git Environment Adapter | Maps resolved intent to native Git inspection and apply | Owns Git layout and system `git`; resolver stays adapter-agnostic |
 | Codex Environment Adapter | Maps resolved intent to project-level Codex TOML | Owns worktree identity, minimal TOML edits, and atomic replacement |
 
@@ -201,12 +202,13 @@ running -> error
 | exited | Process returned an exit code | Runner appends an exit marker to logs |
 | error | Start or wait failed outside ordinary exit code | Error status is reported through status event |
 
-### 4.5 Managed Resources, Presets, And Targets
+### 4.5 Managed Resources, Presets, And Application Scopes
 
 `environments.json` schema version 3 owns `resources.settings`, `resources.ignoredSettings`,
-`resources.skills`, Global Defaults, Presets, Directory Rules, and durable Targets. Version 1/2 are
+`resources.skills`, Global Defaults, Presets, Directory Rules, and durable Application Scopes stored as
+`ManagedTarget` records. Version 1/2 are
 migration inputs, never new-write formats. Migration atomically replaces the document under its lock,
-deduplicates legacy concrete preset values, preserves IDs/references, and adds the built-in Targets.
+deduplicates legacy concrete preset values, preserves IDs/references, and adds the built-in scopes.
 It creates no separate backup; a failure before replacement preserves the original document. Launcher config and
 rebuildable state keep their independent schema versions.
 
@@ -230,20 +232,28 @@ link names. In-use Skills cannot be removed.
 A **Preset** has a stable opaque ID, display name, optional description, independent Git/Codex FieldMaps,
 and an exact `skillIds` set. It has no path and does not inherit another Preset. Setting `set` intents
 reference a matching `poolItemId`; Global Defaults, rule inline overrides and session fields remain
-concrete. Presets referenced by defaults, rules or Targets cannot be deleted.
+concrete. Presets referenced by defaults, rules or Application Scopes cannot be deleted.
 
-A **Target** is a durable user, system, or directory destination. `target_user` and `target_system` always
-exist, have fixed IDs and configured paths, and cannot be removed or renamed. User Skills are at
-`~/.agents/skills`; system Skills are at `/etc/codex/skills` (Windows: ProgramData/Codex/skills). Directory
-Targets have opaque IDs and canonical paths, need not be Git repositories, and survive missing folders.
-Directories support local Codex plus Skills; Git is available only for a valid repository. Built-in user
-and system Targets manage Skills only; global Git/Codex Setting writes are not supported.
+An **Application Scope** is a durable user-global, system-global, or directory destination. The persisted
+compatibility type remains `ManagedTarget`, and `target_user` plus `target_system` always exist with fixed
+IDs. Built-in scopes cannot be removed or renamed. User-level Skill discovery reads both
+`~/.agents/skills` and `~/.codex/skills`: the former is the primary publication location, while the latter
+is a discovery-only source and is not modified by apply/rollback. System Skills use `/etc/codex/skills`
+(Windows: ProgramData/Codex/skills). Directory scopes have opaque IDs and canonical paths, need not be Git
+repositories, and survive missing folders. Directories support local Codex plus Skills; Git is available
+only for a valid repository. Built-in user and system scopes manage Skills only; global Git/Codex Setting
+writes are not supported.
 
-An explicit Target `presetId` selects exactly that Preset and takes precedence over every rule/default
+Before the desktop boundary returns the environment document, persisted launcher Projects are normalized,
+deduplicated, and additively synchronized into directory scopes. Synchronization reuses matching paths,
+adds missing paths with the Project name, and retains missing directories as unavailable scopes. It never
+removes scopes or overwrites existing names and Preset bindings when Projects change.
+
+An explicit Application Scope `presetId` selects exactly that Preset and takes precedence over every rule/default
 setting. Otherwise a directory uses the deepest matching Directory Rule and its normal resolution;
-built-ins never inherit Directory Rules. An unbound Target is unmanaged, including its Skill directory.
+built-ins never inherit Directory Rules. An unbound scope is unmanaged, including its Skill directory.
 A bound Preset with an empty `skillIds` is a deliberate empty strict set: every existing native Skill is
-archived. User/directory Targets create or replace artifact links. System Targets publish independent
+archived. User/directory scopes create or replace artifact links. System scopes publish independent
 administrator-owned, hash-verified regular directories with readable files; matching snapshot content
 remains unchanged. Every
 unselected native entry is archived. No unmanaged native Skill is silently retained in a bound strict set.
@@ -251,12 +261,14 @@ unselected native entry is archived. No unmanaged native Skill is silently retai
 A **Directory Rule** owns one canonical path; it can match that path alone or descendants when recursive.
 It can select a Preset and override Setting fields inline. `AutoDiscover` authorizes discovery only.
 Legacy setting resolution expands references, applies defaults, matching rules shallowest-to-deepest,
-and request-scoped session fields. Manual Target binding bypasses these inherited layers.
+and request-scoped session fields. Manual scope binding bypasses these inherited layers.
 
-A resource scan imports selected supported Settings/Skills and may return **pending Target candidates**.
-Candidates are session-local suggestions, not durable Targets. Explicit acceptance registers a candidate
+A resource scan imports selected supported Settings/Skills and may return **pending Application Scope
+candidates**. Candidates are session-local suggestions, not durable scopes. Explicit acceptance registers a candidate
 and imports only its checked Skills under the expected revision; dismissal makes no persistent change.
 Scan roots, selected built-ins, registered directories and bounded recursive roots are explicit inputs.
+Selecting user-global Skills scans both configured user sources, while repository traversal discovers only
+repository-native `.agents/skills` directories.
 
 A **TargetPlan** binds a config revision, target identity, effective Preset, ordered Setting plans and one
 Skill plan to a content fingerprint. It includes warnings, blockers and `authorizationRequired`. Preview
@@ -327,7 +339,8 @@ backend preference.
 | `filetree.FileBytes` | `Data`, `ModTime`, `IsBinary`, `TruncatedAt` | Used for editor/preview bytes |
 | `projectenv.PoolItem` | `ID`, `Adapter`, `Field`, `Value`, `Name`, `Description`, timestamps | Active reusable value with exact tuple identity |
 | `projectenv.IgnoredPoolItem` | `Adapter`, `Field`, `Value`, `IgnoredAt` | Long-lived scan suppression identity |
-| `projectenv.ManagedTarget` | `ID`, `Kind`, `Path`, `PresetID`, timestamps | Durable publication destination |
+| `projectenv.ManagedTarget` | `ID`, `Kind`, `Path`, `PresetID`, timestamps | Internal durable representation of an Application Scope |
+| `projectenv.TargetLocation` | `Path`, `Role` | Derived primary publication or discovery-only location metadata |
 | `projectenv.TargetPlan` | revision, target, Setting plans, Skill plan, fingerprint | Exact confirmed transaction input |
 | `projectenv.FieldIntent` | `Mode`, `Value`, `PoolItemID` | Preset `set` uses `PoolItemID`; concrete `set` uses `Value`; other modes carry neither |
 | `projectenv.Snapshot` | `Target`, `Fingerprint`, `Values`, `Issues`, `Exists` | Current adapter-native state and blockers |
@@ -348,7 +361,7 @@ backend preference.
 | `environments.json.resources.settings[]` | Setting Resource | Authoritative deduplicated active values referenced by presets |
 | `environments.json.resources.ignoredSettings[]` | Ignored Setting identity | Authoritative long-lived identities excluded from manual import |
 | `environments.json.resources.skills[]` | Skill Resource | Immutable artifact metadata |
-| `environments.json.targets[]` | Managed Target | Durable built-in and directory destinations |
+| `environments.json.targets[]` | Managed Target / Application Scope | Durable built-in and directory destinations |
 | `environment-state.json.targetHistory` | TargetApplyResult | Apply/rollback records with retained archive references |
 | `environment-resources/skills/<id>` | Skill artifact | Owned immutable content |
 | `environment-resources/archives/<applyId>/<targetId>` | Archive | Native recovery data and manifest |
