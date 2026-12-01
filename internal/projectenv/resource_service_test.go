@@ -141,6 +141,61 @@ func TestServiceDeleteSkillRejectsReferencedResource(t *testing.T) {
 	}
 }
 
+// Break: deleting an independently managed Skill can leave a dangling package
+// reference, while clearing package metadata before usage checks can hide a
+// failed deletion.
+func TestServiceDeleteSkillResourceMaintainsSkillPackageRelationships(t *testing.T) {
+	s, doc := resourceTestService(t)
+	ctx := context.Background()
+	doc, err := s.store.Update(ctx, doc.Revision, func(cfg *Config) error {
+		cfg.Resources.SkillPackages = []SkillPackage{{
+			ID:     "skill_package_lark",
+			Name:   "Lark CLI",
+			Source: "cli:lark-cli",
+			Members: []SkillPackageMember{
+				{Name: "review", SkillID: "skill_review_a"},
+				{Name: "build", SkillID: "skill_build"},
+				{Name: "missing"},
+			},
+		}}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := []string{"skill_review_a"}
+	name := "Work"
+	doc, err = s.SavePreset(ctx, SavePresetRequest{Revision: doc.Revision, Name: &name, SkillIDs: &ids})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := s.DeleteSkillResource(ctx, doc.Revision, "skill_review_a"); !IsCode(err, ErrSkillInUse) {
+		t.Fatalf("referenced packaged Skill deletion error = %v", err)
+	}
+	afterRejected, err := s.GetDocument(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := afterRejected.Config.Resources.SkillPackages[0].Members[0].SkillID; got != "skill_review_a" {
+		t.Fatalf("failed deletion changed package reference to %q", got)
+	}
+
+	deleted, err := s.DeleteSkillResource(ctx, afterRejected.Revision, "skill_build")
+	if err != nil {
+		t.Fatal(err)
+	}
+	members := deleted.Config.Resources.SkillPackages[0].Members
+	want := []SkillPackageMember{
+		{Name: "review", SkillID: "skill_review_a"},
+		{Name: "build"},
+		{Name: "missing"},
+	}
+	if !reflect.DeepEqual(members, want) {
+		t.Fatalf("package members after deletion = %+v, want %+v", members, want)
+	}
+}
+
 func TestResourceUsageCountsPresetsAndEffectiveTargets(t *testing.T) {
 	_, doc := resourceTestService(t)
 	root := targetTestDirectory(t)

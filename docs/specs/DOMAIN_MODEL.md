@@ -205,7 +205,7 @@ running -> error
 ### 4.5 Managed Resources, Presets, And Application Scopes
 
 `environments.json` schema version 3 owns `resources.settings`, `resources.ignoredSettings`,
-`resources.skills`, Global Defaults, Presets, Directory Rules, and durable Application Scopes stored as
+`resources.skills`, `resources.skillPackages`, Global Defaults, Presets, Directory Rules, and durable Application Scopes stored as
 `ManagedTarget` records. Version 1/2 are
 migration inputs, never new-write formats. Migration atomically replaces the document under its lock,
 deduplicates legacy concrete preset values, preserves IDs/references, and adds the built-in scopes.
@@ -229,10 +229,26 @@ edited content requires a new import. Scanning does not execute any
 Skill script. Same-name different-content artifacts coexist; a Preset cannot select conflicting native
 link names. In-use Skills cannot be removed.
 
+A **Skill Package** is a durable relationship over independently managed Skill resources, not a separate
+resource pool or native directory. Its stable ID is derived from an authoritative recognizer's canonical
+source identity; package source and member names are unique, and each installed member references one exact
+immutable Skill ID. Expected but unavailable members retain their names with an empty `skillId`. Deleting an
+otherwise unused Skill clears that reference without deleting the package member. Package metadata is stored
+in `resources.skillPackages`; immutable Skill content remains stored and published through
+`resources.skills` and `environment-resources/skills/<id>/`.
+
+Rootyard creates verified package relationships only from built-in authoritative recognizers. The initial
+recognizers use the fixed read-only Lark CLI catalog (`cli:lark-cli`) and the marked Codex bundled `.system`
+container (`codex:system`). Prefixes, descriptions, timestamps, shared dependencies, and commands declared
+inside a Skill never establish package identity. A failed recognizer preserves the last verified relationship.
+
 A **Preset** has a stable opaque ID, display name, optional description, independent Git/Codex FieldMaps,
 and an exact `skillIds` set. It has no path and does not inherit another Preset. Setting `set` intents
 reference a matching `poolItemId`; Global Defaults, rule inline overrides and session fields remain
 concrete. Presets referenced by defaults, rules or Application Scopes cannot be deleted.
+Selecting a Skill Package while editing a Preset expands the currently installed package members into these
+exact Skill IDs. Presets never store a dynamic package reference, so later package scans or updates do not
+silently rewrite an existing Preset.
 
 An **Application Scope** is a durable user-global, system-global, or directory destination. The persisted
 compatibility type remains `ManagedTarget`, and `target_user` plus `target_system` always exist with fixed

@@ -111,6 +111,14 @@ func (s *Service) DeleteSkillResource(ctx context.Context, revision, id string) 
 				}
 			}
 		}
+		for packageIndex := range cfg.Resources.SkillPackages {
+			for memberIndex := range cfg.Resources.SkillPackages[packageIndex].Members {
+				member := &cfg.Resources.SkillPackages[packageIndex].Members[memberIndex]
+				if member.SkillID == id {
+					member.SkillID = ""
+				}
+			}
+		}
 		cfg.Resources.Skills = append(cfg.Resources.Skills[:index], cfg.Resources.Skills[index+1:]...)
 		return nil
 	})
