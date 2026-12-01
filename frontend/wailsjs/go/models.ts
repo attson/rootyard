@@ -1854,6 +1854,20 @@ export namespace projectenv {
 	        this.available = source["available"];
 	    }
 	}
+	export class TargetLocation {
+	    path: string;
+	    role: string;
+
+	    static createFrom(source: any = {}) {
+	        return new TargetLocation(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.role = source["role"];
+	    }
+	}
 	export class TargetPlan {
 	    id: string;
 	    revision: string;
@@ -1919,6 +1933,7 @@ export namespace projectenv {
 	export class TargetView {
 	    target: ManagedTarget;
 	    capabilities: TargetCapabilities;
+	    locations: TargetLocation[];
 	    effectivePresetId: string;
 	    effectiveSource: Source;
 	
@@ -1930,6 +1945,7 @@ export namespace projectenv {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.target = this.convertValues(source["target"], ManagedTarget);
 	        this.capabilities = this.convertValues(source["capabilities"], TargetCapabilities);
+	        this.locations = this.convertValues(source["locations"], TargetLocation);
 	        this.effectivePresetId = source["effectivePresetId"];
 	        this.effectiveSource = this.convertValues(source["effectiveSource"], Source);
 	    }
