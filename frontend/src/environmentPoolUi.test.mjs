@@ -613,6 +613,24 @@ function resourceDocument() {
   } })
 }
 
+function packagedResourceDocument() {
+  return projectEnvironmentUi.normalizeEnvironmentDocument({ revision: 'packaged', config: {
+    resources: {
+      settings: [],
+      skills: [
+        { id: 'lark-task', name: 'lark-task', description: 'Manage tasks', contentHash: 'a'.repeat(64), artifact: 'skills/lark-task', files: ['SKILL.md'] },
+        { id: 'build', name: 'Build', description: 'Build projects', contentHash: 'b'.repeat(64), artifact: 'skills/build', files: ['SKILL.md'] },
+      ],
+      skillPackages: [{
+        id: 'lark-package', name: 'Lark CLI', source: 'cli:lark-cli', version: '1.0.100',
+        members: [{ name: 'lark-task', skillId: 'lark-task' }, { name: 'lark-missing', skillId: '' }],
+      }],
+    },
+    presets: [{ id: 'work', name: 'Work', skillIds: ['lark-task'] }],
+    targets: [{ id: 'target', kind: 'directory', path: '/work', presetId: 'work' }],
+  } })
+}
+
 function mountResourceManager(callbacks = {}) {
   const drawer = compileResourceComponent('EnvironmentSkillDrawer')
   const component = compileResourceComponent('EnvironmentResourcePoolManager', { './EnvironmentSkillDrawer.vue': drawer })
@@ -717,6 +735,52 @@ test('skill list includes the description column and full-value tooltip', async 
     const description = host.find((element) => element.props.role === 'cell' && element.props.title === 'Review code')
     assert.ok(description)
     assert.equal(description.text, 'Review code')
+  } finally { host.unmount() }
+})
+
+// Production break: verified packages can be persisted but remain invisible,
+// hide missing members, or consume the detail pane as a second fixed column.
+test('skill list presents collapsible packages and package metadata in the drawer', async () => {
+  const host = mountResourceManager({ document: packagedResourceDocument() })
+  try {
+    host.find((element) => element.type === 'button' && element.props['aria-label'] === 'Skills').props.onClick()
+    await vue.nextTick()
+    assert.match(host.visibleText(), /Lark CLI/)
+    assert.match(host.visibleText(), /cli:lark-cli/)
+    assert.match(host.visibleText(), /1\.0\.100/)
+    assert.match(host.visibleText(), /1\/2 installed/)
+    assert.match(host.visibleText(), /lark-task/)
+    assert.match(host.visibleText(), /lark-missing/)
+    assert.match(host.visibleText(), /Not installed/)
+    assert.match(host.visibleText(), /Build/)
+
+    const collapse = host.find((element) => element.type === 'button' && element.props['aria-label'] === 'Collapse Lark CLI')
+    assert.ok(collapse)
+    collapse.props.onClick()
+    await vue.nextTick()
+    assert.doesNotMatch(host.visibleText(), /lark-task/)
+    assert.doesNotMatch(host.visibleText(), /lark-missing/)
+    assert.match(host.visibleText(), /Build/)
+    const expand = host.find((element) => element.type === 'button' && element.props['aria-label'] === 'Expand Lark CLI')
+    assert.ok(expand)
+    expand.props.onClick()
+    await vue.nextTick()
+
+    host.find((element) => element.type === 'button' && element.props.title === 'lark-task').props.onClick()
+    await vue.nextTick(); await vue.nextTick()
+    assert.ok(host.find((element) => element.props.role === 'dialog' && element.props['aria-label'] === 'Skill details'))
+    assert.match(host.visibleText(), /Skill package/)
+    assert.match(host.visibleText(), /Lark CLI/)
+    assert.match(host.visibleText(), /Package source/)
+    assert.match(host.visibleText(), /cli:lark-cli/)
+    assert.match(host.visibleText(), /Package version/)
+
+    host.state.search = 'missing'
+    await vue.nextTick()
+    assert.match(host.visibleText(), /lark-missing/)
+    host.state.search = 'build projects'
+    await vue.nextTick()
+    assert.match(host.visibleText(), /Build/)
   } finally { host.unmount() }
 })
 

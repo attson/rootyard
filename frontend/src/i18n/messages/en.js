@@ -594,6 +594,13 @@ export default {
         }
       },
       "empty": "No Skills",
+      "skillPackage": "Skill package",
+      "packageSource": "Package source",
+      "packageVersion": "Package version",
+      "installedPackageMembers": "{installed}/{total} installed",
+      "missingPackageMember": "Not installed",
+      "expandPackage": "Expand {name}",
+      "collapsePackage": "Collapse {name}",
       "skillDetails": "Skill details",
       "openArtifact": "Open in file manager",
       "closeDetails": "Close Skill details",

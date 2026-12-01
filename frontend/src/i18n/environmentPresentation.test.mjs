@@ -51,6 +51,17 @@ test('application scope terminology is global and scan labels describe Skill lev
   assert.equal(zhCN.environments.pool.scanDialog.system, '系统级 Skills')
 })
 
+test('Skill Package presentation labels have English and Chinese parity', () => {
+  assert.equal(en.environments.resources.skillPackage, 'Skill package')
+  assert.equal(zhCN.environments.resources.skillPackage, '技能包')
+  assert.equal(en.environments.resources.packageSource, 'Package source')
+  assert.equal(zhCN.environments.resources.packageSource, '技能包来源')
+  assert.equal(en.environments.resources.packageVersion, 'Package version')
+  assert.equal(zhCN.environments.resources.packageVersion, '技能包版本')
+  assert.equal(en.environments.resources.missingPackageMember, 'Not installed')
+  assert.equal(zhCN.environments.resources.missingPackageMember, '未安装')
+})
+
 test('preview known issues follow locale and preserve native details and unknown messages', async () => {
   const nativeDetail = '/tmp/recovery <native> @ {detail}|原始'
   const rawUnknown = 'Native provider error @ {code}| 原样'

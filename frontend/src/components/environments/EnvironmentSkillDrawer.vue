@@ -9,6 +9,7 @@ import AppIcon from '../ui/AppIcon.vue'
 const { t } = useI18n()
 const props = defineProps({
   skill: { type: Object, required: true },
+  skillPackage: { type: Object, default: null },
   usage: { type: Object, default: () => ({ presets: [], targets: [] }) },
   readSkillFile: { type: Function, required: true },
   openSkillArtifact: { type: Function, required: true },
@@ -68,7 +69,14 @@ onBeforeUnmount(() => releaseFocus())
       </header>
       <div class="skill-content">
         <p v-if="skill.description" class="skill-description">{{ skill.description }}</p>
-        <dl class="skill-metadata"><dt>{{ t('environments.resources.hash') }}</dt><dd><code>{{ skill.contentHash }}</code></dd></dl>
+        <dl class="skill-metadata">
+          <dt>{{ t('environments.resources.hash') }}</dt><dd><code>{{ skill.contentHash }}</code></dd>
+          <template v-if="skillPackage">
+            <dt>{{ t('environments.resources.skillPackage') }}</dt><dd>{{ skillPackage.name }}</dd>
+            <dt>{{ t('environments.resources.packageSource') }}</dt><dd><code>{{ skillPackage.source }}</code></dd>
+            <dt v-if="skillPackage.version">{{ t('environments.resources.packageVersion') }}</dt><dd v-if="skillPackage.version"><code>{{ skillPackage.version }}</code></dd>
+          </template>
+        </dl>
         <h3>{{ t('environments.resources.inventory') }}</h3>
         <div v-for="group in fileGroups" :key="group.kind" class="skill-file-group">
           <h4>{{ t(`environments.resources.fileGroups.${group.kind}`) }}</h4>

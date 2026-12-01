@@ -1,13 +1,13 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
-import { Radar, Search } from 'lucide-vue-next'
+import { ChevronDown, ChevronRight, Radar, Search } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
 import AppButton from '../ui/AppButton.vue'
 import AppIcon from '../ui/AppIcon.vue'
 import EnvironmentPoolManager from './EnvironmentPoolManager.vue'
 import EnvironmentPoolScanDialog from './EnvironmentPoolScanDialog.vue'
 import EnvironmentSkillDrawer from './EnvironmentSkillDrawer.vue'
-import { filterResources, groupSkillVersions, isEnvironmentStaleError, skillResourceUsage } from '../../projectEnvironmentUi.js'
+import { filterResources, groupSkillVersions, isEnvironmentStaleError, skillPackageForSkill, skillPackageGroups, skillResourceUsage } from '../../projectEnvironmentUi.js'
 
 const { t } = useI18n()
 const props = defineProps({
@@ -40,10 +40,23 @@ const selections = ref({})
 const registering = ref('')
 const error = ref('')
 const stale = ref(false)
+const collapsedPackages = ref(new Set())
 const errorMessage = computed(() => stale.value ? t('environments.pool.errors.stale') : error.value)
 const rows = computed(() => groupSkillVersions(filterResources(props.document, { kind: 'skill', search: search.value }))
   .flatMap((group) => group.versions.map((skill) => ({ ...skill, usage: skillResourceUsage(props.document, skill.id) }))))
+const groupedSkills = computed(() => skillPackageGroups(props.document, search.value))
+const packageRows = computed(() => groupedSkills.value.packages.map((skillPackage) => ({
+  ...skillPackage,
+  members: skillPackage.members.map((member) => member.skill
+    ? { ...member, usage: skillResourceUsage(props.document, member.skill.id) }
+    : member),
+})))
+const ungroupedRows = computed(() => groupedSkills.value.ungrouped.map((skill) => ({
+  ...skill,
+  usage: skillResourceUsage(props.document, skill.id),
+})))
 const selected = computed(() => rows.value.find((row) => row.id === selectedID.value))
+const selectedPackage = computed(() => selected.value ? skillPackageForSkill(props.document, selected.value.id) : null)
 const scanCounts = computed(() => ({
   imported: (props.resourceScanResult?.imported || props.resourceScanResult?.Imported || []).length,
   existing: (props.resourceScanResult?.existing || props.resourceScanResult?.Existing || []).length,
@@ -103,6 +116,15 @@ function closeScan() {
   scanOpen.value = false
   scanStarted.value = false
 }
+function packageExpanded(id) {
+  return !collapsedPackages.value.has(id)
+}
+function togglePackage(id) {
+  const next = new Set(collapsedPackages.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  collapsedPackages.value = next
+}
 </script>
 
 <template>
@@ -122,14 +144,37 @@ function closeScan() {
       <div class="resource-scroll">
         <div class="skill-table" role="table" :aria-label="t('environments.resources.kinds.skill')">
           <div class="skill-row skill-head" role="row"><span role="columnheader">{{ t('environments.resources.name') }}</span><span role="columnheader">{{ t('environments.resources.description') }}</span><span role="columnheader">{{ t('environments.resources.hash') }}</span><span role="columnheader">{{ t('environments.resources.files') }}</span><span role="columnheader">{{ t('environments.resources.presets') }}</span><span role="columnheader">{{ t('environments.resources.targets') }}</span></div>
-          <div v-for="row in rows" :key="row.id" class="skill-row" role="row">
+          <template v-for="skillPackage in packageRows" :key="skillPackage.id">
+            <div class="skill-row skill-package-row" role="row">
+              <span role="cell" class="skill-package-title">
+                <button class="skill-package-toggle" type="button" :title="t(packageExpanded(skillPackage.id) ? 'environments.resources.collapsePackage' : 'environments.resources.expandPackage', { name: skillPackage.name })" :aria-label="t(packageExpanded(skillPackage.id) ? 'environments.resources.collapsePackage' : 'environments.resources.expandPackage', { name: skillPackage.name })" :aria-expanded="packageExpanded(skillPackage.id)" @click="togglePackage(skillPackage.id)">
+                  <AppIcon :icon="packageExpanded(skillPackage.id) ? ChevronDown : ChevronRight" :size="14" />
+                </button>
+                <strong :title="skillPackage.name">{{ skillPackage.name }}</strong>
+              </span>
+              <code role="cell" :title="skillPackage.source">{{ skillPackage.source }}</code>
+              <code role="cell" :title="skillPackage.version">{{ skillPackage.version || '—' }}</code>
+              <span role="cell">{{ t('environments.resources.installedPackageMembers', { installed: skillPackage.installedCount, total: skillPackage.expectedCount }) }}</span>
+              <span role="cell">—</span><span role="cell">—</span>
+            </div>
+            <div v-for="member in (packageExpanded(skillPackage.id) ? skillPackage.members : [])" :key="`${skillPackage.id}:${member.name}`" class="skill-row skill-package-member" :class="{ missing: !member.installed }" role="row">
+              <span role="cell">
+                <button v-if="member.skill" class="skill-name" type="button" :title="member.skill.name" @click="selectedID = member.skill.id">{{ member.skill.name }}</button>
+                <span v-else class="skill-member-name" :title="member.name">{{ member.name }}</span>
+              </span>
+              <span role="cell" :title="member.skill?.description || t('environments.resources.missingPackageMember')">{{ member.skill?.description || t('environments.resources.missingPackageMember') }}</span>
+              <code role="cell" :title="member.skill?.contentHash || ''">{{ member.skill?.contentHash?.slice(0, 12) || '—' }}</code>
+              <span role="cell">{{ member.skill?.files?.length ?? '—' }}</span><span role="cell">{{ member.usage?.presets?.length ?? '—' }}</span><span role="cell">{{ member.usage?.targets?.length ?? '—' }}</span>
+            </div>
+          </template>
+          <div v-for="row in ungroupedRows" :key="row.id" class="skill-row" role="row">
             <span role="cell"><button class="skill-name" type="button" :title="row.name" @click="selectedID = row.id">{{ row.name }}</button></span>
             <span role="cell" :title="row.description">{{ row.description || '—' }}</span>
             <code role="cell" :title="row.contentHash">{{ row.contentHash.slice(0, 12) }}</code>
             <span role="cell">{{ row.files.length }}</span><span role="cell">{{ row.usage.presets.length }}</span><span role="cell">{{ row.usage.targets.length }}</span>
           </div>
         </div>
-        <p v-if="!rows.length" class="resource-empty">{{ t('environments.resources.empty') }}</p>
+        <p v-if="!packageRows.length && !ungroupedRows.length" class="resource-empty">{{ t('environments.resources.empty') }}</p>
         <div v-if="resourceScanResult" class="resource-scan-summary" role="status"><span>{{ t('environments.resources.imported', { count: scanCounts.imported }) }}</span><span>{{ t('environments.pool.scan.existing', { count: scanCounts.existing }) }}</span></div>
         <p v-for="(warning, index) in warnings" :key="index" class="resource-warning">{{ warning.message || warning.Message }} <code>{{ warning.path || warning.Path }}</code></p>
         <section v-if="candidates.length" class="resource-candidates" :aria-label="t('environments.resources.candidates')">
@@ -143,7 +188,7 @@ function closeScan() {
       </div>
     </div>
     <EnvironmentPoolScanDialog :open="scanOpen" resource-mode :run-started="scanStarted" :targets="document.config.targets" :settings="document.config.resources.settings" :scanning="scanning" :phases="scanPhases" :progress="scanProgress" :settings-result="settingsScanResult" :skill-result="resourceScanResult" :settings-error="settingsScanError" :skill-error="skillScanError" :load-roots="loadScanRoots" :save-roots="saveScanRoots" :delete-root="deleteScanRoot" :pick-directory="pickScanRoot" @scan="scan" @close="closeScan" />
-    <EnvironmentSkillDrawer v-if="kind === 'skill' && selected" :skill="selected" :usage="selected.usage" :read-skill-file="readSkillFile" :open-skill-artifact="openSkillArtifact" @close="selectedID = ''" />
+    <EnvironmentSkillDrawer v-if="kind === 'skill' && selected" :skill="selected" :skill-package="selectedPackage" :usage="selected.usage" :read-skill-file="readSkillFile" :open-skill-artifact="openSkillArtifact" @close="selectedID = ''" />
   </section>
 </template>
 
@@ -164,6 +209,13 @@ function closeScan() {
 .skill-head { color: var(--text-muted); font-size: var(--fs-xs); }
 .skill-head > * { white-space: normal; overflow-wrap: anywhere; }
 .skill-name { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0; border: 0; background: transparent; color: var(--text); font: inherit; cursor: pointer; }
+.skill-package-row { background: var(--elevated); font-weight: 500; }
+.skill-package-title { display: flex; align-items: center; gap: var(--space-2); }
+.skill-package-title strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.skill-package-toggle { width: 28px; height: 28px; flex: 0 0 28px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 0; background: transparent; color: var(--text-muted); cursor: pointer; }
+.skill-package-toggle:hover, .skill-package-toggle:focus-visible { color: var(--text); }
+.skill-package-member.missing { color: var(--text-muted); }
+.skill-member-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .resource-empty { padding: var(--space-8); color: var(--text-muted); text-align: center; font-size: var(--fs-sm); }
 .resource-scan-summary { display: flex; flex-wrap: wrap; gap: var(--space-5); padding: var(--space-5) var(--space-6); color: var(--text-muted); font-size: var(--fs-xs); }
 .resource-candidates { padding: var(--space-5) var(--space-6); }

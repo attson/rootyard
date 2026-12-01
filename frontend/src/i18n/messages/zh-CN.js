@@ -594,6 +594,13 @@ export default {
         }
       },
       "empty": "暂无技能",
+      "skillPackage": "技能包",
+      "packageSource": "技能包来源",
+      "packageVersion": "技能包版本",
+      "installedPackageMembers": "已安装 {installed}/{total}",
+      "missingPackageMember": "未安装",
+      "expandPackage": "展开{name}",
+      "collapsePackage": "折叠{name}",
       "skillDetails": "技能详情",
       "openArtifact": "在文件管理器中打开",
       "closeDetails": "关闭技能详情",
