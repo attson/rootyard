@@ -3,6 +3,7 @@ package projectenv
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"testing"
 )
@@ -84,10 +85,22 @@ func TestDefaultTargetPathsAreAbsoluteNativeLocations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if roots.UserSkills != filepath.Join(home, ".agents", "skills") || !filepath.IsAbs(roots.UserSkills) || !filepath.IsAbs(roots.SystemSkills) {
+	wantUserSources := []string{
+		filepath.Join(home, ".agents", "skills"),
+		filepath.Join(home, ".codex", "skills"),
+	}
+	if roots.UserSkills != wantUserSources[0] || !reflect.DeepEqual(roots.UserSkillSources, wantUserSources) || !filepath.IsAbs(roots.UserSkills) || !filepath.IsAbs(roots.SystemSkills) {
 		t.Fatalf("roots=%+v", roots)
 	}
 	if runtime.GOOS != "windows" && roots.SystemSkills != "/etc/codex/skills" {
 		t.Fatalf("system=%q", roots.SystemSkills)
+	}
+}
+
+func TestTargetPathsFallsBackToCanonicalUserSkillsSource(t *testing.T) {
+	primary := filepath.Join(t.TempDir(), ".agents", "skills")
+	roots := TargetPaths{UserSkills: primary}
+	if got := roots.normalizedUserSkillSources(); !reflect.DeepEqual(got, []string{primary}) {
+		t.Fatalf("sources=%v", got)
 	}
 }

@@ -16,7 +16,11 @@ func targetTestService(t *testing.T) (*Service, Document) {
 	root := targetTestDirectory(t)
 	s := NewService(filepath.Join(root, "config.json"))
 	s.store = NewStore(filepath.Join(root, "config.json"), TargetPaths{
-		UserSkills:   filepath.Join(root, "home", ".agents", "skills"),
+		UserSkills: filepath.Join(root, "home", ".agents", "skills"),
+		UserSkillSources: []string{
+			filepath.Join(root, "home", ".agents", "skills"),
+			filepath.Join(root, "home", ".codex", "skills"),
+		},
 		SystemSkills: filepath.Join(root, "system", "skills"),
 	})
 	doc, err := s.GetDocument(context.Background())
@@ -73,6 +77,13 @@ func TestServiceSeedsBuiltInTargets(t *testing.T) {
 		}
 		if view.Capabilities != (TargetCapabilities{Skills: true, Available: true}) || view.EffectivePresetID != "" {
 			t.Fatalf("built-in capabilities/selection = %+v", view)
+		}
+		wantLocations := []TargetLocation{{Path: want.path, Role: TargetLocationPrimary}}
+		if want.kind == TargetUser {
+			wantLocations = append(wantLocations, TargetLocation{Path: s.store.targetPaths.UserSkillSources[1], Role: TargetLocationDiscovery})
+		}
+		if !reflect.DeepEqual(view.Locations, wantLocations) {
+			t.Fatalf("built-in locations = %+v, want %+v", view.Locations, wantLocations)
 		}
 		if _, err := os.Stat(want.path); !os.IsNotExist(err) {
 			t.Fatalf("listing created native root: %v", err)

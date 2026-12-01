@@ -32,9 +32,22 @@ type TargetCapabilities struct {
 	Available bool `json:"available"`
 }
 
+type TargetLocationRole string
+
+const (
+	TargetLocationPrimary   TargetLocationRole = "primary"
+	TargetLocationDiscovery TargetLocationRole = "discovery"
+)
+
+type TargetLocation struct {
+	Path string             `json:"path"`
+	Role TargetLocationRole `json:"role"`
+}
+
 type TargetView struct {
 	Target            ManagedTarget      `json:"target"`
 	Capabilities      TargetCapabilities `json:"capabilities"`
+	Locations         []TargetLocation   `json:"locations"`
 	EffectivePresetID string             `json:"effectivePresetId"`
 	EffectiveSource   Source             `json:"effectiveSource"`
 }
@@ -117,10 +130,27 @@ func (s *Service) ListTargets(ctx context.Context) ([]TargetView, error) {
 		}
 		views = append(views, TargetView{
 			Target: target, Capabilities: targetCapabilities(target),
+			Locations:         s.targetLocations(target),
 			EffectivePresetID: preset.ID, EffectiveSource: source,
 		})
 	}
 	return views, nil
+}
+
+func (s *Service) targetLocations(target ManagedTarget) []TargetLocation {
+	if target.Kind != TargetUser {
+		return []TargetLocation{{Path: target.Path, Role: TargetLocationPrimary}}
+	}
+	paths := s.store.targetPaths.normalizedUserSkillSources()
+	locations := make([]TargetLocation, 0, len(paths))
+	for index, path := range paths {
+		role := TargetLocationDiscovery
+		if index == 0 {
+			role = TargetLocationPrimary
+		}
+		locations = append(locations, TargetLocation{Path: path, Role: role})
+	}
+	return locations
 }
 
 func targetCapabilities(target ManagedTarget) TargetCapabilities {

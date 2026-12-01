@@ -10,8 +10,9 @@ import (
 
 // TargetPaths contains native Skill roots; tests may inject temporary locations.
 type TargetPaths struct {
-	UserSkills   string
-	SystemSkills string
+	UserSkills       string
+	UserSkillSources []string
+	SystemSkills     string
 }
 
 func defaultTargetPaths() (TargetPaths, error) {
@@ -20,7 +21,35 @@ func defaultTargetPaths() (TargetPaths, error) {
 	if err != nil {
 		return TargetPaths{}, err
 	}
-	return TargetPaths{UserSkills: filepath.Join(home, ".agents", "skills"), SystemSkills: systemSkills}, nil
+	userSkills := filepath.Join(home, ".agents", "skills")
+	return TargetPaths{
+		UserSkills: userSkills,
+		UserSkillSources: []string{
+			userSkills,
+			filepath.Join(home, ".codex", "skills"),
+		},
+		SystemSkills: systemSkills,
+	}, nil
+}
+
+func (p TargetPaths) normalizedUserSkillSources() []string {
+	values := make([]string, 0, len(p.UserSkillSources)+1)
+	values = append(values, p.UserSkills)
+	values = append(values, p.UserSkillSources...)
+	result := make([]string, 0, len(values))
+	seen := make(map[string]bool, len(values))
+	for _, value := range values {
+		if strings.TrimSpace(value) == "" {
+			continue
+		}
+		path := normalizePath(value)
+		if seen[path] {
+			continue
+		}
+		seen[path] = true
+		result = append(result, path)
+	}
+	return result
 }
 
 type Paths struct {
