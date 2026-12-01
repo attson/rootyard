@@ -167,6 +167,14 @@ func normalizeConfigCollections(cfg *Config) {
 			cfg.Resources.Skills[i].Files = []string{}
 		}
 	}
+	if cfg.Resources.SkillPackages == nil {
+		cfg.Resources.SkillPackages = []SkillPackage{}
+	}
+	for i := range cfg.Resources.SkillPackages {
+		if cfg.Resources.SkillPackages[i].Members == nil {
+			cfg.Resources.SkillPackages[i].Members = []SkillPackageMember{}
+		}
+	}
 	if cfg.Presets == nil {
 		cfg.Presets = []Preset{}
 	}

@@ -370,7 +370,7 @@ func TestMarshalConfigAlwaysSerializesCollections(t *testing.T) {
 		if err := json.Unmarshal(raw["resources"], &resources); err != nil {
 			t.Fatal(err)
 		}
-		for _, key := range []string{"settings", "ignoredSettings", "skills"} {
+		for _, key := range []string{"settings", "ignoredSettings", "skills", "skillPackages"} {
 			if len(resources[key]) == 0 || resources[key][0] != '[' {
 				t.Fatalf("resource collection %s missing or not array: %s", key, data)
 			}
@@ -393,6 +393,85 @@ func TestMarshalConfigAlwaysSerializesCollections(t *testing.T) {
 				t.Fatalf("missing empty files: %s", data)
 			}
 		}
+	}
+}
+
+// Break: additive schema collections that remain nil serialize as null and
+// force older version-3 documents to behave differently after loading.
+func TestStoreNormalizesMissingSkillPackageCollections(t *testing.T) {
+	configPath := filepath.Join(t.TempDir(), "config.json")
+	path := PathsForConfig(configPath).Config
+	input := []byte(`{
+  "version": 3,
+  "resources": {"settings": [], "ignoredSettings": [], "skills": []},
+  "defaults": {},
+  "presets": [],
+  "rules": [],
+  "targets": []
+}`)
+	if err := os.WriteFile(path, input, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	doc, err := NewStore(configPath).Load(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if doc.Config.Resources.SkillPackages == nil {
+		t.Fatal("missing skillPackages did not normalize to an empty collection")
+	}
+
+	data, err := marshalConfig(Config{
+		Version: CurrentConfigVersion,
+		Resources: Resources{SkillPackages: []SkillPackage{{
+			ID:      "skill_package_empty",
+			Name:    "Empty",
+			Source:  "test:empty",
+			Members: nil,
+		}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), `"skillPackages": null`) || strings.Contains(string(data), `"members": null`) {
+		t.Fatalf("nil Skill Package collection persisted: %s", data)
+	}
+}
+
+// Break: package/member ordering or omitted empty member IDs can drift between
+// loads, changing revisions even when the relationship graph is unchanged.
+func TestSkillPackageDeterministicJSONRoundTrip(t *testing.T) {
+	cfg := skillPackageValidationFixture()
+	first, err := marshalConfig(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := marshalConfig(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(first) != string(second) {
+		t.Fatalf("repeated marshal changed bytes:\nfirst=%s\nsecond=%s", first, second)
+	}
+
+	configPath := filepath.Join(t.TempDir(), "config.json")
+	path := PathsForConfig(configPath).Config
+	if err := os.WriteFile(path, first, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := NewStore(configPath).Load(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(doc.Config.Resources.SkillPackages, cfg.Resources.SkillPackages) {
+		t.Fatalf("Skill Packages changed after load: got=%+v want=%+v", doc.Config.Resources.SkillPackages, cfg.Resources.SkillPackages)
+	}
+	roundTrip, err := marshalConfig(doc.Config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(roundTrip) != string(first) {
+		t.Fatalf("Skill Package JSON changed after round trip:\nfirst=%s\nroundTrip=%s", first, roundTrip)
 	}
 }
 

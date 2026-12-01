@@ -22,6 +22,9 @@ func ValidateConfig(cfg Config) error {
 	if err != nil {
 		return err
 	}
+	if err := validateSkillPackages(cfg.Resources.SkillPackages, skills); err != nil {
+		return err
+	}
 	presets := make(map[string]Preset, len(cfg.Presets))
 	for _, preset := range cfg.Presets {
 		if strings.TrimSpace(preset.ID) == "" || strings.TrimSpace(preset.Name) == "" {
@@ -366,6 +369,55 @@ func validateSkills(skills []SkillResource) (map[string]SkillResource, error) {
 		byID[skill.ID] = skill
 	}
 	return byID, nil
+}
+
+func validateSkillPackages(packages []SkillPackage, skills map[string]SkillResource) error {
+	ids := make(map[string]struct{}, len(packages))
+	sources := make(map[string]struct{}, len(packages))
+	claimedSkills := make(map[string]string)
+	for _, skillPackage := range packages {
+		id := strings.TrimSpace(skillPackage.ID)
+		name := strings.TrimSpace(skillPackage.Name)
+		source := strings.TrimSpace(skillPackage.Source)
+		if id == "" || name == "" || source == "" {
+			return newError(ErrInvalidEnvironment, "Skill Package ID, name, and source are required", skillPackage.ID)
+		}
+		if _, exists := ids[id]; exists {
+			return newError(ErrInvalidEnvironment, "duplicate Skill Package ID", skillPackage.ID)
+		}
+		ids[id] = struct{}{}
+		if _, exists := sources[source]; exists {
+			return newError(ErrInvalidEnvironment, "duplicate Skill Package source", skillPackage.Source)
+		}
+		sources[source] = struct{}{}
+
+		memberNames := make(map[string]struct{}, len(skillPackage.Members))
+		for _, member := range skillPackage.Members {
+			memberName := strings.TrimSpace(member.Name)
+			if memberName == "" {
+				return newError(ErrInvalidEnvironment, "Skill Package member name is required", skillPackage.ID)
+			}
+			if _, exists := memberNames[memberName]; exists {
+				return newError(ErrInvalidEnvironment, "duplicate Skill Package member name", member.Name)
+			}
+			memberNames[memberName] = struct{}{}
+			if member.SkillID == "" {
+				continue
+			}
+			skill, exists := skills[member.SkillID]
+			if !exists {
+				return newError(ErrInvalidEnvironment, "Skill Package member references missing Skill", member.SkillID)
+			}
+			if strings.TrimSpace(skill.Name) != memberName {
+				return newError(ErrInvalidEnvironment, "Skill Package member name does not match Skill", member.SkillID)
+			}
+			if owner, exists := claimedSkills[member.SkillID]; exists {
+				return newError(ErrInvalidEnvironment, "Skill is claimed by multiple Skill Packages", owner+" and "+skillPackage.ID)
+			}
+			claimedSkills[member.SkillID] = skillPackage.ID
+		}
+	}
+	return nil
 }
 
 func validatePresetSkills(ids []string, skills map[string]SkillResource) error {

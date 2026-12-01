@@ -315,6 +315,77 @@ func TestValidateConfigRejectsConflictingSkillVersions(t *testing.T) {
 	}
 }
 
+func skillPackageValidationFixture() Config {
+	cfg := skillValidationFixture()
+	cfg.Resources.SkillPackages = []SkillPackage{{
+		ID:      "skill_package_lark",
+		Name:    "Lark CLI",
+		Source:  "cli:lark-cli",
+		Version: "1.0.100",
+		Members: []SkillPackageMember{
+			{Name: "review", SkillID: "skill_review_a"},
+			{Name: "missing"},
+		},
+	}}
+	return cfg
+}
+
+// Break: malformed or ambiguous package relationships can otherwise enter the
+// persisted graph and make package selection resolve to the wrong Skill.
+func TestValidateConfigRejectsInvalidSkillPackages(t *testing.T) {
+	mutations := []struct {
+		name   string
+		mutate func(*Config)
+	}{
+		{"blank package ID", func(cfg *Config) { cfg.Resources.SkillPackages[0].ID = " " }},
+		{"blank package name", func(cfg *Config) { cfg.Resources.SkillPackages[0].Name = " " }},
+		{"blank package source", func(cfg *Config) { cfg.Resources.SkillPackages[0].Source = " " }},
+		{"blank member name", func(cfg *Config) { cfg.Resources.SkillPackages[0].Members[0].Name = " " }},
+		{"duplicate package ID", func(cfg *Config) {
+			other := cfg.Resources.SkillPackages[0]
+			other.Source = "codex:system"
+			cfg.Resources.SkillPackages = append(cfg.Resources.SkillPackages, other)
+		}},
+		{"duplicate package source", func(cfg *Config) {
+			other := cfg.Resources.SkillPackages[0]
+			other.ID = "skill_package_other"
+			cfg.Resources.SkillPackages = append(cfg.Resources.SkillPackages, other)
+		}},
+		{"duplicate member name", func(cfg *Config) {
+			cfg.Resources.SkillPackages[0].Members = append(cfg.Resources.SkillPackages[0].Members, SkillPackageMember{Name: "review"})
+		}},
+		{"missing referenced Skill", func(cfg *Config) { cfg.Resources.SkillPackages[0].Members[0].SkillID = "skill_missing" }},
+		{"member and Skill names differ", func(cfg *Config) { cfg.Resources.SkillPackages[0].Members[0].Name = "other" }},
+		{"Skill claimed by multiple packages", func(cfg *Config) {
+			cfg.Resources.SkillPackages = append(cfg.Resources.SkillPackages, SkillPackage{
+				ID:     "skill_package_codex",
+				Name:   "Codex System Skills",
+				Source: "codex:system",
+				Members: []SkillPackageMember{{
+					Name:    "review",
+					SkillID: "skill_review_a",
+				}},
+			})
+		}},
+	}
+
+	for _, tc := range mutations {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := skillPackageValidationFixture()
+			tc.mutate(&cfg)
+			if err := ValidateConfig(cfg); !IsCode(err, ErrInvalidEnvironment) {
+				t.Fatalf("invalid Skill Package accepted: %v", err)
+			}
+		})
+	}
+}
+
+func TestValidateConfigAcceptsInstalledAndMissingSkillPackageMembers(t *testing.T) {
+	if err := ValidateConfig(skillPackageValidationFixture()); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestValidateConfigRejectsDuplicateTargetPaths(t *testing.T) {
 	root := normalizePath(t.TempDir())
 	now := time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC)

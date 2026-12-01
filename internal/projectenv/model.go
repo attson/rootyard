@@ -21,10 +21,24 @@ type SkillResource struct {
 	CreatedAt   string   `json:"createdAt"`
 }
 
+type SkillPackageMember struct {
+	Name    string `json:"name"`
+	SkillID string `json:"skillId,omitempty"`
+}
+
+type SkillPackage struct {
+	ID      string               `json:"id"`
+	Name    string               `json:"name"`
+	Source  string               `json:"source"`
+	Version string               `json:"version,omitempty"`
+	Members []SkillPackageMember `json:"members"`
+}
+
 type Resources struct {
 	Settings        []PoolItem        `json:"settings"`
 	IgnoredSettings []IgnoredPoolItem `json:"ignoredSettings"`
 	Skills          []SkillResource   `json:"skills"`
+	SkillPackages   []SkillPackage    `json:"skillPackages"`
 }
 
 type TargetKind string
