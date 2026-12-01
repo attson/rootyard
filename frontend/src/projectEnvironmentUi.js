@@ -213,6 +213,19 @@ function normalizeSkill(skill) {
   }
 }
 
+function normalizeSkillPackage(skillPackage) {
+  return {
+    id: valueFor(skillPackage, 'id', 'ID', ''),
+    name: valueFor(skillPackage, 'name', 'Name', ''),
+    source: valueFor(skillPackage, 'source', 'Source', ''),
+    version: valueFor(skillPackage, 'version', 'Version', ''),
+    members: (valueFor(skillPackage, 'members', 'Members', []) || []).map((member) => ({
+      name: valueFor(member, 'name', 'Name', ''),
+      skillId: valueFor(member, 'skillId', 'SkillID', ''),
+    })),
+  }
+}
+
 function normalizeTarget(target) {
   return {
     id: valueFor(target, 'id', 'ID', ''),
@@ -239,7 +252,12 @@ export function normalizeEnvironmentDocument(document = {}) {
     revision: valueFor(document, 'revision', 'Revision', ''),
     config: {
       version: 3,
-      resources: { settings, ignoredSettings, skills: (valueFor(resources, 'skills', 'Skills', []) || []).map(normalizeSkill) },
+      resources: {
+        settings,
+        ignoredSettings,
+        skills: (valueFor(resources, 'skills', 'Skills', []) || []).map(normalizeSkill),
+        skillPackages: (valueFor(resources, 'skillPackages', 'SkillPackages', []) || []).map(normalizeSkillPackage),
+      },
       pool: { items: settings, ignored: ignoredSettings },
       targets: (valueFor(config, 'targets', 'Targets', []) || []).map(normalizeTarget),
       defaults: {
@@ -270,6 +288,67 @@ export function groupSkillVersions(skills = []) {
   return [...groups].sort(([a], [b]) => a.localeCompare(b)).map(([name, versions]) => ({
     name, versions: versions.sort((a, b) => a.contentHash.localeCompare(b.contentHash) || a.id.localeCompare(b.id)),
   }))
+}
+
+export function skillPackageGroups(document, search = '') {
+  const { skills, skillPackages } = normalizeEnvironmentDocument(document).config.resources
+  const query = String(search || '').trim().toLowerCase()
+  const byID = new Map(skills.map((skill) => [skill.id, skill]))
+  const groupedIDs = new Set(skillPackages.flatMap((skillPackage) => skillPackage.members.map((member) => member.skillId).filter(Boolean)))
+  const matches = (values) => !query || values.some((value) => String(value || '').toLowerCase().includes(query))
+
+  const packages = skillPackages.map((skillPackage) => {
+    const members = skillPackage.members.map((member) => {
+      const skill = member.skillId ? byID.get(member.skillId) || null : null
+      return { ...member, installed: Boolean(skill), skill }
+    })
+    return {
+      ...skillPackage,
+      members,
+      installedCount: members.filter((member) => member.installed).length,
+      expectedCount: members.length,
+    }
+  }).filter((skillPackage) => matches([
+    skillPackage.name,
+    skillPackage.source,
+    skillPackage.version,
+    ...skillPackage.members.flatMap((member) => [member.name, member.skill?.description, member.skill?.contentHash]),
+  ])).sort((left, right) => left.name.localeCompare(right.name) || left.source.localeCompare(right.source) || left.id.localeCompare(right.id))
+
+  const ungrouped = skills.filter((skill) => !groupedIDs.has(skill.id) && matches([
+    skill.name,
+    skill.description,
+    skill.contentHash,
+  ])).sort((left, right) => left.name.localeCompare(right.name) || left.id.localeCompare(right.id))
+
+  return { packages, ungrouped }
+}
+
+export function skillPackageSelectionState(skillIds = [], skillPackage = {}) {
+  const installedIDs = (skillPackage.members || []).map((member) => member.skillId).filter(Boolean)
+  if (installedIDs.length === 0) return 'unchecked'
+  const selected = new Set(skillIds || [])
+  const selectedCount = installedIDs.filter((id) => selected.has(id)).length
+  if (selectedCount === 0) return 'unchecked'
+  return selectedCount === installedIDs.length ? 'checked' : 'partial'
+}
+
+export function skillPackageSelection(skillIds = [], skillPackage = {}, checked, skills = []) {
+  let next = [...(skillIds || [])]
+  const installedIDs = (skillPackage.members || []).map((member) => member.skillId).filter(Boolean)
+  if (!checked) {
+    const removed = new Set(installedIDs)
+    return [...new Set(next.filter((id) => !removed.has(id)))].sort()
+  }
+  for (const id of installedIDs) {
+    next = skills.length > 0 ? selectSkillVersion(next, id, skills) : [...next, id]
+  }
+  return [...new Set(next)].sort()
+}
+
+export function skillPackageForSkill(document, skillID) {
+  const { skillPackages } = normalizeEnvironmentDocument(document).config.resources
+  return skillPackages.find((skillPackage) => skillPackage.members.some((member) => member.skillId === skillID)) || null
 }
 
 export function selectSkillVersion(skillIds = [], selectedId, skills = []) {

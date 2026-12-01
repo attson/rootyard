@@ -458,7 +458,8 @@ test('normalizes v3 resources and targets', () => {
   const got = normalizeEnvironmentDocument({ Revision: 'v3', Config: { Version: 3,
     Resources: { Settings: [{ ID: 'setting', Adapter: 'git', Field: 'user.name', Value: 'Ada' }],
       IgnoredSettings: [{ Adapter: 'git', Field: 'user.email', Value: 'old' }],
-      Skills: [{ ID: 'skill', Name: 'Review', Description: 'Review code', ContentHash: 'abcdef', Artifact: 'skills/abcdef', Files: ['SKILL.md'], CreatedAt: 'today' }] },
+      Skills: [{ ID: 'skill', Name: 'Review', Description: 'Review code', ContentHash: 'abcdef', Artifact: 'skills/abcdef', Files: ['SKILL.md'], CreatedAt: 'today' }],
+      SkillPackages: [{ ID: 'package', Name: 'Lark CLI', Source: 'cli:lark-cli', Version: '1.0.100', Members: [{ Name: 'Review', SkillID: 'skill' }, { Name: 'Missing' }] }] },
     Presets: [{ ID: 'p', Name: 'Work', SkillIDs: ['skill'] }],
     Targets: [{ ID: 't', Kind: 'directory', Path: '/work', Name: 'Work', PresetID: 'p', CreatedAt: 'today' }],
   } })
@@ -466,6 +467,7 @@ test('normalizes v3 resources and targets', () => {
   assert.equal(got.config.resources.settings[0].id, 'setting')
   assert.equal(got.config.resources.ignoredSettings[0].value, 'old')
   assert.deepEqual(got.config.resources.skills, [{ id: 'skill', name: 'Review', description: 'Review code', contentHash: 'abcdef', artifact: 'skills/abcdef', files: ['SKILL.md'], createdAt: 'today' }])
+  assert.deepEqual(got.config.resources.skillPackages, [{ id: 'package', name: 'Lark CLI', source: 'cli:lark-cli', version: '1.0.100', members: [{ name: 'Review', skillId: 'skill' }, { name: 'Missing', skillId: '' }] }])
   assert.deepEqual(got.config.presets[0].skillIds, ['skill'])
   assert.deepEqual(got.config.targets, [{ id: 't', kind: 'directory', path: '/work', name: 'Work', presetId: 'p', createdAt: 'today' }])
   assert.strictEqual(got.config.pool.items, got.config.resources.settings)
@@ -473,6 +475,7 @@ test('normalizes v3 resources and targets', () => {
   assert.equal(normalizeEnvironmentDocument({ config: { version: 2, pool: { items: [{ id: 'old' }] } } }).config.resources.settings[0].id, 'old')
   const authoritative = normalizeEnvironmentDocument({ config: { resources: { settings: [] }, pool: { items: [{ id: 'stale' }] } } })
   assert.deepEqual(authoritative.config.pool.items, [])
+  assert.deepEqual(authoritative.config.resources.skillPackages, [])
 })
 
 // Production breaks: no kind filtering, exact effective target usage, or version grouping exists.
@@ -517,6 +520,67 @@ test('counts skill preset and effective target relationships', () => {
 test('groups same-name skill versions', () => {
   const groups = resourceUi.groupSkillVersions(skillFixture().config.resources.skills)
   assert.deepEqual(groups.map((g) => [g.name, g.versions.map((s) => s.id)]), [['Build', ['s3']], ['Review', ['s1', 's2']]])
+})
+
+const skillPackageFixture = () => ({ config: { version: 3, resources: {
+  skills: [
+    { id: 'review-old', name: 'Review', description: 'Earlier review', contentHash: 'aaaa' },
+    { id: 'review-current', name: 'Review', description: 'Checks pull requests', contentHash: 'bbbb' },
+    { id: 'lark-task', name: 'lark-task', description: 'Manage tasks', contentHash: 'cccc' },
+    { id: 'build', name: 'Build', description: 'Build projects', contentHash: 'dddd' },
+  ],
+  skillPackages: [{
+    id: 'lark', name: 'Lark CLI', source: 'cli:lark-cli', version: '1.0.100',
+    members: [
+      { name: 'Review', skillId: 'review-current' },
+      { name: 'lark-task', skillId: 'lark-task' },
+      { name: 'lark-missing', skillId: '' },
+    ],
+  }],
+} } })
+
+// Production break: package metadata can be normalized while installed and
+// missing members fail to resolve into a usable Resource Pool grouping.
+test('groups installed missing and ungrouped Skills by package', () => {
+  assert.equal(typeof resourceUi.skillPackageGroups, 'function')
+  const grouped = resourceUi.skillPackageGroups(skillPackageFixture())
+  assert.equal(grouped.packages.length, 1)
+  assert.equal(grouped.packages[0].installedCount, 2)
+  assert.equal(grouped.packages[0].expectedCount, 3)
+  assert.deepEqual(grouped.packages[0].members.map((member) => [member.name, member.installed, member.skill?.id || '']), [
+    ['Review', true, 'review-current'],
+    ['lark-task', true, 'lark-task'],
+    ['lark-missing', false, ''],
+  ])
+  assert.deepEqual(grouped.ungrouped.map((skill) => skill.id), ['build', 'review-old'])
+  assert.deepEqual(resourceUi.skillPackageGroups(skillPackageFixture(), 'pull requests').packages.map((pkg) => pkg.id), ['lark'])
+  assert.deepEqual(resourceUi.skillPackageGroups(skillPackageFixture(), 'cli:lark').packages.map((pkg) => pkg.id), ['lark'])
+  assert.deepEqual(resourceUi.skillPackageGroups(skillPackageFixture(), 'build').ungrouped.map((skill) => skill.id), ['build'])
+  assert.equal(resourceUi.skillPackageGroups(skillPackageFixture(), 'not-found').packages.length, 0)
+})
+
+// Production break: package selection can mutate the draft, keep an older
+// same-name version, remove unrelated IDs, or report the wrong tri-state.
+test('selects exact installed package members with deterministic tri-state', () => {
+  const normalized = normalizeEnvironmentDocument(skillPackageFixture())
+  const skills = normalized.config.resources.skills
+  const pkg = normalized.config.resources.skillPackages[0]
+  const selected = Object.freeze(['review-old', 'unrelated'])
+
+  assert.equal(resourceUi.skillPackageSelectionState([], pkg), 'unchecked')
+  assert.equal(resourceUi.skillPackageSelectionState(['review-current'], pkg), 'partial')
+  assert.equal(resourceUi.skillPackageSelectionState(['review-current', 'lark-task'], pkg), 'checked')
+  assert.equal(resourceUi.skillPackageSelectionState(['unrelated'], { ...pkg, members: [{ name: 'missing', skillId: '' }] }), 'unchecked')
+
+  assert.deepEqual(resourceUi.skillPackageSelection(selected, pkg, true, skills), ['lark-task', 'review-current', 'unrelated'])
+  assert.deepEqual(selected, ['review-old', 'unrelated'])
+  assert.deepEqual(resourceUi.skillPackageSelection(['review-current', 'lark-task', 'unrelated'], pkg, false, skills), ['unrelated'])
+})
+
+test('looks up a Skill package by exact current member ID', () => {
+  assert.equal(resourceUi.skillPackageForSkill(skillPackageFixture(), 'review-current')?.id, 'lark')
+  assert.equal(resourceUi.skillPackageForSkill(skillPackageFixture(), 'review-old'), null)
+  assert.equal(resourceUi.skillPackageForSkill(skillPackageFixture(), 'missing'), null)
 })
 
 // Production break: replacing a version can drop unrelated or unresolved exact IDs, or mutate the draft.
