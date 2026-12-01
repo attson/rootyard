@@ -562,6 +562,7 @@ export default {
         "skill": "技能"
       },
       "name": "名称",
+      "description": "描述",
       "hash": "内容哈希",
       "files": "文件",
       "presets": "预设",
@@ -571,6 +572,24 @@ export default {
       "scanErrors": {
         "setting": "配置扫描失败：{message}",
         "skill": "技能扫描失败：{message}"
+      },
+      "scanRun": {
+        "progressTitle": "扫描进度",
+        "resultTitle": "扫描结果",
+        "preparing": "正在准备当前阶段",
+        "processed": "已处理 {count} 项",
+        "pendingTargets": "{count} 个待注册目标",
+        "importedStatus": "已导入",
+        "existingStatus": "已存在",
+        "pendingStatus": "待注册",
+        "phaseStatus": {
+          "idle": "{phase}未开始",
+          "pending": "{phase}等待中",
+          "running": "正在扫描{phase}",
+          "complete": "{phase}已完成",
+          "failed": "{phase}失败",
+          "canceled": "{phase}已取消"
+        }
       },
       "empty": "暂无技能",
       "skillDetails": "技能详情",

@@ -168,15 +168,19 @@ test('unified resource scan runs settings before Skills with the refreshed revis
   const scope = { includeUser: true, includeSystem: false, targetIds: ['known'], roots: ['/workspace'], maxDepth: 4 }
   try {
     await host.state.startUnifiedResourceScan(scope)
+    assert.deepEqual(host.state.scanPhases, { setting: 'running', skill: 'pending' })
     assert.deepEqual(poolScans, [[['/workspace'], 'rev-1']])
     assert.deepEqual(resourceScans, [])
     revision = 'rev-2'
     const poolImport = { addedItemIds: ['pool-new'], existing: 2 }
     await events.get('projectenv:scan-complete')({ scanId: 'settings-scan', result: { poolImport } })
+    assert.deepEqual(host.state.scanPhases, { setting: 'complete', skill: 'running' })
     assert.deepEqual(resourceScans, [{ ...scope, revision: 'rev-2' }])
     assert.equal(host.state.scanID, 'skills-scan')
     const skillResult = { imported: [{ id: 'skill-new' }], candidates: [] }
     await events.get('projectenv:scan-complete')({ scanId: 'skills-scan', result: skillResult })
+    assert.deepEqual(host.state.scanPhases, { setting: 'complete', skill: 'complete' })
+    assert.deepEqual(host.state.settingsScanResult, { poolImport })
     assert.deepEqual(host.state.poolScanSummary, poolImport)
     assert.deepEqual(host.state.resourceScanResult, skillResult)
     assert.equal(host.state.unifiedResourceScan, null)

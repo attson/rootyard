@@ -623,7 +623,8 @@ function mountResourceManager(callbacks = {}) {
       savePreset: async () => document, startScan: async () => {},
       loadScanRoots: async () => [], saveScanRoots: async () => {}, deleteScanRoot: async () => {}, pickScanRoot: async () => '',
       readSkillFile: async () => '# Review\nRaw <script>example</script>', openSkillArtifact: async () => {},
-      acceptCandidate: async () => document, resourceScanResult: null, ...callbacks },
+      acceptCandidate: async () => document, resourceScanResult: null, settingsScanResult: null,
+      scanProgress: {}, scanPhases: { setting: 'idle', skill: 'idle' }, ...callbacks },
     i18n: createI18n({ legacy: false, locale: 'en', messages: { en, 'zh-CN': zhCN } }),
   })
 }
@@ -655,6 +656,67 @@ test('resource pool uses one full-scope scan action from settings and skills', a
     await openAndSubmit()
     assert.equal(scans.length, 2)
     assert.deepEqual(scans[1], scans[0])
+  } finally { host.unmount() }
+})
+
+// Production break: the scan scope closes immediately, hiding both live work and the resources written by the scan.
+test('resource scan dialog transitions from phase progress to a written-result preview', async () => {
+  const host = mountResourceManager({
+    startScan: async () => {},
+    loadScanRoots: async () => [{ path: '/workspace', selected: true, workspace: true, available: true }],
+  })
+  const flush = async () => { for (let i = 0; i < 6; i++) await vue.nextTick() }
+  try {
+    host.find((element) => element.type === 'button' && element.props['aria-label'] === 'Scan resources').props.onClick()
+    await flush()
+    host.find((element) => element.type === 'button' && element.props['aria-label'] === 'Start scan').props.onClick()
+    await flush()
+
+    host.props.scanning = true
+    host.props.scanPhases = { setting: 'running', skill: 'pending' }
+    host.props.scanProgress = { path: '/workspace/repository', repositories: 2, warnings: 1 }
+    await flush()
+    assert.match(host.visibleText(), /Scanning Settings/)
+    assert.match(host.visibleText(), /Skills pending/)
+    assert.match(host.visibleText(), /\/workspace\/repository/)
+    assert.match(host.visibleText(), /2 processed/)
+    assert.match(host.visibleText(), /1 warning/)
+
+    host.props.scanning = false
+    host.props.scanPhases = { setting: 'complete', skill: 'complete' }
+    host.props.settingsScanResult = {
+      poolImport: { addedItemIds: ['pool-email'], existing: 3, ignored: 1, invalid: 1 },
+      warnings: [{ message: 'Unreadable config', path: '/workspace/broken' }],
+    }
+    host.props.resourceScanResult = {
+      imported: [{ id: 'new-skill', name: 'New Skill', description: 'Newly imported', contentHash: 'a'.repeat(64), files: ['SKILL.md'] }],
+      existing: [{ id: 'existing-skill', name: 'Existing Skill', description: 'Already present', contentHash: 'b'.repeat(64), files: ['SKILL.md'] }],
+      candidates: [{ id: 'candidate', path: '/unregistered', skills: [{ path: '/unregistered/.agents/skills/review', name: 'Candidate Skill', description: 'Needs registration', contentHash: 'c'.repeat(64), files: ['SKILL.md'] }] }],
+      warnings: [{ message: 'Invalid Skill', path: '/workspace/invalid' }],
+    }
+    await flush()
+    assert.match(host.visibleText(), /Scan results/)
+    assert.match(host.visibleText(), /dev@example\.com/)
+    assert.match(host.visibleText(), /3 existing/)
+    assert.match(host.visibleText(), /New Skill/)
+    assert.match(host.visibleText(), /Newly imported/)
+    assert.match(host.visibleText(), /Existing Skill/)
+    assert.match(host.visibleText(), /Candidate Skill/)
+    assert.match(host.visibleText(), /Unreadable config/)
+    assert.match(host.visibleText(), /Invalid Skill/)
+  } finally { host.unmount() }
+})
+
+// Production break: Skill descriptions are searchable and visible in details but absent from the scannable list.
+test('skill list includes the description column and full-value tooltip', async () => {
+  const host = mountResourceManager()
+  try {
+    host.find((element) => element.type === 'button' && element.props['aria-label'] === 'Skills').props.onClick()
+    await vue.nextTick()
+    assert.ok(host.find((element) => element.props.role === 'columnheader' && element.text === 'Description'))
+    const description = host.find((element) => element.props.role === 'cell' && element.props.title === 'Review code')
+    assert.ok(description)
+    assert.equal(description.text, 'Review code')
   } finally { host.unmount() }
 })
 

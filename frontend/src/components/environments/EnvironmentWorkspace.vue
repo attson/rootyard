@@ -66,11 +66,17 @@ const scanID = ref('')
 const scanStarting = ref(false)
 const scanKind = ref('')
 const poolScanSummary = ref(null)
+const settingsScanResult = ref(null)
 const resourceScanResult = ref(null)
 const unifiedResourceScan = ref(null)
+const scanPhases = ref({ setting: 'idle', skill: 'idle' })
 const pendingScanCompletions = new Map()
 const acceptingCandidates = new Map()
 let scanGeneration = 0
+
+function updateScanPhase(kind, status) {
+  scanPhases.value = { ...scanPhases.value, [kind]: status }
+}
 let targetReadGeneration = 0
 const scanProgress = ref({})
 const plans = shallowRef([])
@@ -176,6 +182,7 @@ async function startResourceScan(scope) {
 async function startUnifiedSkillPhase(generation) {
   const unified = unifiedResourceScan.value
   if (!unified || unified.generation !== generation) return
+  updateScanPhase('skill', 'running')
   scanStarting.value = true
   scanKind.value = 'resources'
   scanProgress.value = {}
@@ -190,6 +197,7 @@ async function startUnifiedSkillPhase(generation) {
     scanID.value = ''
     scanKind.value = ''
     skillScanError.value = cause
+    updateScanPhase('skill', 'failed')
     unifiedResourceScan.value = null
   } finally {
     scanStarting.value = false
@@ -203,7 +211,9 @@ async function startUnifiedResourceScan(scope) {
   scanStarting.value = true
   scanKind.value = 'pool'
   poolScanSummary.value = null
+  settingsScanResult.value = null
   resourceScanResult.value = null
+  scanPhases.value = { setting: 'running', skill: 'pending' }
   settingsScanError.value = ''
   skillScanError.value = ''
   scanError.value = ''
@@ -220,6 +230,7 @@ async function startUnifiedResourceScan(scope) {
     scanID.value = ''
     scanKind.value = ''
     settingsScanError.value = cause
+    updateScanPhase('setting', 'failed')
     await startUnifiedSkillPhase(generation)
   } finally {
     scanStarting.value = false
@@ -473,8 +484,16 @@ async function onScanComplete(payload) {
   const unified = unifiedResourceScan.value?.generation === generation
   scanID.value = ''
   scanKind.value = ''
-  if (completedKind === 'pool') poolScanSummary.value = payload.result?.poolImport || payload.result?.PoolImport || null
+  if (completedKind === 'pool') {
+    settingsScanResult.value = payload.result || null
+    poolScanSummary.value = payload.result?.poolImport || payload.result?.PoolImport || null
+  }
   if (completedKind === 'resources') resourceScanResult.value = payload.result || null
+  if (unified) {
+    const phase = completedKind === 'pool' ? 'setting' : 'skill'
+    const status = payload.result?.canceled || payload.result?.Canceled ? 'canceled' : payload.error ? 'failed' : 'complete'
+    updateScanPhase(phase, status)
+  }
   await refreshEnvironmentData(generation)
   if (generation !== scanGeneration) return
   if (payload.error && !payload.result?.canceled) {
@@ -548,6 +567,9 @@ onUnmounted(() => {
         :read-skill-file="readSkillFile"
         :open-skill-artifact="openSkillArtifact"
         :resource-scan-result="resourceScanResult"
+        :settings-scan-result="settingsScanResult"
+        :scan-progress="scanProgress"
+        :scan-phases="scanPhases"
         :scan-error="scanErrorMessage"
         :settings-scan-error="settingsScanErrorMessage"
         :skill-scan-error="skillScanErrorMessage"

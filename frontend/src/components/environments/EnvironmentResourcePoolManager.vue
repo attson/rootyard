@@ -22,6 +22,9 @@ const props = defineProps({
   readSkillFile: { type: Function, required: true },
   openSkillArtifact: { type: Function, required: true },
   resourceScanResult: { type: Object, default: null },
+  settingsScanResult: { type: Object, default: null },
+  scanProgress: { type: Object, default: () => ({}) },
+  scanPhases: { type: Object, default: () => ({ setting: 'idle', skill: 'idle' }) },
   scanError: { type: String, default: '' },
   settingsScanError: { type: String, default: '' },
   skillScanError: { type: String, default: '' },
@@ -31,6 +34,7 @@ const kind = ref('setting')
 const search = ref('')
 const selectedID = ref('')
 const scanOpen = ref(false)
+const scanStarted = ref(false)
 const candidates = ref([])
 const selections = ref({})
 const registering = ref('')
@@ -81,13 +85,23 @@ async function registerCandidate(candidate) {
 }
 async function scan(request) {
   error.value = ''; stale.value = false
+  scanStarted.value = true
   try {
     await props.startScan(request)
-    scanOpen.value = false
   } catch (cause) {
+    scanStarted.value = false
     stale.value = isEnvironmentStaleError(cause)
     if (!stale.value) error.value = String(cause?.message || cause)
   }
+}
+function openScan() {
+  scanStarted.value = false
+  scanOpen.value = true
+}
+function closeScan() {
+  if (props.scanning) return
+  scanOpen.value = false
+  scanStarted.value = false
 }
 </script>
 
@@ -99,17 +113,18 @@ async function scan(request) {
     <p v-if="scanError" class="resource-error" role="alert">{{ scanError }}</p>
     <p v-if="settingsScanError" class="resource-error" role="alert">{{ t('environments.resources.scanErrors.setting', { message: settingsScanError }) }}</p>
     <p v-if="skillScanError" class="resource-error" role="alert">{{ t('environments.resources.scanErrors.skill', { message: skillScanError }) }}</p>
-    <EnvironmentPoolManager v-show="kind === 'setting'" v-bind="$attrs" :document="document" :scanning="scanning" :start-scan="startScan" :open-scan="() => { scanOpen = true }" :load-scan-roots="loadScanRoots" :save-scan-roots="saveScanRoots" :delete-scan-root="deleteScanRoot" :pick-scan-root="pickScanRoot" />
+    <EnvironmentPoolManager v-show="kind === 'setting'" v-bind="$attrs" :document="document" :scanning="scanning" :start-scan="startScan" :open-scan="openScan" :load-scan-roots="loadScanRoots" :save-scan-roots="saveScanRoots" :delete-scan-root="deleteScanRoot" :pick-scan-root="pickScanRoot" />
     <div v-if="kind === 'skill'" class="resource-skills">
       <div class="resource-toolbar">
         <label class="resource-search"><AppIcon :icon="Search" :size="14" /><input v-model="search" :placeholder="t('environments.resources.search')" :aria-label="t('environments.resources.search')"></label>
-        <AppButton size="sm" :disabled="scanning" :title="t('environments.resources.scan')" :aria-label="t('environments.resources.scan')" @click="scanOpen = true"><template #icon><AppIcon :icon="Radar" :size="14" /></template>{{ t('environments.resources.scan') }}</AppButton>
+        <AppButton size="sm" :disabled="scanning" :title="t('environments.resources.scan')" :aria-label="t('environments.resources.scan')" @click="openScan"><template #icon><AppIcon :icon="Radar" :size="14" /></template>{{ t('environments.resources.scan') }}</AppButton>
       </div>
       <div class="resource-scroll">
         <div class="skill-table" role="table" :aria-label="t('environments.resources.kinds.skill')">
-          <div class="skill-row skill-head" role="row"><span role="columnheader">{{ t('environments.resources.name') }}</span><span role="columnheader">{{ t('environments.resources.hash') }}</span><span role="columnheader">{{ t('environments.resources.files') }}</span><span role="columnheader">{{ t('environments.resources.presets') }}</span><span role="columnheader">{{ t('environments.resources.targets') }}</span></div>
+          <div class="skill-row skill-head" role="row"><span role="columnheader">{{ t('environments.resources.name') }}</span><span role="columnheader">{{ t('environments.resources.description') }}</span><span role="columnheader">{{ t('environments.resources.hash') }}</span><span role="columnheader">{{ t('environments.resources.files') }}</span><span role="columnheader">{{ t('environments.resources.presets') }}</span><span role="columnheader">{{ t('environments.resources.targets') }}</span></div>
           <div v-for="row in rows" :key="row.id" class="skill-row" role="row">
             <span role="cell"><button class="skill-name" type="button" :title="row.name" @click="selectedID = row.id">{{ row.name }}</button></span>
+            <span role="cell" :title="row.description">{{ row.description || '—' }}</span>
             <code role="cell" :title="row.contentHash">{{ row.contentHash.slice(0, 12) }}</code>
             <span role="cell">{{ row.files.length }}</span><span role="cell">{{ row.usage.presets.length }}</span><span role="cell">{{ row.usage.targets.length }}</span>
           </div>
@@ -127,7 +142,7 @@ async function scan(request) {
         <p v-if="errorMessage" class="resource-error" role="alert">{{ errorMessage }}</p>
       </div>
     </div>
-    <EnvironmentPoolScanDialog :open="scanOpen" resource-mode :targets="document.config.targets" :scanning="scanning" :load-roots="loadScanRoots" :save-roots="saveScanRoots" :delete-root="deleteScanRoot" :pick-directory="pickScanRoot" @scan="scan" @close="scanOpen = false" />
+    <EnvironmentPoolScanDialog :open="scanOpen" resource-mode :run-started="scanStarted" :targets="document.config.targets" :settings="document.config.resources.settings" :scanning="scanning" :phases="scanPhases" :progress="scanProgress" :settings-result="settingsScanResult" :skill-result="resourceScanResult" :settings-error="settingsScanError" :skill-error="skillScanError" :load-roots="loadScanRoots" :save-roots="saveScanRoots" :delete-root="deleteScanRoot" :pick-directory="pickScanRoot" @scan="scan" @close="closeScan" />
     <EnvironmentSkillDrawer v-if="kind === 'skill' && selected" :skill="selected" :usage="selected.usage" :read-skill-file="readSkillFile" :open-skill-artifact="openSkillArtifact" @close="selectedID = ''" />
   </section>
 </template>
@@ -143,8 +158,8 @@ async function scan(request) {
 .resource-search { flex: 1; min-width: 100px; display: flex; align-items: center; gap: var(--space-3); }
 .resource-search input { width: 100%; min-width: 0; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: var(--space-3); color: var(--text); font: inherit; font-size: var(--fs-sm); box-sizing: border-box; }
 .resource-scroll { flex: 1; min-height: 0; min-width: 0; overflow: auto; }
-.skill-table { width: 100%; min-width: 0; }
-.skill-row { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.2fr) repeat(3, minmax(0, .65fr)); gap: var(--space-3); align-items: center; padding: var(--space-4) var(--space-6); border-bottom: 1px solid var(--border); font-size: var(--fs-sm); }
+.skill-table { width: 100%; min-width: 760px; }
+.skill-row { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.6fr) minmax(0, 1fr) repeat(3, minmax(0, .55fr)); gap: var(--space-3); align-items: center; padding: var(--space-4) var(--space-6); border-bottom: 1px solid var(--border); font-size: var(--fs-sm); }
 .skill-row > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .skill-head { color: var(--text-muted); font-size: var(--fs-xs); }
 .skill-head > * { white-space: normal; overflow-wrap: anywhere; }

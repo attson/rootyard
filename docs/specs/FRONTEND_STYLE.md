@@ -203,7 +203,11 @@ Applicable to `EnvironmentWorkspace.vue`, `components/environments/*`, and
    until every referencing preset is selected. Settings and Skills expose the same Scan Resources action
    and full-scope dialog. One confirmed action runs the Settings import first, refreshes the document
    revision, then runs Skill discovery; each phase retains its own result/error and a Settings failure
-   does not suppress the Skill phase.
+   does not suppress the Skill phase. After confirmation, the dialog remains open and transitions to an
+   indeterminate two-phase progress view with the current path and processed/warning counts; completion
+   replaces progress with a non-confirming preview of added/existing/ignored/invalid Settings, imported or
+   existing Skills, pending targets, and warnings. The Skill list includes its metadata description as a
+   dedicated ellipsized column with the full value available as a tooltip.
 5. Preset Git/Codex `set` editors select exact adapter/field pool references and can create a matching
    item inline; Global Defaults and Directory Rules keep concrete value editors. Replacement and
    add-to-preset saves show that repository files were not applied.

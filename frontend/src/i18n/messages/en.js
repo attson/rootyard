@@ -562,6 +562,7 @@ export default {
         "skill": "Skills"
       },
       "name": "Name",
+      "description": "Description",
       "hash": "Content hash",
       "files": "Files",
       "presets": "Presets",
@@ -571,6 +572,24 @@ export default {
       "scanErrors": {
         "setting": "Settings scan failed: {message}",
         "skill": "Skill scan failed: {message}"
+      },
+      "scanRun": {
+        "progressTitle": "Scan progress",
+        "resultTitle": "Scan results",
+        "preparing": "Preparing the current phase",
+        "processed": "{count} processed",
+        "pendingTargets": "{count} pending target | {count} pending targets",
+        "importedStatus": "Imported",
+        "existingStatus": "Existing",
+        "pendingStatus": "Pending registration",
+        "phaseStatus": {
+          "idle": "{phase} idle",
+          "pending": "{phase} pending",
+          "running": "Scanning {phase}",
+          "complete": "{phase} complete",
+          "failed": "{phase} failed",
+          "canceled": "{phase} canceled"
+        }
       },
       "empty": "No Skills",
       "skillDetails": "Skill details",
