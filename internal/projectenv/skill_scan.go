@@ -74,7 +74,9 @@ func (s *Service) ScanResources(ctx context.Context, request ResourceScanRequest
 		selected[id] = true
 	}
 	for _, target := range doc.Config.Targets {
-		known[nativeSkillDirectory(target)] = target
+		for _, location := range s.nativeSkillDirectories(target) {
+			known[location] = target
+		}
 	}
 	visited := map[string]bool{}
 	imports := []DiscoveredSkill{}
@@ -158,8 +160,10 @@ func (s *Service) ScanResources(ctx context.Context, request ResourceScanRequest
 				continue
 			}
 		}
-		if err := scan(nativeSkillDirectory(target), root); err != nil {
-			return fail(err)
+		for _, location := range s.nativeSkillDirectories(target) {
+			if err := scan(location, root); err != nil {
+				return fail(err)
+			}
 		}
 	}
 	for id := range selected {
@@ -321,6 +325,13 @@ func nativeSkillDirectory(target ManagedTarget) string {
 		return filepath.Join(target.Path, ".agents", "skills")
 	}
 	return target.Path
+}
+
+func (s *Service) nativeSkillDirectories(target ManagedTarget) []string {
+	if target.Kind == TargetUser {
+		return s.store.targetPaths.normalizedUserSkillSources()
+	}
+	return []string{nativeSkillDirectory(target)}
 }
 
 // The selected root may have been normalized once, but discovery never follows

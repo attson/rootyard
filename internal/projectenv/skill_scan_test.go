@@ -66,6 +66,37 @@ func TestResourceScanIncludesBuiltInsAndRegisteredTargets(t *testing.T) {
 	}
 }
 
+// Break: user-global discovery that only inspects the publication directory misses Codex-native Skills.
+func TestResourceScanIncludesAllUserSkillSources(t *testing.T) {
+	s, doc := targetTestService(t)
+	sources := s.store.targetPaths.normalizedUserSkillSources()
+	if len(sources) != 2 {
+		t.Fatalf("user sources = %v", sources)
+	}
+	scanSkill(t, sources[0], "agents-only", "agents-only")
+	scanSkill(t, sources[0], "shared", "shared")
+	scanSkill(t, sources[1], "codex-only", "codex-only")
+	scanSkill(t, sources[1], "shared-copy", "shared")
+
+	result := scanResources(t, s, ResourceScanRequest{Revision: doc.Revision, IncludeUser: true})
+	if len(result.Imported) != 3 || len(result.Existing) != 0 || len(result.Candidates) != 0 || len(result.Warnings) != 0 {
+		t.Fatalf("multi-source scan = %+v", result)
+	}
+	names := []string{result.Imported[0].Name, result.Imported[1].Name, result.Imported[2].Name}
+	if !reflect.DeepEqual(names, []string{"agents-only", "shared", "codex-only"}) {
+		t.Fatalf("multi-source identities = imported %v, existing %+v", names, result.Existing)
+	}
+
+	after, err := s.GetDocument(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	repeated := scanResources(t, s, ResourceScanRequest{Revision: after.Revision, IncludeUser: true})
+	if len(repeated.Imported) != 0 || len(repeated.Existing) != 3 || len(repeated.Candidates) != 0 {
+		t.Fatalf("repeat multi-source scan = %+v", repeated)
+	}
+}
+
 // Break: unbounded traversal, missing root checks, or failure to prune build trees exposes unwanted candidates.
 func TestResourceScanRootFindsNestedAgentsSkillsWithinDepth(t *testing.T) {
 	s, doc := targetTestService(t)
