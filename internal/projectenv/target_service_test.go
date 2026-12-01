@@ -23,6 +23,7 @@ func targetTestService(t *testing.T) (*Service, Document) {
 		},
 		SystemSkills: filepath.Join(root, "system", "skills"),
 	})
+	s.skillPackageCatalog = func(context.Context) ([]recognizedSkillPackage, []Issue) { return nil, nil }
 	doc, err := s.GetDocument(context.Background())
 	if err != nil {
 		t.Fatal(err)

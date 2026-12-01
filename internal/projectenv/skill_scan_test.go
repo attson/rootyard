@@ -97,6 +97,115 @@ func TestResourceScanIncludesAllUserSkillSources(t *testing.T) {
 	}
 }
 
+// Break: treating Codex's marked .system container as one Skill emits a false
+// frontmatter warning and hides every valid bundled child.
+func TestResourceScanExpandsMarkedCodexSystemSkillContainer(t *testing.T) {
+	s, doc := targetTestService(t)
+	codexSource := s.store.targetPaths.normalizedUserSkillSources()[1]
+	container := filepath.Join(codexSource, ".system")
+	artifactWrite(t, container, ".codex-system-skills.marker", "", 0644)
+	valid := scanSkill(t, container, "openai-docs", "openai-docs")
+	artifactWrite(t, filepath.Join(container, "invalid"), "SKILL.md", "invalid", 0644)
+
+	result := scanResources(t, s, ResourceScanRequest{Revision: doc.Revision, IncludeUser: true})
+	if len(result.Imported) != 1 || result.Imported[0].Name != "openai-docs" || len(result.Warnings) != 1 {
+		t.Fatalf("system container scan = %+v", result)
+	}
+	if result.Warnings[0].Path == container || result.Warnings[0].Path == valid {
+		t.Fatalf("container or valid child warned: %+v", result.Warnings)
+	}
+	if len(result.SkillPackages) != 1 {
+		t.Fatalf("recognized packages = %+v", result.SkillPackages)
+	}
+	pkg := result.SkillPackages[0]
+	if pkg.Source != "codex:system" || pkg.Name != "Codex System Skills" || pkg.Version != "" || len(pkg.Members) != 1 || pkg.Members[0].Name != "openai-docs" || pkg.Members[0].SkillID != result.Imported[0].ID {
+		t.Fatalf("Codex package = %+v", pkg)
+	}
+	after, err := s.GetDocument(context.Background())
+	if err != nil || !reflect.DeepEqual(after.Config.Resources.SkillPackages, result.SkillPackages) {
+		t.Fatalf("persisted packages = %+v err=%v", after.Config.Resources.SkillPackages, err)
+	}
+}
+
+func TestResourceScanDoesNotExpandSystemContainerOutsideConfiguredCodexSource(t *testing.T) {
+	s, doc := targetTestService(t)
+	container := filepath.Join(s.store.targetPaths.UserSkills, ".system")
+	artifactWrite(t, container, ".codex-system-skills.marker", "", 0644)
+	scanSkill(t, container, "openai-docs", "openai-docs")
+
+	result := scanResources(t, s, ResourceScanRequest{Revision: doc.Revision, IncludeUser: true})
+	if len(result.Imported) != 0 || len(result.SkillPackages) != 0 || len(result.Warnings) != 1 || result.Warnings[0].Path != container {
+		t.Fatalf("non-Codex container expanded: %+v", result)
+	}
+}
+
+// Break: package catalogs that are not mapped in the same transaction can
+// point at stale IDs or omit expected-but-missing members.
+func TestResourceScanMapsInjectedSkillPackageCatalog(t *testing.T) {
+	s, doc := targetTestService(t)
+	scanSkill(t, s.store.targetPaths.UserSkills, "installed", "installed")
+	s.skillPackageCatalog = func(context.Context) ([]recognizedSkillPackage, []Issue) {
+		return []recognizedSkillPackage{{
+			ID:      stableSkillPackageID("cli:lark-cli"),
+			Name:    "Lark CLI",
+			Source:  "cli:lark-cli",
+			Version: "1.0.100",
+			Members: []recognizedSkillPackageMember{{Name: "installed"}, {Name: "missing"}},
+		}}, nil
+	}
+
+	result := scanResources(t, s, ResourceScanRequest{Revision: doc.Revision, IncludeUser: true})
+	if len(result.Imported) != 1 || len(result.SkillPackages) != 1 {
+		t.Fatalf("package scan = %+v", result)
+	}
+	members := result.SkillPackages[0].Members
+	if len(members) != 2 || members[0].Name != "installed" || members[0].SkillID != result.Imported[0].ID || members[1] != (SkillPackageMember{Name: "missing"}) {
+		t.Fatalf("mapped members = %+v", members)
+	}
+	after, err := s.GetDocument(context.Background())
+	if err != nil || !reflect.DeepEqual(after.Config.Resources.SkillPackages, result.SkillPackages) {
+		t.Fatalf("persisted packages = %+v err=%v", after.Config.Resources.SkillPackages, err)
+	}
+}
+
+// Break: transient recognizer failures must not erase the last authoritative
+// package relationship.
+func TestResourceScanRetainsSkillPackageAfterRecognizerFailure(t *testing.T) {
+	s, doc := targetTestService(t)
+	scanSkill(t, s.store.targetPaths.UserSkills, "installed", "installed")
+	verified := recognizedSkillPackage{
+		ID:      stableSkillPackageID("cli:lark-cli"),
+		Name:    "Lark CLI",
+		Source:  "cli:lark-cli",
+		Version: "1.0.100",
+		Members: []recognizedSkillPackageMember{{Name: "installed"}},
+	}
+	s.skillPackageCatalog = func(context.Context) ([]recognizedSkillPackage, []Issue) {
+		return []recognizedSkillPackage{verified}, nil
+	}
+	first := scanResources(t, s, ResourceScanRequest{Revision: doc.Revision, IncludeUser: true})
+	if len(first.SkillPackages) != 1 {
+		t.Fatalf("initial package scan = %+v", first)
+	}
+	afterFirst, err := s.GetDocument(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	persisted := append([]SkillPackage(nil), afterFirst.Config.Resources.SkillPackages...)
+	s.skillPackageCatalog = func(context.Context) ([]recognizedSkillPackage, []Issue) {
+		return nil, []Issue{{Code: ErrScanWarning, Message: "unable to recognize Skill Package", Detail: "lark-cli timed out"}}
+	}
+
+	second := scanResources(t, s, ResourceScanRequest{Revision: afterFirst.Revision, IncludeUser: true})
+	if len(second.SkillPackages) != 0 || len(second.Warnings) != 1 {
+		t.Fatalf("failed recognition result = %+v", second)
+	}
+	afterFailure, err := s.GetDocument(context.Background())
+	if err != nil || !reflect.DeepEqual(afterFailure.Config.Resources.SkillPackages, persisted) {
+		t.Fatalf("recognizer failure changed packages: %+v err=%v", afterFailure.Config.Resources.SkillPackages, err)
+	}
+}
+
 // Break: unbounded traversal, missing root checks, or failure to prune build trees exposes unwanted candidates.
 func TestResourceScanRootFindsNestedAgentsSkillsWithinDepth(t *testing.T) {
 	s, doc := targetTestService(t)

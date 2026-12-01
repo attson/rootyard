@@ -83,13 +83,14 @@ type DoctorRequest struct {
 }
 
 type Service struct {
-	privilegedWriter PrivilegedWriter
-	store            *Store
-	state            *StateStore
-	adapters         []Adapter
-	adapterByName    map[string]Adapter
-	idGenerator      func(string) (string, error)
-	now              func() time.Time
+	privilegedWriter    PrivilegedWriter
+	store               *Store
+	state               *StateStore
+	adapters            []Adapter
+	adapterByName       map[string]Adapter
+	idGenerator         func(string) (string, error)
+	now                 func() time.Time
+	skillPackageCatalog func(context.Context) ([]recognizedSkillPackage, []Issue)
 
 	pendingCandidatesMu sync.Mutex
 	pendingCandidates   map[string]PendingTargetCandidate
@@ -101,12 +102,13 @@ func NewService(configPath string, adapters ...Adapter) *Service {
 		byName[adapter.Name()] = adapter
 	}
 	return &Service{
-		store:         NewStore(configPath),
-		state:         NewStateStore(configPath),
-		adapters:      append([]Adapter(nil), adapters...),
-		adapterByName: byName,
-		idGenerator:   generateOpaqueID,
-		now:           time.Now,
+		store:               NewStore(configPath),
+		state:               NewStateStore(configPath),
+		adapters:            append([]Adapter(nil), adapters...),
+		adapterByName:       byName,
+		idGenerator:         generateOpaqueID,
+		now:                 time.Now,
+		skillPackageCatalog: larkSkillPackageCatalog,
 	}
 }
 

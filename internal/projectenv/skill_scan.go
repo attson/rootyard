@@ -35,11 +35,12 @@ type PendingTargetCandidate struct {
 }
 
 type ResourceScanResult struct {
-	Imported   []SkillResource          `json:"imported"`
-	Existing   []SkillResource          `json:"existing"`
-	Candidates []PendingTargetCandidate `json:"candidates"`
-	Warnings   []Issue                  `json:"warnings"`
-	Canceled   bool                     `json:"canceled"`
+	Imported      []SkillResource          `json:"imported"`
+	Existing      []SkillResource          `json:"existing"`
+	Candidates    []PendingTargetCandidate `json:"candidates"`
+	SkillPackages []SkillPackage           `json:"skillPackages"`
+	Warnings      []Issue                  `json:"warnings"`
+	Canceled      bool                     `json:"canceled"`
 }
 
 type AcceptTargetCandidateRequest struct {
@@ -52,12 +53,13 @@ type AcceptTargetCandidateRequest struct {
 // ScanResources reads native Skills without changing directory-rule scan state.
 // Known locations publish one metadata update; unknown locations remain ephemeral.
 func (s *Service) ScanResources(ctx context.Context, request ResourceScanRequest, emit func(ScanProgress)) (ResourceScanResult, error) {
-	result := ResourceScanResult{Imported: []SkillResource{}, Existing: []SkillResource{}, Candidates: []PendingTargetCandidate{}, Warnings: []Issue{}}
+	result := ResourceScanResult{Imported: []SkillResource{}, Existing: []SkillResource{}, Candidates: []PendingTargetCandidate{}, SkillPackages: []SkillPackage{}, Warnings: []Issue{}}
 	fail := func(err error) (ResourceScanResult, error) {
 		result.Canceled = errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 		result.Imported = []SkillResource{}
 		result.Existing = []SkillResource{}
 		result.Candidates = []PendingTargetCandidate{}
+		result.SkillPackages = []SkillPackage{}
 		return result, err
 	}
 	doc, err := s.store.Load(ctx)
@@ -81,11 +83,15 @@ func (s *Service) ScanResources(ctx context.Context, request ResourceScanRequest
 	visited := map[string]bool{}
 	imports := []DiscoveredSkill{}
 	pending := []PendingTargetCandidate{}
+	recognizedPackages := []recognizedSkillPackage{}
+	userSkillPaths := map[string][]string{}
+	resourcesByPath := map[string]SkillResource{}
+	codexSkillSource := s.configuredCodexSkillSource()
 	progress := func(path string, done bool) {
 		emitScanProgress(emit, "", path, len(visited), len(result.Warnings), done)
 	}
 	warn := func(path string, err error) { result.Warnings = append(result.Warnings, skillScanIssue(path, err)) }
-	scan := func(location, root string) error {
+	scan := func(location, root string, userScope bool) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -109,28 +115,68 @@ func (s *Service) ScanResources(ctx context.Context, request ResourceScanRequest
 		}
 		skills := []DiscoveredSkill{}
 		names := map[string]bool{}
+		type candidate struct {
+			path          string
+			systemPackage bool
+		}
+		candidates := make([]candidate, 0, len(entries))
+		systemContainer := false
 		for _, entry := range entries {
+			path := filepath.Join(location, entry.Name())
+			if userScope && location == codexSkillSource && entry.Name() == ".system" && markedCodexSystemSkillContainer(path, entry) {
+				children, err := os.ReadDir(path)
+				if err != nil {
+					warn(path, err)
+					progress(path, false)
+					continue
+				}
+				systemContainer = true
+				for _, child := range children {
+					if child.Name() == ".codex-system-skills.marker" {
+						continue
+					}
+					candidates = append(candidates, candidate{path: filepath.Join(path, child.Name()), systemPackage: true})
+				}
+				continue
+			}
+			candidates = append(candidates, candidate{path: path})
+		}
+		systemMembers := []recognizedSkillPackageMember{}
+		for _, candidate := range candidates {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			path := filepath.Join(location, entry.Name())
-			inspection, err := artifacts.Inspect(ctx, path)
+			inspection, err := artifacts.Inspect(ctx, candidate.path)
 			if err != nil {
 				if ctx.Err() != nil {
 					return ctx.Err()
 				}
-				warn(path, err)
-				progress(path, false)
+				warn(candidate.path, err)
+				progress(candidate.path, false)
 				continue
 			}
 			if names[inspection.Name] {
-				warn(path, newError(ErrSkillNameConflict, "duplicate Skill name in native directory", inspection.Name))
-				progress(path, false)
+				warn(candidate.path, newError(ErrSkillNameConflict, "duplicate Skill name in native directory", inspection.Name))
+				progress(candidate.path, false)
 				continue
 			}
 			names[inspection.Name] = true
-			skills = append(skills, DiscoveredSkill{Path: path, Name: inspection.Name, Description: inspection.Description, ContentHash: inspection.ContentHash, Files: inspection.Files})
-			progress(path, false)
+			skills = append(skills, DiscoveredSkill{Path: candidate.path, Name: inspection.Name, Description: inspection.Description, ContentHash: inspection.ContentHash, Files: inspection.Files})
+			if userScope {
+				userSkillPaths[inspection.Name] = append(userSkillPaths[inspection.Name], candidate.path)
+			}
+			if candidate.systemPackage {
+				systemMembers = append(systemMembers, recognizedSkillPackageMember{Name: inspection.Name, Path: candidate.path})
+			}
+			progress(candidate.path, false)
+		}
+		if systemContainer {
+			recognizedPackages = append(recognizedPackages, recognizedSkillPackage{
+				ID:      stableSkillPackageID("codex:system"),
+				Name:    "Codex System Skills",
+				Source:  "codex:system",
+				Members: systemMembers,
+			})
 		}
 		if len(skills) > 0 {
 			if isKnown {
@@ -161,7 +207,7 @@ func (s *Service) ScanResources(ctx context.Context, request ResourceScanRequest
 			}
 		}
 		for _, location := range s.nativeSkillDirectories(target) {
-			if err := scan(location, root); err != nil {
+			if err := scan(location, root, target.Kind == TargetUser); err != nil {
 				return fail(err)
 			}
 		}
@@ -207,7 +253,7 @@ func (s *Service) ScanResources(ctx context.Context, request ResourceScanRequest
 				progress(raw, false)
 				continue
 			}
-			if err := scan(filepath.Join(root, ".agents", "skills"), root); err != nil {
+			if err := scan(filepath.Join(root, ".agents", "skills"), root, false); err != nil {
 				return fail(err)
 			}
 			continue
@@ -247,7 +293,7 @@ func (s *Service) ScanResources(ctx context.Context, request ResourceScanRequest
 			if level > depth {
 				return filepath.SkipDir
 			}
-			if err := scan(filepath.Join(path, ".agents", "skills"), path); err != nil {
+			if err := scan(filepath.Join(path, ".agents", "skills"), path, false); err != nil {
 				return err
 			}
 			if level == depth {
@@ -262,7 +308,15 @@ func (s *Service) ScanResources(ctx context.Context, request ResourceScanRequest
 	if err := ctx.Err(); err != nil {
 		return fail(err)
 	}
-	if len(imports) > 0 {
+	if request.IncludeUser && s.skillPackageCatalog != nil {
+		packages, issues := s.skillPackageCatalog(ctx)
+		result.Warnings = append(result.Warnings, issues...)
+		recognizedPackages = append(recognizedPackages, packages...)
+		if err := ctx.Err(); err != nil {
+			return fail(err)
+		}
+	}
+	if len(imports) > 0 || len(recognizedPackages) > 0 {
 		created := []SkillResource{}
 		rejected := []SkillResource{}
 		_, err = s.store.Update(ctx, request.Revision, func(cfg *Config) error {
@@ -289,12 +343,66 @@ func (s *Service) ScanResources(ctx context.Context, request ResourceScanRequest
 					}
 					continue
 				}
+				resourcesByPath[skill.Path] = resource
 				if added {
 					cfg.Resources.Skills = append(cfg.Resources.Skills, resource)
 					result.Imported = append(result.Imported, resource)
 				} else if !containsSkillResource(result.Existing, resource.ID) && !containsSkillResource(result.Imported, resource.ID) {
 					result.Existing = append(result.Existing, resource)
 				}
+			}
+
+			replacedIDs := make(map[string]bool, len(recognizedPackages))
+			replacedSources := make(map[string]bool, len(recognizedPackages))
+			for _, recognized := range recognizedPackages {
+				replacedIDs[recognized.ID] = true
+				replacedSources[recognized.Source] = true
+			}
+			claimed := map[string]string{}
+			for _, existing := range cfg.Resources.SkillPackages {
+				if replacedIDs[existing.ID] || replacedSources[existing.Source] {
+					continue
+				}
+				for _, member := range existing.Members {
+					if member.SkillID != "" {
+						claimed[member.SkillID] = existing.ID
+					}
+				}
+			}
+			for _, recognized := range recognizedPackages {
+				mapped := SkillPackage{
+					ID:      recognized.ID,
+					Name:    recognized.Name,
+					Source:  recognized.Source,
+					Version: recognized.Version,
+					Members: make([]SkillPackageMember, 0, len(recognized.Members)),
+				}
+				for _, expected := range recognized.Members {
+					member := SkillPackageMember{Name: expected.Name}
+					resource, found := resourcesByPath[expected.Path]
+					if expected.Path == "" {
+						for _, path := range userSkillPaths[expected.Name] {
+							if resource, found = resourcesByPath[path]; found {
+								break
+							}
+						}
+					}
+					if found {
+						if owner, exists := claimed[resource.ID]; exists {
+							result.Warnings = append(result.Warnings, Issue{
+								Code:    ErrScanWarning,
+								Message: "Skill Package member conflicts with another package",
+								Detail:  owner + " and " + recognized.ID + ": " + resource.Name,
+							})
+						} else {
+							member.SkillID = resource.ID
+							claimed[resource.ID] = recognized.ID
+						}
+					}
+					mapped.Members = append(mapped.Members, member)
+				}
+				cfg.Resources.SkillPackages = upsertSkillPackage(cfg.Resources.SkillPackages, mapped)
+				result.SkillPackages = append(result.SkillPackages, mapped)
 			}
 			return ctx.Err()
 		})
@@ -304,7 +412,7 @@ func (s *Service) ScanResources(ctx context.Context, request ResourceScanRequest
 		}
 		s.cleanupScanArtifacts(rejected)
 	}
-	if err := ctx.Err(); err != nil && len(imports) == 0 {
+	if err := ctx.Err(); err != nil {
 		return fail(err)
 	}
 	s.pendingCandidatesMu.Lock()
@@ -332,6 +440,33 @@ func (s *Service) nativeSkillDirectories(target ManagedTarget) []string {
 		return s.store.targetPaths.normalizedUserSkillSources()
 	}
 	return []string{nativeSkillDirectory(target)}
+}
+
+func (s *Service) configuredCodexSkillSource() string {
+	for _, source := range s.store.targetPaths.normalizedUserSkillSources() {
+		if filepath.Base(source) == "skills" && filepath.Base(filepath.Dir(source)) == ".codex" {
+			return source
+		}
+	}
+	return ""
+}
+
+func markedCodexSystemSkillContainer(path string, entry fs.DirEntry) bool {
+	if !entry.IsDir() || entry.Type()&os.ModeSymlink != 0 {
+		return false
+	}
+	marker, err := os.Lstat(filepath.Join(path, ".codex-system-skills.marker"))
+	return err == nil && marker.Mode().IsRegular() && marker.Mode()&os.ModeSymlink == 0
+}
+
+func upsertSkillPackage(packages []SkillPackage, replacement SkillPackage) []SkillPackage {
+	for index := range packages {
+		if packages[index].ID == replacement.ID || packages[index].Source == replacement.Source {
+			packages[index] = replacement
+			return packages
+		}
+	}
+	return append(packages, replacement)
 }
 
 // The selected root may have been normalized once, but discovery never follows
