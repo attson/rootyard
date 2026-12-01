@@ -253,7 +253,7 @@ textarea { width: 100%; box-sizing: border-box; margin-top: var(--space-6); padd
 .field-tabs { width: fit-content; display: flex; margin: var(--space-5) 0; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; }
 .field-tabs button { min-width: 72px; height: 28px; border: 0; border-right: 1px solid var(--border); background: transparent; color: var(--text-muted); cursor: pointer; }
 .field-tabs button:last-child { border-right: 0; }
-.field-tabs button.active { background: var(--elevated); color: var(--text); }
+.field-tabs button.active { background: var(--selection-bg); color: var(--selection-fg); box-shadow: inset 0 -2px var(--selection-border); font-weight: var(--fw-semibold); }
 .usage-list > div { display: flex; justify-content: space-between; padding: var(--space-6) 0; border-bottom: 1px solid var(--border); }
 .usage-list strong { font-weight: var(--fw-medium); }
 .conflict-banner, .manager-message { margin-top: var(--space-5); padding: var(--space-4) var(--space-5); border-left: 2px solid var(--warning); color: var(--text-secondary); }

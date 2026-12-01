@@ -44,7 +44,7 @@ const collapsedPackages = ref(new Set())
 const errorMessage = computed(() => stale.value ? t('environments.pool.errors.stale') : error.value)
 const rows = computed(() => groupSkillVersions(filterResources(props.document, { kind: 'skill', search: search.value }))
   .flatMap((group) => group.versions.map((skill) => ({ ...skill, usage: skillResourceUsage(props.document, skill.id) }))))
-const groupedSkills = computed(() => skillPackageGroups(props.document, search.value))
+const groupedSkills = computed(() => skillPackageGroups(props.document, search.value, t))
 const packageRows = computed(() => groupedSkills.value.packages.map((skillPackage) => ({
   ...skillPackage,
   members: skillPackage.members.map((member) => member.skill
@@ -147,10 +147,10 @@ function togglePackage(id) {
           <template v-for="skillPackage in packageRows" :key="skillPackage.id">
             <div class="skill-row skill-package-row" role="row">
               <span role="cell" class="skill-package-title">
-                <button class="skill-package-toggle" type="button" :title="t(packageExpanded(skillPackage.id) ? 'environments.resources.collapsePackage' : 'environments.resources.expandPackage', { name: skillPackage.name })" :aria-label="t(packageExpanded(skillPackage.id) ? 'environments.resources.collapsePackage' : 'environments.resources.expandPackage', { name: skillPackage.name })" :aria-expanded="packageExpanded(skillPackage.id)" @click="togglePackage(skillPackage.id)">
+                <button class="skill-package-toggle" type="button" :title="t(packageExpanded(skillPackage.id) ? 'environments.resources.collapsePackage' : 'environments.resources.expandPackage', { name: skillPackage.displayName })" :aria-label="t(packageExpanded(skillPackage.id) ? 'environments.resources.collapsePackage' : 'environments.resources.expandPackage', { name: skillPackage.displayName })" :aria-expanded="packageExpanded(skillPackage.id)" @click="togglePackage(skillPackage.id)">
                   <AppIcon :icon="packageExpanded(skillPackage.id) ? ChevronDown : ChevronRight" :size="14" />
                 </button>
-                <strong :title="skillPackage.name">{{ skillPackage.name }}</strong>
+                <strong :title="skillPackage.displayName">{{ skillPackage.displayName }}</strong>
               </span>
               <code role="cell" :title="skillPackage.source">{{ skillPackage.source }}</code>
               <code role="cell" :title="skillPackage.version">{{ skillPackage.version || '—' }}</code>
@@ -197,7 +197,7 @@ function togglePackage(id) {
 .resource-pool { width: 100%; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .resource-segments { display: flex; gap: var(--space-2); flex: 0 0 auto; padding: var(--space-5) var(--space-6); border-bottom: 1px solid var(--border); }
 .resource-segments button { min-width: 0; border: 1px solid transparent; border-radius: var(--radius-sm); padding: var(--space-3) var(--space-5); background: transparent; color: var(--text-muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
-.resource-segments button.active { color: var(--text); background: var(--elevated); border-color: var(--border); }
+.resource-segments button.active { color: var(--selection-fg); background: var(--selection-bg); border-color: var(--selection-border); font-weight: var(--fw-semibold); }
 .resource-skills { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .resource-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); padding: var(--space-5) var(--space-6); }
 .resource-search { flex: 1; min-width: 100px; display: flex; align-items: center; gap: var(--space-3); }

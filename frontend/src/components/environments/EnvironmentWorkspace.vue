@@ -45,9 +45,10 @@ import {
   StartEnvironmentScan,
 } from '../../../wailsjs/go/main/App'
 import { EventsOff, EventsOn } from '../../../wailsjs/runtime/runtime'
-import { codexModelSuggestions, isEnvironmentStaleError, normalizeEnvironmentDocument, canApplyTarget, normalizeTargetView } from '../../projectEnvironmentUi.js'
+import { codexModelSuggestions, environmentResourceSummary, isEnvironmentStaleError, normalizeEnvironmentDocument, canApplyTarget, normalizeTargetView } from '../../projectEnvironmentUi.js'
 
 const { t, locale } = useI18n()
+const emit = defineEmits(['summary'])
 
 const document = ref(normalizeEnvironmentDocument())
 const state = ref({ version: 1, ruleScans: [], repositories: [] })
@@ -90,6 +91,11 @@ const targetErrorMessage = computed(() => isEnvironmentStaleError(targetError.va
 const applyResults = ref([])
 const planning = ref(false)
 const applying = ref(false)
+const headerSummary = computed(() => ({
+  ...environmentResourceSummary(document.value, plans.value, applyResults.value),
+  phase: applying.value ? 'applying' : scanStarting.value || scanID.value || unifiedResourceScan.value ? 'scanning' : planning.value ? 'planning' : loading.value ? 'loading' : error.value || targetError.value || settingsScanError.value || skillScanError.value ? 'error' : 'ready',
+}))
+watch(headerSummary, (summary) => emit('summary', summary), { immediate: true })
 const modelSuggestions = computed(() => codexModelSuggestions(document.value, plans.value))
 
 const views = [

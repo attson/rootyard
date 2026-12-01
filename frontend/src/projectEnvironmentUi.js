@@ -290,7 +290,13 @@ export function groupSkillVersions(skills = []) {
   }))
 }
 
-export function skillPackageGroups(document, search = '') {
+export function skillPackageDisplayName(skillPackage = {}, translate = (key) => key) {
+  return skillPackage.source === 'codex:system'
+    ? translate('environments.resources.codexBuiltInSkills')
+    : skillPackage.name || ''
+}
+
+export function skillPackageGroups(document, search = '', translate = (key) => key) {
   const { skills, skillPackages } = normalizeEnvironmentDocument(document).config.resources
   const query = String(search || '').trim().toLowerCase()
   const byID = new Map(skills.map((skill) => [skill.id, skill]))
@@ -304,12 +310,14 @@ export function skillPackageGroups(document, search = '') {
     })
     return {
       ...skillPackage,
+      displayName: skillPackageDisplayName(skillPackage, translate),
       members,
       installedCount: members.filter((member) => member.installed).length,
       expectedCount: members.length,
     }
   }).filter((skillPackage) => matches([
     skillPackage.name,
+    skillPackage.displayName,
     skillPackage.source,
     skillPackage.version,
     ...skillPackage.members.flatMap((member) => [member.name, member.skill?.description, member.skill?.contentHash]),
@@ -543,6 +551,19 @@ export function environmentSummary(document, state = {}, plans = []) {
   }
 }
 
+export function environmentResourceSummary(document, plans = [], results = []) {
+  const { config } = normalizeEnvironmentDocument(document)
+  const applied = new Set(results.filter((result) => ['success', 'unchanged'].includes(valueFor(result, 'status', 'Status', '')))
+    .map((result) => valueFor(result, 'targetId', 'TargetID', '')).filter(Boolean))
+  return {
+    settings: config.pool.items.length,
+    skills: config.resources.skills.length,
+    presets: config.presets.length,
+    targets: config.targets.length,
+    changes: planChangeCount(plans.filter((plan) => !applied.has(valueFor(valueFor(plan, 'target', 'Target', {}), 'id', 'ID', '')))),
+  }
+}
+
 function repositoryID(repository) {
   return valueFor(repository, 'targetId', 'TargetID', '') || valueFor(repository, 'id', 'ID', '')
 }
@@ -642,6 +663,37 @@ export function mergeCodexFields(...layers) {
       result[key] = intent
     }
   }
+  return result
+}
+
+// Preview the layers inherited by a Defaults/Directory Rule draft without materializing overrides.
+export function ruleInheritedFields(document, draft = {}, isDefaults = false) {
+  const { config } = normalizeEnvironmentDocument(document)
+  const result = { git: {}, codex: {} }
+  const items = new Map(config.pool.items.map((item) => [item.id, item]))
+  const add = (fields, source, preset = false) => {
+    for (const adapter of ['git', 'codex']) {
+      for (const [key, raw] of Object.entries(fields?.[adapter] || {})) {
+        let intent = normalizeIntent(raw)
+        if (intent.mode === 'inherit') continue
+        if (preset && intent.mode === 'set' && intent.poolItemId) {
+          const item = items.get(intent.poolItemId)
+          if (!item || item.adapter !== adapter || item.field !== key) continue
+          intent = { mode: 'set', value: item.value }
+        }
+        result[adapter][key] = { intent, source }
+      }
+    }
+  }
+  const addPreset = (id) => {
+    const preset = config.presets.find((item) => item.id === id)
+    if (preset) add(preset, { kind: 'preset', id: preset.id, name: preset.name }, true)
+  }
+  if (!isDefaults) {
+    addPreset(config.defaults.presetId)
+    add(config.defaults, { kind: 'defaults', id: 'defaults' })
+  }
+  addPreset(draft.presetId)
   return result
 }
 

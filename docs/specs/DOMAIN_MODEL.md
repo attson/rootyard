@@ -282,9 +282,10 @@ and request-scoped session fields. Manual scope binding bypasses these inherited
 A resource scan imports selected supported Settings/Skills and may return **pending Application Scope
 candidates**. Candidates are session-local suggestions, not durable scopes. Explicit acceptance registers a candidate
 and imports only its checked Skills under the expected revision; dismissal makes no persistent change.
-Scan roots, selected built-ins, registered directories and bounded recursive roots are explicit inputs.
-Selecting user-global Skills scans both configured user sources, while repository traversal discovers only
-repository-native `.agents/skills` directories.
+Resource scans always include configured user-global Skill sources and every registered directory scope.
+The machine-wide source is included only when its native directory exists. Additional recorded folders are
+optional inputs, and their bounded recursive traversal defaults to depth three. Repository traversal discovers
+only repository-native `.agents/skills` directories.
 
 A **TargetPlan** binds a config revision, target identity, effective Preset, ordered Setting plans and one
 Skill plan to a content fingerprint. It includes warnings, blockers and `authorizationRequired`. Preview

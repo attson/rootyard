@@ -16,6 +16,7 @@ const props = defineProps({
   modelValue: { type: Object, default: () => ({}) },
   modelSuggestions: { type: Array, default: () => [] },
   effectiveFields: { type: Object, default: null },
+  inheritedFields: { type: Object, default: () => ({}) },
 })
 const emit = defineEmits(['update:modelValue'])
 const rows = computed(() => codexFieldRows(props.modelValue))
@@ -29,7 +30,9 @@ function suggestions(row) {
 }
 
 function setMode(key, mode) {
-  emit('update:modelValue', editFieldMode(props.modelValue, key, mode))
+  const next = editFieldMode(props.modelValue, key, mode)
+  if (mode === 'set' && !props.modelValue[key]?.value && props.inheritedFields[key]?.intent.mode === 'set') next[key].value = props.inheritedFields[key].intent.value
+  emit('update:modelValue', next)
 }
 
 function setValue(key, value) {
@@ -54,12 +57,16 @@ function setValue(key, value) {
         :value="row.intent.mode"
         @change="setMode(row.key, $event.target.value)"
       >
-        <option value="inherit">{{ t('environments.fields.notManaged') }}</option>
+        <option value="inherit">{{ t(inheritedFields[row.key] ? 'environments.fields.inherit' : 'environments.fields.notManaged') }}</option>
         <option value="set">{{ t('environments.fields.set') }}</option>
         <option value="clear">{{ t('environments.fields.clear') }}</option>
       </select>
+      <div v-if="row.intent.mode === 'inherit' && inheritedFields[row.key]" class="inherited-value">
+        <code>{{ inheritedFields[row.key].intent.mode === 'clear' ? t('environments.fields.clear') : inheritedFields[row.key].intent.value }}</code>
+        <small>{{ inheritedFields[row.key].source.kind === 'preset' ? t('environments.fields.inheritedFromPreset', { name: inheritedFields[row.key].source.name }) : t('environments.fields.inheritedFromDefaults') }}</small>
+      </div>
       <select
-        v-if="row.control === 'select'"
+        v-else-if="row.control === 'select'"
         :aria-label="t('environments.fields.valueLabel', { field: t(row.labelKey) })"
         :disabled="row.intent.mode !== 'set'"
         :value="row.intent.value"
@@ -94,6 +101,9 @@ function setValue(key, value) {
 select, input { width: 100%; min-width: 0; height: 30px; box-sizing: border-box; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--input-bg, var(--elevated)); color: var(--text); font: inherit; padding: 0 var(--space-4); }
 select:disabled, input:disabled { opacity: .45; }
 .codex-value-control { min-width: 0; }
+.inherited-value { min-width: 0; display: grid; gap: var(--space-1); padding-block: var(--space-3); }
+.inherited-value code { color: var(--text-secondary); font-size: var(--fs-xs); overflow-wrap: anywhere; }
+.inherited-value small { color: var(--text-muted); font-size: var(--fs-xs); overflow-wrap: anywhere; }
 @media (max-width: 800px) {
   .codex-field-row { grid-template-columns: minmax(0, 1fr) 112px; padding: var(--space-4) 0; }
   .codex-field-row > :last-child { grid-column: 1 / -1; }

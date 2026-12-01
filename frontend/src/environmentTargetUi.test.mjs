@@ -5,6 +5,7 @@ import * as vue from 'vue'
 import { createI18n, useI18n } from 'vue-i18n'
 import * as icons from 'lucide-vue-next'
 import * as ui from './projectEnvironmentUi.js'
+import * as skillFileBrowser from './skillFileBrowser.js'
 import en from './i18n/messages/en.js'
 import zhCN from './i18n/messages/zh-CN.js'
 import { compileComponent, mountVueComponent } from './testUtils/vueComponentHarness.mjs'
@@ -19,7 +20,7 @@ function compile(name, external = {}, cache = new Map()) {
   assert.ok(fs.existsSync(url), `${name} implements target workflow`)
   if (cache.has(url.href)) return cache.get(url.href)
   const source = fs.readFileSync(url, 'utf8')
-  const deps = { vue: { ...vue, Transition: { inheritAttrs: false, setup: (_, { slots }) => () => slots.default?.() } }, 'vue-i18n': { useI18n }, 'lucide-vue-next': icons, '../../projectEnvironmentUi.js': ui, ...external }
+  const deps = { vue: { ...vue, Transition: { inheritAttrs: false, setup: (_, { slots }) => () => slots.default?.() } }, 'vue-i18n': { useI18n }, 'lucide-vue-next': icons, '../../projectEnvironmentUi.js': ui, '../../skillFileBrowser.js': skillFileBrowser, '../../../wailsjs/runtime/runtime': { BrowserOpenURL() {} }, ...external }
   for (const [, path] of source.matchAll(/import \w+ from '([^']+\.vue)'/g)) deps[path] = compile(new URL(path, url).pathname.split('/components/')[1], external, cache)
   const result = compileComponent(source, deps); cache.set(url.href, result); return result
 }
@@ -53,6 +54,22 @@ test('application scope navigation and drawer expose effective and discovery loc
     assert.match(host.visibleText(), /\/user\/skills/)
     assert.match(host.visibleText(), /Discovery source/)
     assert.match(host.visibleText(), /\/codex\/skills/)
+  } finally { host.unmount() }
+})
+
+test('workspace reports resource counts and active operations to the shell header', async () => {
+  const { host } = await workspace()
+  const summaries = []
+  host.props.onSummary = (summary) => summaries.push(summary)
+  try {
+    host.state.applying = true; await flush()
+    assert.equal(summaries.at(-1)?.phase, 'applying')
+    assert.equal(summaries.at(-1)?.skills, 1)
+    assert.equal(summaries.at(-1)?.presets, 1)
+    host.state.applying = false
+    host.state.plans = [targetPlan()]; await flush()
+    assert.equal(summaries.at(-1)?.changes, 4)
+    assert.equal(summaries.at(-1)?.phase, 'ready')
   } finally { host.unmount() }
 })
 

@@ -173,7 +173,7 @@ func (s *Service) ScanResources(ctx context.Context, request ResourceScanRequest
 		if systemContainer {
 			recognizedPackages = append(recognizedPackages, recognizedSkillPackage{
 				ID:      stableSkillPackageID("codex:system"),
-				Name:    "Codex System Skills",
+				Name:    "Codex Built-in Skills",
 				Source:  "codex:system",
 				Members: systemMembers,
 			})
@@ -193,7 +193,13 @@ func (s *Service) ScanResources(ctx context.Context, request ResourceScanRequest
 		return ctx.Err()
 	}
 	for _, target := range doc.Config.Targets {
-		include := target.Kind == TargetUser && request.IncludeUser || target.Kind == TargetSystem && request.IncludeSystem || target.Kind == TargetDirectory && selected[target.ID]
+		systemDirectoryExists := false
+		if target.Kind == TargetSystem {
+			if info, err := os.Stat(target.Path); err == nil {
+				systemDirectoryExists = info.IsDir()
+			}
+		}
+		include := target.Kind == TargetUser && request.IncludeUser || target.Kind == TargetSystem && systemDirectoryExists || target.Kind == TargetDirectory && selected[target.ID]
 		if !include {
 			continue
 		}

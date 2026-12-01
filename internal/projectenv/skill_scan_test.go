@@ -48,13 +48,13 @@ func TestResourceScanIncludesBuiltInsAndRegisteredTargets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result := scanResources(t, s, ResourceScanRequest{Revision: doc.Revision, IncludeUser: true, IncludeSystem: true, TargetIDs: []string{doc.Config.Targets[2].ID}})
+	result := scanResources(t, s, ResourceScanRequest{Revision: doc.Revision, IncludeUser: true, TargetIDs: []string{doc.Config.Targets[2].ID}})
 	if len(result.Imported) != 3 || len(result.Candidates) != 0 || len(result.Warnings) != 0 {
 		t.Fatalf("scan: %+v", result)
 	}
 	after, _ := s.GetDocument(context.Background())
 	result = scanResources(t, s, ResourceScanRequest{Revision: after.Revision, IncludeUser: true})
-	if len(result.Existing) != 1 || len(result.Imported) != 0 {
+	if len(result.Existing) != 2 || len(result.Imported) != 0 {
 		t.Fatalf("repeat scope: %+v", result)
 	}
 	state, err := s.State(context.Background())
@@ -118,7 +118,7 @@ func TestResourceScanExpandsMarkedCodexSystemSkillContainer(t *testing.T) {
 		t.Fatalf("recognized packages = %+v", result.SkillPackages)
 	}
 	pkg := result.SkillPackages[0]
-	if pkg.Source != "codex:system" || pkg.Name != "Codex System Skills" || pkg.Version != "" || len(pkg.Members) != 1 || pkg.Members[0].Name != "openai-docs" || pkg.Members[0].SkillID != result.Imported[0].ID {
+	if pkg.Source != "codex:system" || pkg.Name != "Codex Built-in Skills" || pkg.Version != "" || len(pkg.Members) != 1 || pkg.Members[0].Name != "openai-docs" || pkg.Members[0].SkillID != result.Imported[0].ID {
 		t.Fatalf("Codex package = %+v", pkg)
 	}
 	after, err := s.GetDocument(context.Background())

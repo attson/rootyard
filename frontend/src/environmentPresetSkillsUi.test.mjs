@@ -5,6 +5,7 @@ import * as vue from 'vue'
 import { createI18n, useI18n } from 'vue-i18n'
 import * as icons from 'lucide-vue-next'
 import * as ui from './projectEnvironmentUi.js'
+import * as skillFileBrowser from './skillFileBrowser.js'
 import en from './i18n/messages/en.js'
 import zhCN from './i18n/messages/zh-CN.js'
 import { compileComponent, mountVueComponent } from './testUtils/vueComponentHarness.mjs'
@@ -29,7 +30,7 @@ function compile(name, cache = new Map(), external = {}) {
   if (cache.has(url.href)) return cache.get(url.href)
   assert.ok(fs.existsSync(url), `${name} implements the Skills editor`)
   const source = fs.readFileSync(url, 'utf8')
-  const deps = { vue, 'vue-i18n': { useI18n }, 'lucide-vue-next': icons, '../../projectEnvironmentUi.js': ui, ...external }
+  const deps = { vue, 'vue-i18n': { useI18n }, 'lucide-vue-next': icons, '../../projectEnvironmentUi.js': ui, '../../skillFileBrowser.js': skillFileBrowser, '../../../wailsjs/runtime/runtime': { BrowserOpenURL() {} }, ...external }
   for (const [, path] of source.matchAll(/import \w+ from '([^']+\.vue)'/g)) {
     const childUrl = new URL(path, url)
     deps[path] = compile(childUrl.pathname.split('/components/')[1], cache, external)
@@ -105,6 +106,21 @@ test('Skill Package selection emits only exact installed member IDs', async () =
   } finally { host.unmount() }
 })
 
+// Production break: persisted Codex package names remain in English and expose obsolete system terminology.
+test('Codex built-in Skill Package name follows the active locale', async () => {
+  const codexPackage = [{ ...packages[0], name: 'Codex System Skills', source: 'codex:system' }]
+  const { host, i18n } = mountSkills(['build'], codexPackage)
+  try {
+    assert.ok(input(host, 'Include package Codex Built-in Skills'))
+    assert.match(host.visibleText(), /Codex Built-in Skills/)
+    assert.doesNotMatch(host.visibleText(), /Codex System Skills/)
+    i18n.global.locale.value = 'zh-CN'; await flush()
+    assert.ok(input(host, '包含技能包 Codex 内置 Skills'))
+    assert.match(host.visibleText(), /Codex 内置 Skills/)
+    assert.doesNotMatch(host.visibleText(), /Codex System Skills/)
+  } finally { host.unmount() }
+})
+
 test('Preset Save expands package selection without sending package identifiers', async () => {
   const { host, saves } = mountManager(['build'], packages)
   try {
@@ -127,8 +143,9 @@ test('Skills editor groups versions by name and searches complete name groups', 
     input(host, 'Search Skills').props['onUpdate:modelValue'](' REVIEW ')
     await flush()
     assert.doesNotMatch(host.visibleText(), /Build projects/)
-    assert.match(host.visibleText(), /1234567890ab/)
-    assert.match(host.visibleText(), /fedcba987654/)
+    assert.match(host.visibleText(), /First review/)
+    assert.match(host.visibleText(), /Second review/)
+    assert.doesNotMatch(host.visibleText(), /1234567890ab|fedcba987654/)
     assert.match(host.visibleText(), /2 files/)
     input(host, 'Search Skills').props['onUpdate:modelValue']('Second review')
     await flush()
@@ -145,7 +162,7 @@ test('keyboard radio selection exposes exact version checked state and full acce
     assert.ok(first); assert.ok(second)
     assert.equal(first.props.type, 'radio')
     assert.equal(first.props.name, second.props.name)
-    assert.notEqual(first.props.name, input(host, 'Build · bbbbbbbbbbbb').props.name)
+    assert.ok(!input(host, 'Build · bbbbbbbbbbbb'), 'single-version Skills need only one checkbox')
     assert.equal(first.props.checked, true)
     assert.equal(second.props.checked, false)
     assert.equal(second.props.disabled, false)
@@ -155,7 +172,24 @@ test('keyboard radio selection exposes exact version checked state and full acce
     assert.deepEqual(updates.at(-1), ['build', 'review-b'])
     assert.equal(first.props.checked, false)
     assert.equal(second.props.checked, true)
-    assert.match(host.visibleText(), /fedcba987654/)
+    assert.match(host.visibleText(), /Second review/)
+  } finally { host.unmount() }
+})
+
+test('single-version Skills use one compact row while content conflicts have a warning and version choices', async () => {
+  const { host, i18n } = mountSkills()
+  try {
+    const build = input(host, 'Include Build')
+    assert.equal(build.props.type, 'checkbox')
+    assert.ok(!input(host, 'Build · bbbbbbbbbbbb'))
+    assert.doesNotMatch(host.visibleText(), /bbbbbbbbbbbb/)
+    assert.match(host.visibleText(), /Build projects/)
+    const warning = host.find((e) => e.props.title === 'Review has 2 versions with different content. Select one version.')
+    assert.ok(warning)
+    assert.equal(warning.props.tabindex, '0', 'the conflict tooltip must also be available to keyboard users')
+    assert.ok(input(host, 'Review · 1234567890ab'))
+    i18n.global.locale.value = 'zh-CN'; await flush()
+    assert.ok(host.find((e) => e.props.title === 'Review 存在 2 个内容不同的版本，请选择其中一个。'))
   } finally { host.unmount() }
 })
 

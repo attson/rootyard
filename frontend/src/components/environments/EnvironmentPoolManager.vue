@@ -567,7 +567,7 @@ watch(selected, async (next) => {
 .pool-status-tabs button { height: 28px; border: 1px solid var(--border); background: transparent; color: var(--text-muted); font: inherit; font-size: var(--fs-xs); cursor: pointer; }
 .pool-status-tabs button:first-child { border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
 .pool-status-tabs button:last-child { border-left: 0; border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
-.pool-status-tabs button.active { background: var(--elevated); color: var(--text); }
+.pool-status-tabs button.active { background: var(--selection-bg); color: var(--selection-fg); box-shadow: inset 0 -2px var(--selection-border); font-weight: var(--fw-semibold); }
 .pool-filters { min-width: 0; flex: 1; display: grid; grid-template-columns: repeat(3, minmax(120px, 1fr)); gap: var(--space-3); }
 .pool-filters select { min-width: 0; width: 100%; height: 28px; padding: 0 var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--elevated); color: var(--text); font: inherit; font-size: var(--fs-xs); box-sizing: border-box; }
 .pool-feedback { display: grid; gap: var(--space-3); padding: var(--space-4) var(--space-6); border-bottom: 1px solid var(--border); }

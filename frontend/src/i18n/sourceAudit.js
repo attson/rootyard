@@ -8,6 +8,7 @@ export const AUDITED_UI_FILES = [
   'components/environments/CodexEnvironmentFieldEditor.vue',
   'components/environments/EnvironmentDiffPanel.vue',
   'components/environments/EnvironmentFieldEditor.vue',
+  'components/environments/EnvironmentHeaderStatus.vue',
   'components/environments/EnvironmentOverview.vue',
   'components/environments/EnvironmentPoolAddToPresetDialog.vue',
   'components/environments/EnvironmentPoolItemDialog.vue',

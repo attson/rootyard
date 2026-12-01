@@ -72,11 +72,12 @@ onBeforeUnmount(() => releaseFocus())
   </div>
 </template>
 <style scoped>
-.target-drawer-mask { position: absolute; inset: 0; z-index: var(--z-modal); background: var(--overlay); }
-.target-drawer { box-sizing: border-box; position: absolute; inset: 0 0 0 auto; width: min(440px, 100%); min-width: 0; display: flex; flex-direction: column; background: var(--surface); border-left: 1px solid var(--border); box-shadow: var(--shadow-lg); }
-header, footer { display: flex; justify-content: space-between; align-items: center; gap: var(--space-4); padding: var(--space-5) var(--space-6); border-bottom: 1px solid var(--border); }
+.target-drawer-mask { position: fixed; inset: 0; z-index: var(--z-modal); background: var(--overlay); }
+.target-drawer { box-sizing: border-box; position: absolute; inset: 0 0 0 auto; width: min(520px, 100%); min-width: 0; display: flex; flex-direction: column; background: var(--surface); border-left: 1px solid var(--border); box-shadow: var(--shadow-lg); }
+header, footer { display: flex; flex-shrink: 0; justify-content: space-between; align-items: center; gap: var(--space-4); padding: var(--space-5) var(--space-6); border-bottom: 1px solid var(--border); }
 footer { border-top: 1px solid var(--border); border-bottom: 0; }
-.drawer-body { min-height: 0; min-width: 0; padding: var(--space-6); overflow: auto; display: flex; flex-direction: column; gap: var(--space-5); }
+.drawer-body { flex: 1; min-height: 0; min-width: 0; padding: var(--space-6); overflow: auto; display: flex; flex-direction: column; gap: var(--space-5); }
+.drawer-body > * { flex-shrink: 0; }
 code, .detail-line > span:last-child, .resource-row > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 label { display: grid; gap: var(--space-3); color: var(--text-secondary); font-size: var(--fs-sm); }
 input, select { box-sizing: border-box; width: 100%; min-width: 0; height: 30px; padding: 0 var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--elevated); color: var(--text); }

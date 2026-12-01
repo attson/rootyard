@@ -185,6 +185,10 @@ Applicable to `EnvironmentWorkspace.vue`, `components/environments/*`, and
    Resource Pool, Presets, Directory Rules, and Application Scopes. It is not a settings modal or a
    launcher-project subview. Projects / Containers / Environments top-level navigation remains ahead
    of page-specific summary content.
+   While Environments is active, the shell header shows live Settings/Skills, Preset and Application Scope
+   counts plus loading, scan, preview, apply, ready or error status. Pending counts refer to unapplied
+   displayed changes; successful Scope results leave that count. Compact widths hide secondary counts
+   while preserving operation status and the complete summary in a tooltip.
 2. Vue calls generated Wails bindings for document/state access, CRUD, scans, planning, doctor, and
    apply. It may subscribe to `projectenv:scan-progress` and `projectenv:scan-complete`; it must not
    read environment files, walk directories, or invoke native environment tools.
@@ -220,6 +224,11 @@ Applicable to `EnvironmentWorkspace.vue`, `components/environments/*`, and
    additive directory-scope synchronization without overwriting or removing existing scope configuration.
 7. Preset, Global Defaults, and Directory Rule field areas use compact `Git` and `Codex` sub-tabs.
    Model/reasoning controls accept non-empty free-form values; fixed Codex enums use selects.
+   Selected segmented options use semantic selection colors and a bottom indicator in both themes.
+   Defaults/Rule editors expand Preset pool references for display and show inherited values with their
+   Preset/default source. Choosing a Preset never copies values into inline overrides; explicit `set`
+   and `clear` intents retain their existing precedence. Changing to `set` can initialize from the
+   displayed inherited value.
 8. Preview groups by Application Scope and then Settings/Skills, showing provider, native path, exact per-key source,
    current value, operation, desired value, warnings, blockers, and Codex native diff lines. Apply
    receives those displayed TargetPlans unchanged, including Skill add/replace/archive/unchanged rows.
@@ -237,12 +246,25 @@ Applicable to `EnvironmentWorkspace.vue`, `components/environments/*`, and
    locally, and resets to the default proportions on double-click. At 680px and below, the fixed compact
    grid replaces saved proportions and hides the resize controls.
 
-11. Skills show name/description, hash, inventory and live Preset/Application Scope usage. The detail drawer renders
-    raw SKILL.md as text (never executable HTML), grouped files and an explicit artifact-open action.
-    Presets select an exact Skill set; adding/removing choices is a config-only save. Scan dialogs expose
-    user/system/registered scopes, one-time folders and bounded depth, followed by explicit candidate
-    registration/Skill selection. Dialog, Skill, and Application Scope drawers trap keyboard focus, close with Escape,
+11. Skills show name/description, hash, inventory and live Preset/Application Scope usage. The detail drawer keeps
+    metadata above a read-only file browser built from the authoritative artifact inventory. Its collapsible
+    directory list and source pane scroll independently, with SKILL.md selected by default; compact screens
+    stack the list above the preview. Markdown opens in rendered preview mode with an explicit source
+    toggle; frontmatter remains in source while metadata stays above the browser. Raw HTML stays escaped,
+    remote images are not loaded, and relative links select only listed files inside the same Skill.
+    External HTTP(S)/mailto links use the native browser action. File reads use the bounded Skill read binding, show loading/error/retry
+    states and ignore stale responses after selection, Skill changes or unmount. Text is rendered as source
+    (never executable HTML); known media/binary paths and detected binary content show an unsupported-preview
+    message and an explicit artifact-open action. Metadata wraps long hashes; usage expands below the browser.
+    Preset Skill selection uses one compact checkbox/name/description/file-count row per Skill. Hashes
+    are hidden from normal rows; same-name content variants show a focusable warning with a tooltip and
+    exact-version radios identified by version number (full hashes remain in tooltips/accessible labels).
+    Presets select an exact Skill set; adding/removing choices is a config-only save. Scan dialogs automatically
+    include native and registered sources, offer extra folders and bounded depth under advanced options, then
+    show results with candidate registration/Skill selection. Dialog, Skill, and Application Scope drawers trap keyboard focus, close with Escape,
     and restore focus to the activating control. Controls have translated accessible names.
+    The Application Scope drawer overlays the full viewport independently of the target-list/diff grid;
+    its body scrolls while its header and action footer retain their heights.
 12. Git/Codex segmented controls, inherit/set/clear selectors, and Skill version radios expose their
     selected state and support keyboard selection. Codex model suggestions include nested TargetPlan.settingPlans. Both locales
     (`zh-CN`, `en`) and light/dark themes must be checked at 1440x900, 1024x768 and 640x800 with no

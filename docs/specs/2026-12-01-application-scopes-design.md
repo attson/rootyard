@@ -83,8 +83,9 @@ revision and cannot immediately create a stale write.
 - Built-in labels: user global and system global.
 - Drawer: scope details, native locations with role labels, Preset binding, effective source, Resources,
   issues, and history.
-- Scan dialog: `User-level Skills` and `System-level Skills` under Scan Scope. It does not call these entries
-  Targets.
+- Scan dialog: user-native Skills and registered directory scopes are automatic. The machine-wide Skill source
+  is automatic only when its native directory exists. The primary controls manage additional folders and start
+  the scan; bounded recursion depth remains under collapsed advanced options.
 
 No explanatory onboarding panel is added. Existing icon controls and drawer interaction remain unchanged.
 

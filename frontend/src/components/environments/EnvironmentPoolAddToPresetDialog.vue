@@ -106,7 +106,7 @@ watch(() => [targetMode.value, selectedPresetID.value], () => { confirmReplaceme
 .target-tabs { display: grid; grid-template-columns: 1fr 1fr; }
 .target-tabs button { height: 30px; border: 1px solid var(--border); background: transparent; color: var(--text-muted); font: inherit; cursor: pointer; }
 .target-tabs button + button { border-left: 0; }
-.target-tabs button.active { background: var(--elevated); color: var(--text); }
+.target-tabs button.active { background: var(--selection-bg); color: var(--selection-fg); box-shadow: inset 0 -2px var(--selection-border); font-weight: var(--fw-semibold); }
 .add-preset-dialog > label { display: grid; gap: var(--space-3); color: var(--text-muted); font-size: var(--fs-xs); }
 .add-preset-dialog input, .add-preset-dialog select { width: 100%; min-width: 0; padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--elevated); color: var(--text); font: inherit; box-sizing: border-box; }
 .selected-items, .preset-conflicts { display: grid; gap: var(--space-3); padding: var(--space-5); border: 1px solid var(--border); color: var(--text-secondary); font-size: var(--fs-sm); }

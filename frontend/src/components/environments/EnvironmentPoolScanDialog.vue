@@ -1,6 +1,6 @@
 <script setup>
 import { onBeforeUnmount, computed, ref, watch } from 'vue'
-import { CircleCheck, CircleDashed, CircleX, FolderPlus, LoaderCircle, Radar, Trash2, TriangleAlert, X } from 'lucide-vue-next'
+import { CircleCheck, CircleDashed, CircleX, FolderPlus, LoaderCircle, Radar, SlidersHorizontal, Trash2, TriangleAlert, X } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
 import { activateDialogFocus } from '../../projectEnvironmentUi.js'
 import AppButton from '../ui/AppButton.vue'
@@ -31,18 +31,15 @@ const dialogRef = ref(null)
 const phaseIcons = { pending: CircleDashed, running: LoaderCircle, complete: CircleCheck, failed: CircleX, canceled: CircleX, idle: CircleDashed }
 
 const roots = ref([])
-const includeUser = ref(true)
-const includeSystem = ref(false)
-const selectedTargets = ref(new Set())
 const maxDepth = ref(3)
+const advancedOpen = ref(false)
 const directoryTargets = computed(() => props.targets.filter((target) => target.kind === 'directory'))
 const selectedRoots = ref(new Set())
 const loading = ref(false)
 const submitting = ref(false)
 const error = ref('')
 const canScan = computed(() => !loading.value && !submitting.value && !props.scanning && (
-  roots.value.some((root) => root.available && selectedRoots.value.has(root.path)) ||
-  (props.resourceMode && (includeUser.value || includeSystem.value || selectedTargets.value.size > 0))
+  props.resourceMode || roots.value.some((root) => root.available && selectedRoots.value.has(root.path))
 ))
 const dialogTitle = computed(() => props.runStarted
   ? t(props.scanning ? 'environments.resources.scanRun.progressTitle' : 'environments.resources.scanRun.resultTitle')
@@ -111,10 +108,8 @@ async function load() {
   if (!props.open) return
   loading.value = true
   error.value = ''
-  includeUser.value = true
-  includeSystem.value = false
   maxDepth.value = 3
-  selectedTargets.value = new Set(directoryTargets.value.map((target) => target.id))
+  advancedOpen.value = false
   try {
     const loaded = normalizedRoots(await props.loadRoots())
     roots.value = loaded
@@ -133,13 +128,6 @@ function toggleRoot(root) {
   if (next.has(root)) next.delete(root)
   else next.add(root)
   selectedRoots.value = next
-}
-
-function toggleTarget(id) {
-  const next = new Set(selectedTargets.value)
-  if (next.has(id)) next.delete(id)
-  else next.add(id)
-  selectedTargets.value = next
 }
 
 async function addOneTimeFolder() {
@@ -179,9 +167,9 @@ async function submit() {
     if (props.resourceMode) {
       const depth = Number(maxDepth.value)
       emit('scan', {
-        includeUser: includeUser.value,
-        includeSystem: includeSystem.value,
-        targetIds: directoryTargets.value.filter((target) => selectedTargets.value.has(target.id)).map((target) => target.id),
+        includeUser: true,
+        includeSystem: false,
+        targetIds: directoryTargets.value.map((target) => target.id),
         roots: selectedPaths,
         maxDepth: Number.isFinite(depth) ? Math.max(1, Math.min(6, Math.trunc(depth))) : 3,
       })
@@ -211,11 +199,12 @@ onBeforeUnmount(() => releaseFocus())
       </header>
 
       <template v-if="!runStarted">
-      <div v-if="resourceMode" class="pool-scan-targets">
-        <label><input v-model="includeUser" type="checkbox" :disabled="scanning || submitting" :aria-label="t('environments.pool.scanDialog.user')">{{ t('environments.pool.scanDialog.user') }}</label>
-        <label><input v-model="includeSystem" type="checkbox" :disabled="scanning || submitting" :aria-label="t('environments.pool.scanDialog.system')">{{ t('environments.pool.scanDialog.system') }}</label>
-        <label v-for="target in directoryTargets" :key="target.id" class="pool-scan-target"><input type="checkbox" :checked="selectedTargets.has(target.id)" :disabled="scanning || submitting" :aria-label="t('environments.pool.scanDialog.selectTarget', { path: target.path })" @change="toggleTarget(target.id)"><code :title="target.path">{{ target.name || target.path }}</code><span>{{ t('environments.pool.scanDialog.registered') }}</span></label>
-        <label class="pool-scan-depth">{{ t('environments.pool.scanDialog.depth') }}<input v-model.number="maxDepth" type="number" min="1" max="6" :disabled="scanning || submitting" :aria-label="t('environments.pool.scanDialog.depth')"></label>
+      <div v-if="resourceMode" class="pool-scan-advanced">
+        <AppButton size="sm" :aria-expanded="advancedOpen" :aria-label="t('environments.pool.scanDialog.advanced')" :disabled="scanning || submitting" @click="advancedOpen = !advancedOpen">
+          <template #icon><AppIcon :icon="SlidersHorizontal" :size="14" /></template>
+          {{ t('environments.pool.scanDialog.advanced') }}
+        </AppButton>
+        <label v-if="advancedOpen" class="pool-scan-depth">{{ t('environments.pool.scanDialog.depth') }}<input v-model.number="maxDepth" type="number" min="1" max="6" :disabled="scanning || submitting" :aria-label="t('environments.pool.scanDialog.depth')"></label>
       </div>
 
       <div class="pool-scan-roots" role="group" :aria-label="t('environments.pool.scanDialog.folders')">
@@ -327,10 +316,8 @@ onBeforeUnmount(() => releaseFocus())
 </template>
 
 <style scoped>
-.pool-scan-targets { display: grid; gap: var(--space-4); font-size: var(--fs-sm); }
-.pool-scan-targets label { min-width: 0; display: flex; align-items: center; gap: var(--space-3); }
-.pool-scan-target code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pool-scan-target span { margin-left: auto; color: var(--text-muted); font-size: var(--fs-xs); }
+.pool-scan-advanced { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); font-size: var(--fs-sm); }
+.pool-scan-depth { min-width: 0; display: flex; align-items: center; gap: var(--space-3); }
 .pool-scan-depth input { width: 60px; min-width: 0; padding: var(--space-2); color: var(--text); background: var(--bg); border: 1px solid var(--border); }
 .pool-scan-backdrop { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; padding: var(--space-8); background: rgba(0, 0, 0, .48); }
 .pool-scan-dialog { width: min(620px, 100%); max-height: calc(100vh - 64px); overflow: auto; display: grid; gap: var(--space-6); padding: var(--space-8); border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow-lg); box-sizing: border-box; }

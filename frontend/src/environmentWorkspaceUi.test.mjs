@@ -77,6 +77,7 @@ async function mountResourceWorkspace(overrides = {}, { realResourcePool = false
   const { createI18n, useI18n } = await import('vue-i18n')
   const icons = await import('lucide-vue-next')
   const ui = await import('./projectEnvironmentUi.js')
+  const skillFileBrowser = await import('./skillFileBrowser.js')
   const { compileComponent, mountVueComponent } = await import('./testUtils/vueComponentHarness.mjs')
   const en = (await import('./i18n/messages/en.js')).default
   const zhCN = (await import('./i18n/messages/zh-CN.js')).default
@@ -99,7 +100,7 @@ async function mountResourceWorkspace(overrides = {}, { realResourcePool = false
     async function compileActual(url) {
       if (cache.has(url.href)) return cache.get(url.href)
       const source = await readFile(url, 'utf8')
-      const dependencies = { vue, 'vue-i18n': { useI18n }, 'lucide-vue-next': icons, '../../projectEnvironmentUi.js': ui }
+      const dependencies = { vue, 'vue-i18n': { useI18n }, 'lucide-vue-next': icons, '../../projectEnvironmentUi.js': ui, '../../skillFileBrowser.js': skillFileBrowser, '../../../wailsjs/runtime/runtime': { BrowserOpenURL() {} } }
       for (const [, dependency] of source.matchAll(/import \w+ from '([^']+\.vue)'/g)) dependencies[dependency] = await compileActual(new URL(dependency, url))
       const component = compileComponent(source, dependencies)
       cache.set(url.href, component)

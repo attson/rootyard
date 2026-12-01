@@ -29,6 +29,39 @@ function mountEnvironment(file, props, native = {}, runtime = {}) {
 }
 
 const raw = '  原始 @ {name}|literal /srv/项目\n'
+
+test('choosing a rule preset displays inherited Git and Codex values without copying them into the saved override', async () => {
+  const document = environmentUi.normalizeEnvironmentDocument({ revision: 'rev', config: {
+    resources: { settings: [
+      { id: 'name', adapter: 'git', field: 'user.name', value: 'Company' },
+      { id: 'model', adapter: 'codex', field: 'model', value: 'work-model' },
+    ] }, presets: [{ id: 'work', name: 'Work', git: { 'user.name': { mode: 'set', poolItemId: 'name' } }, codex: { model: { mode: 'set', poolItemId: 'model' } } }],
+  } })
+  const saves = []
+  const host = mountEnvironment('EnvironmentRuleManager.vue', { document, state: {},
+    saveDefaults: async () => document, saveRule: async (draft) => { saves.push(structuredClone(vue.toRaw(draft))); return document },
+    deleteRule: async () => {}, pickDirectory: async () => '', scanRule: async () => {},
+  })
+  try {
+    host.state.createRule()
+    host.state.draft.name = 'Rule'; host.state.draft.path = '/work'
+    host.state.draft.presetId = 'work'
+    await flush()
+    assert.match(host.visibleText(), /Company/)
+    assert.match(host.visibleText(), /Inherited from preset Work/)
+    assert.deepEqual(host.state.draft.git, {})
+    host.state.fieldTab = 'codex'; await flush()
+    assert.match(host.visibleText(), /work-model/)
+    host.state.draft.codex = { model: { mode: 'clear' } }; await flush()
+    assert.doesNotMatch(host.visibleText(), /work-model/)
+    await host.state.save()
+    assert.deepEqual(saves[0].git, {})
+    assert.deepEqual(saves[0].codex, { model: { mode: 'clear' } })
+    host.state.createRule(); host.state.draft.presetId = 'work'; host.state.fieldTab = 'git'; await flush()
+    host.state.draft.presetId = ''; await flush()
+    assert.doesNotMatch(host.visibleText(), /Company|Inherited from preset Work/)
+  } finally { host.unmount() }
+})
 const plan = () => ({
   adapter: 'codex', target: { id: 'target-raw', worktreePath: '/srv/项目', configPath: '/srv/项目/.codex/config.toml' },
   changes: [{ key: 'sandbox_mode', operation: 'replace', current: [{ value: raw }], desired: { mode: 'set', value: 'danger-full-access' }, source: { name: raw } }],
@@ -36,7 +69,7 @@ const plan = () => ({
   blockers: [], nativeDiff: ['-sandbox_mode = "read-only"', '+sandbox_mode = "danger-full-access" # 原始 @ {x}|'],
 })
 
-test('application scope terminology is global and scan labels describe Skill levels', () => {
+test('application scope terminology is global and scan depth is an advanced option', () => {
   assert.equal(en.environments.views.targets, 'Application Scopes')
   assert.equal(zhCN.environments.views.targets, '生效范围')
   assert.equal(en.environments.targets.target, 'Effective location')
@@ -45,10 +78,8 @@ test('application scope terminology is global and scan labels describe Skill lev
   assert.equal(zhCN.environments.targets.primaryLocation, '主生效位置')
   assert.equal(en.environments.targets.discoveryLocation, 'Discovery source')
   assert.equal(zhCN.environments.targets.discoveryLocation, '发现来源')
-  assert.equal(en.environments.pool.scanDialog.user, 'User-level Skills')
-  assert.equal(en.environments.pool.scanDialog.system, 'System-level Skills')
-  assert.equal(zhCN.environments.pool.scanDialog.user, '用户级 Skills')
-  assert.equal(zhCN.environments.pool.scanDialog.system, '系统级 Skills')
+  assert.equal(en.environments.pool.scanDialog.advanced, 'Advanced options')
+  assert.equal(zhCN.environments.pool.scanDialog.advanced, '高级选项')
 })
 
 test('Skill Package presentation labels have English and Chinese parity', () => {
@@ -60,6 +91,8 @@ test('Skill Package presentation labels have English and Chinese parity', () => 
   assert.equal(zhCN.environments.resources.packageVersion, '技能包版本')
   assert.equal(en.environments.resources.missingPackageMember, 'Not installed')
   assert.equal(zhCN.environments.resources.missingPackageMember, '未安装')
+  assert.equal(en.environments.resources.codexBuiltInSkills, 'Codex Built-in Skills')
+  assert.equal(zhCN.environments.resources.codexBuiltInSkills, 'Codex 内置 Skills')
 })
 
 test('preview known issues follow locale and preserve native details and unknown messages', async () => {

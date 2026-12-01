@@ -38,6 +38,34 @@ import {
   poolItemsForField,
 } from './projectEnvironmentUi.js'
 
+test('rule inherited fields expand pool references and apply defaults, selected preset, then explicit overrides', () => {
+  const document = normalizeEnvironmentDocument({ config: {
+    resources: { settings: [
+      { id: 'name', adapter: 'git', field: 'user.name', value: 'Company' },
+      { id: 'model', adapter: 'codex', field: 'model', value: 'company-model' },
+    ] },
+    presets: [{ id: 'work', name: 'Work', git: { 'user.name': { mode: 'set', poolItemId: 'name' } }, codex: { model: { mode: 'set', poolItemId: 'model' } } }],
+    defaults: { git: { 'user.email': { mode: 'set', value: 'default@example.com' } } },
+  } })
+  const draft = { presetId: 'work', git: { 'user.name': { mode: 'set', value: 'Override' } }, codex: {} }
+  const inherited = resourceUi.ruleInheritedFields(document, draft, false)
+  assert.equal(inherited.git['user.name'].intent.value, 'Company')
+  assert.deepEqual(inherited.git['user.name'].source, { kind: 'preset', name: 'Work', id: 'work' })
+  assert.equal(inherited.git['user.email'].intent.value, 'default@example.com')
+  assert.equal(inherited.codex.model.intent.value, 'company-model')
+  assert.deepEqual(draft.git, { 'user.name': { mode: 'set', value: 'Override' } }, 'displaying inherited values must never copy them into overrides')
+  assert.deepEqual(resourceUi.ruleInheritedFields(document, { presetId: '' }, true), { git: {}, codex: {} })
+  assert.equal(resourceUi.ruleInheritedFields(document, { presetId: '' }, false).git['user.name'], undefined)
+})
+
+test('header change counts remove applied scopes while retaining failed and stale scopes', () => {
+  const plans = ['applied', 'failed', 'stale'].map((id) => ({ target: { id }, settingPlans: [{ changes: [{ operation: 'set' }, { operation: 'unchanged' }] }] }))
+  assert.equal(resourceUi.environmentResourceSummary({}, plans).changes, 3)
+  assert.equal(resourceUi.environmentResourceSummary({}, plans, [
+    { targetId: 'applied', status: 'success' }, { targetId: 'failed', status: 'failed' }, { targetId: 'stale', status: 'stale' },
+  ]).changes, 2)
+})
+
 test('rollback eligibility requires a successful archive or an uncompensated started publication', () => {
   const successful = { applyId: 'original', status: 'success', archive: 'archives/original' }
   assert.equal(resourceUi.canRollbackTarget(successful), true)
@@ -581,6 +609,12 @@ test('looks up a Skill package by exact current member ID', () => {
   assert.equal(resourceUi.skillPackageForSkill(skillPackageFixture(), 'review-current')?.id, 'lark')
   assert.equal(resourceUi.skillPackageForSkill(skillPackageFixture(), 'review-old'), null)
   assert.equal(resourceUi.skillPackageForSkill(skillPackageFixture(), 'missing'), null)
+})
+
+test('presents the Codex built-in package by source identity', () => {
+  const translate = (key) => key === 'environments.resources.codexBuiltInSkills' ? 'Codex Built-in Skills' : key
+  assert.equal(resourceUi.skillPackageDisplayName({ name: 'Codex System Skills', source: 'codex:system' }, translate), 'Codex Built-in Skills')
+  assert.equal(resourceUi.skillPackageDisplayName({ name: 'Lark CLI', source: 'cli:lark-cli' }, translate), 'Lark CLI')
 })
 
 // Production break: replacing a version can drop unrelated or unresolved exact IDs, or mutate the draft.
