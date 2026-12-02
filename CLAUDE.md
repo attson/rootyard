@@ -62,6 +62,7 @@ app_environments.go     Wails environment bindings and cancellable scan lifecycl
 | `docs/specs/RUNTIME_CONTRACTS.md` | detector/store/runner/docker/updater/filetree contracts |
 | `docs/specs/FRONTEND_STYLE.md` | UI structure, design tokens, interaction rules |
 | `docs/specs/FILE_BROWSER.md` | file explorer security, editing, preview, watch behavior |
+| `docs/specs/CONTAINER_FILES.md` | container directory browsing, text editing, native transfers and content-version conflicts |
 | `docs/specs/SITE.md` | VitePress site, embedded app demo, mock data, screenshots, theme bridge |
 
 ## Coding Norms

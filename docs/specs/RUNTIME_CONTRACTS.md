@@ -162,6 +162,11 @@ Applicable to container panel and compose detail.
 
 Reference implementation: `internal/docker`, `app.go`.
 
+Container file operations are specified in `CONTAINER_FILES.md`. They use validated container IDs
+and absolute POSIX paths, NUL-delimited direct-child listings, and cancellable Docker tar streams.
+Editor bytes are capped at 2 MiB and saves check a SHA-256 content version. Native upload/download
+dialogs select local paths; downloads only replace a local destination after a successful transfer.
+
 ### 3.5 Updater Pattern
 
 Applicable to release checks and installs.

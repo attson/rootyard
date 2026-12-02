@@ -7,7 +7,7 @@ import { history, defaultKeymap, historyKeymap } from "@codemirror/commands";
 import { highlightSelectionMatches, search, searchKeymap } from "@codemirror/search";
 import { languageForPath } from "./languageMap";
 import { highlightExtensionFor } from "./highlight";
-import type { FileSystemBridge } from "./fsBridge";
+import type { EditorFileSystem } from "./fsBridge";
 import { editorPhrases, reconfigureEditorPhrases } from "./codeMirrorI18n.js";
 
 const { t } = useI18n();
@@ -22,7 +22,7 @@ export interface EditorPrefs {
 }
 
 const props = defineProps<{
-  fs: FileSystemBridge;
+  fs: EditorFileSystem;
   path: string;
   prefs: EditorPrefs;
   theme: "dimmed" | "light";
@@ -39,8 +39,9 @@ const errorMsg = ref<string>("");
 const errorFallback = ref("loadFailed");
 const reloadPending = ref(false);
 const loadedAt = ref<number | null>(null);
+const loadedVersion = ref<string | undefined>();
 const dirty = ref(false);
-const conflict = ref<{ currentModTime: number } | null>(null);
+const conflict = ref<{ currentModTime?: number; currentVersion?: string } | null>(null);
 const saveError = ref<string | null>(null);
 
 let view: EditorView | null = null;
@@ -48,6 +49,7 @@ let off: (() => void) | null = null;
 let disposed = false;
 let loadGeneration = 0;
 let originalText = "";
+let pendingSave: Promise<boolean> | null = null;
 
 // 偏好与主题走 Compartment 热切换,而不是重建编辑器:
 // 以前改行号/切主题会走一遍 load(),把未保存的改动直接丢掉。
@@ -58,7 +60,7 @@ const themeComp = new Compartment();
 const phrasesComp = new Compartment();
 const phrases = computed(() => editorPhrases(t));
 
-function isCurrent(fs: FileSystemBridge, path: string, request: number): boolean {
+function isCurrent(fs: EditorFileSystem, path: string, request: number): boolean {
   return !disposed && loadGeneration === request && props.fs === fs && props.path === path;
 }
 
@@ -147,6 +149,10 @@ async function load() {
     if (meta.size > MAX_BYTES_FRONTEND) { state.value = "tooLarge"; setDirty(false); return; }
     const result = await fs.readBytes(path, MAX_BYTES_FRONTEND);
     if (!isCurrent(fs, path, request)) return;
+    if (result.truncatedAt !== undefined) { state.value = "tooLarge"; setDirty(false); return; }
+    if (result.isBinary) { state.value = "binary"; setDirty(false); return; }
+    loadedAt.value = result.modTime ?? meta.modTime;
+    loadedVersion.value = result.version;
     const text = decodeFileBytes(result.data);
 
     originalText = text;
@@ -206,23 +212,38 @@ async function load() {
   }
 }
 
-async function save(): Promise<boolean> {
+function save(): Promise<boolean> {
+  if (pendingSave) return pendingSave;
+  pendingSave = saveDocument().finally(() => { pendingSave = null; });
+  return pendingSave;
+}
+
+async function saveDocument(): Promise<boolean> {
   if (!view || state.value !== "ok") return false;
+  const fs = props.fs;
+  const path = props.path;
+  const request = loadGeneration;
   const text = view.state.doc.toString();
   const bytes = new TextEncoder().encode(text);
   saveError.value = null;
   try {
-    const newModTime = await props.fs.writeBytes(props.path, bytes, loadedAt.value ?? 0, false);
+    const result = await fs.writeBytes(path, bytes, loadedAt.value ?? 0, false, loadedVersion.value);
+    if (!isCurrent(fs, path, request)) return false;
     originalText = text;
-    loadedAt.value = newModTime;
+    loadedAt.value = typeof result === "number" ? result : result.modTime;
+    if (typeof result !== "number") loadedVersion.value = result.version;
     reloadPending.value = false;
     conflict.value = null;
-    setDirty(false);
-    return true;
+    setDirty(view?.state.doc.toString() !== text);
+    return !dirty.value;
   } catch (err) {
+    if (!isCurrent(fs, path, request)) return false;
     const msg = (typeof err === "string" ? err : (err as Error)?.message) ?? "";
     const m = /stale_modtime: current=(\d+)/.exec(msg);
-    if (m) {
+    const version = /stale_version: current=([a-f0-9]{64}|missing)/.exec(msg);
+    if (version) {
+      conflict.value = { currentVersion: version[1] };
+    } else if (m) {
       conflict.value = { currentModTime: Number(m[1]) };
     } else {
       saveError.value = msg;
@@ -248,7 +269,8 @@ function gotoLine(line: number) {
 
 async function overwriteWithServerModTime() {
   if (!conflict.value) return;
-  loadedAt.value = conflict.value.currentModTime;
+  if (conflict.value.currentModTime !== undefined) loadedAt.value = conflict.value.currentModTime;
+  if (conflict.value.currentVersion !== undefined) loadedVersion.value = conflict.value.currentVersion;
   conflict.value = null;
   await save();
 }
@@ -258,7 +280,7 @@ function reloadDiscardChanges() {
   void load();
 }
 
-async function checkDirChanged(fs: FileSystemBridge, dir: string) {
+async function checkDirChanged(fs: EditorFileSystem, dir: string) {
   const path = props.path;
   const request = loadGeneration;
   if (!path.startsWith(dir + "/") && path !== dir) return;
@@ -269,7 +291,7 @@ async function checkDirChanged(fs: FileSystemBridge, dir: string) {
   } catch { /* ignore */ }
 }
 
-function subscribeToDirChanges(fs: FileSystemBridge) {
+function subscribeToDirChanges(fs: EditorFileSystem) {
   off?.();
   off = fs.onDirChanged((dir) => {
     void checkDirChanged(fs, dir);
@@ -335,7 +357,7 @@ defineExpose({
   <div class="file-editor">
     <div v-if="conflict" class="banner err conflict" data-test="conflict-banner">
       <span class="msg">{{ t("files.staleModTime") }}</span>
-      <button data-test="conflict-overwrite" @click="overwriteWithServerModTime">
+      <button v-if="conflict.currentVersion !== 'missing'" data-test="conflict-overwrite" @click="overwriteWithServerModTime">
         {{ t("files.overwrite") }}
       </button>
       <button data-test="conflict-reload" @click="reloadDiscardChanges">

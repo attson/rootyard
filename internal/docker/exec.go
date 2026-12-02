@@ -3,6 +3,7 @@ package docker
 import (
 	"bytes"
 	"context"
+	"io"
 	"os/exec"
 	"time"
 )
@@ -59,6 +60,7 @@ func defaultExec(ctx context.Context, name string, args ...string) execResult {
 type Client struct {
 	exec    execFunc
 	command string
+	stream  func(context.Context, []string, io.Reader, io.Writer) error
 }
 
 // New 构造用真实 docker CLI 的 Client。

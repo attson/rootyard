@@ -49,6 +49,7 @@ export interface FileBytes {
   modTime: number
   isBinary: boolean
   truncatedAt?: number
+  version?: string
 }
 
 export interface SearchMatch {
@@ -72,7 +73,7 @@ export interface FileSystemBridge {
   writeFile(path: string, content: string): Promise<void>
   // 字节接口(CodeMirror 编辑器用:带 modtime 冲突检测)。
   readBytes(path: string, maxBytes: number): Promise<FileBytes>
-  writeBytes(path: string, data: Uint8Array, expectedModTime: number, createIfMissing: boolean): Promise<number>
+  writeBytes(path: string, data: Uint8Array, expectedModTime: number, createIfMissing: boolean, expectedVersion?: string): Promise<number | { modTime: number; version?: string }>
   // 资源 URL(img/video/pdf 预览用)。
   assetUrlFor(path: string): Promise<string>
   // 用系统默认程序打开(不支持预览的文件用)。
@@ -94,6 +95,8 @@ export interface FileSystemBridge {
   unwatchDir(id: number): Promise<void>
   onDirChanged(handler: (relDir: string) => void): () => void
 }
+
+export type EditorFileSystem = Pick<FileSystemBridge, 'fileMeta' | 'readBytes' | 'writeBytes' | 'onDirChanged'>
 
 // createProjectFSBridge 绑定到某个 projectID,所有路径都是相对该项目根的 relPath。
 export function createProjectFSBridge(projectId: string): FileSystemBridge {

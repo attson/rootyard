@@ -57,6 +57,7 @@ directory. There is no server-side state.
 | `internal/store` | Persist config, normalize paths, de-duplicate projects, commands, groups | File-backed state |
 | `internal/runner` | Start/stop processes, capture logs, maintain status, clean process trees | Concurrent runtime |
 | `internal/docker` | Wrap docker/compose CLI, parse snapshots, aggregate service state | CLI facade, injectable exec |
+| `internal/docker/files.go`, `file_stream.go` | Container directory listing, bounded editor bytes, streaming upload/download | Validated POSIX paths, content versions, cancellable CLI streams |
 | `internal/filetree` | Project-scoped file listing, preview, edit, copy/move, trash, watch | Filesystem state within root |
 | `internal/git` | Project branch status, branch list, checkout / create branch | `git` CLI facade, local operations only |
 | `internal/projectenv` | Configuration Pool, presets, directory rules, resolution, discovery, state, plans, batch apply | Wails-independent environment core |

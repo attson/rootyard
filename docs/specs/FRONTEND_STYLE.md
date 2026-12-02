@@ -37,7 +37,7 @@ summarizeApplyResults(results)
 | Project tree | `ProjectList`, tree node components | Navigation, scan/add/group entry points |
 | Project detail | `ProjectDetail.vue` | Header, command row, logs/files tabs |
 | Compose detail | `ComposeDetail.vue` | Compose lifecycle and service logs |
-| Containers | `ContainerPanel.vue` | Host container list and lifecycle |
+| Containers | `ContainerPanel.vue`, `ContainerFiles.vue` | Host container list/lifecycle, logs/files tabs, container file browser and transfers |
 | File browser | `FileBrowser.vue`, `fileExplorer/*` | Project-scoped file operations |
 | Dialogs | `*Dialog.vue` | Modal editing/confirmation flows |
 | App settings | `SettingsDialog.vue` | Language, default shell, and live log typography preferences |
@@ -45,6 +45,10 @@ summarizeApplyResults(results)
 | UI primitives | `components/ui/*` | Buttons, icons, pills, theme toggle |
 
 ### Layout Constraints
+
+- Container Files uses the existing CodeMirror editor with a narrow container byte bridge, not the
+  project filetree bridge. Logs/files switches retain the live editor with `v-show`. File/container
+  and top-level navigation guard unsaved changes with save/discard/cancel; a failed save stays open.
 
 - Do not introduce a third-party UI component library.
 - Do not create landing-page or marketing layouts. The first screen is the usable launcher.
