@@ -11,7 +11,7 @@ import (
 
 // System targets publish independent regular-file snapshots. Only the helper
 // copies archived links during rollback; ordinary staging never creates links.
-func (x *targetExecutor) prepareSystemRequest(ctx context.Context, r TargetApplyResult, target ManagedTarget, plan *TargetPlan, restore *ArchiveManifest) (PrivilegedRequest, ArchiveManifest, func(), error) {
+func (x *targetExecutor) prepareSystemSkillRequest(ctx context.Context, r TargetApplyResult, target ManagedTarget, plan *TargetPlan, restore *ArchiveManifest) (PrivilegedRequest, ArchiveManifest, func(), error) {
 	roots := privilegedRootsFor(x.s.store.paths, x.s.store.targetPaths.SystemSkills)
 	request := PrivilegedRequest{TargetID: target.ID, ApplyID: r.ApplyID, Operations: []PrivilegedOperation{}}
 	manifest := ArchiveManifest{ApplyID: r.ApplyID, TargetID: target.ID, CreatedAt: r.CreatedAt, Target: target, SelectedSkillIDs: []string{}, Entries: []ArchiveEntry{}}
@@ -262,7 +262,15 @@ func (x *targetExecutor) systemResult(ctx context.Context, r TargetApplyResult, 
 		} else {
 			// Unknown transport failures are conservatively treated as a possible
 			// publication. Preserve staging and expose a recoverable failed record.
-			r.ProviderResults = append(r.ProviderResults, ApplyResult{PublicationStarted: true, Target: Target{Adapter: "skills", ID: target.ID, ConfigPath: target.Path}, Status: ApplyFailed, Issues: []Issue{}})
+			for _, op := range request.Operations {
+				provider, _ := x.s.systemRoots().settingSlot(op.Destination)
+				if op.Destination == x.s.systemRoots().Native {
+					provider = "skills"
+				}
+				if provider != "" {
+					r.ProviderResults = append(r.ProviderResults, ApplyResult{PublicationStarted: true, Target: Target{Adapter: provider, ID: target.ID, ConfigPath: op.Destination}, Status: ApplyFailed, Issues: []Issue{}})
+				}
+			}
 			if known && failure.Outcome.RecoveryPath != "" {
 				r.Issues = append(r.Issues, Issue{Code: ErrApplyFailed, Message: "administrator recovery input retained", Detail: failure.Outcome.RecoveryPath, Blocking: true})
 			}
@@ -276,7 +284,16 @@ func (x *targetExecutor) systemResult(ctx context.Context, r TargetApplyResult, 
 	}
 	cleanup()
 	r.Archive = filepath.ToSlash(filepath.Join("archives", r.ApplyID, r.TargetID, "manifest.json"))
-	r.ProviderResults = append(r.ProviderResults, ApplyResult{PublicationStarted: true, Target: Target{Adapter: "skills", ID: target.ID, ConfigPath: target.Path}, Status: ApplySuccess, Changes: []Change{}, Issues: []Issue{}})
+	for _, op := range request.Operations {
+		provider, _ := x.s.systemRoots().settingSlot(op.Destination)
+		if op.Destination == x.s.systemRoots().Native {
+			provider = "skills"
+		}
+		if provider == "" {
+			continue
+		}
+		r.ProviderResults = append(r.ProviderResults, ApplyResult{PublicationStarted: true, Target: Target{Adapter: provider, ID: target.ID, ConfigPath: op.Destination}, Status: ApplySuccess, Changes: []Change{}, Issues: []Issue{}})
+	}
 	r.Status = TargetApplySuccess
 	if restore != nil {
 		r.Status = TargetApplyRolledBack
@@ -296,7 +313,13 @@ func (x *targetExecutor) systemResult(ctx context.Context, r TargetApplyResult, 
 	if err == nil {
 		// Recovery may only replace the publication this transaction produced.
 		// Never adopt a later external edit as a newly approved expected state.
-		compensation.Operations[0].ExpectedFingerprint = request.Operations[0].SourceFingerprint
+		for i := range compensation.Operations {
+			for _, published := range request.Operations {
+				if compensation.Operations[i].Destination == published.Destination {
+					compensation.Operations[i].ExpectedFingerprint = published.SourceFingerprint
+				}
+			}
+		}
 		err = x.s.privilegedWriter.Apply(context.WithoutCancel(ctx), compensation)
 		if err == nil {
 			finish()
@@ -314,9 +337,13 @@ func (x *targetExecutor) systemResult(ctx context.Context, r TargetApplyResult, 
 // change prevents publication, retain that trusted manifest beside the verified
 // original archive so the ordinary rollback workflow can recover a failed apply.
 func (x *targetExecutor) retainSystemRecoveryManifest(ctx context.Context, request PrivilegedRequest, manifest ArchiveManifest) (string, error) {
-	op := request.Operations[0]
-	if fp, err := privilegedFingerprint(ctx, op.Archive); err != nil || fp != op.ExpectedFingerprint {
-		return "", errors.Join(err, fmt.Errorf("original archive does not match the transaction"))
+	for _, op := range request.Operations {
+		if op.Archive == "" {
+			continue
+		}
+		if fp, err := privilegedFingerprint(ctx, op.Archive); err != nil || fp != op.ExpectedFingerprint {
+			return "", errors.Join(err, fmt.Errorf("original archive does not match the transaction"))
+		}
 	}
 	last := request.Operations[len(request.Operations)-1]
 	if fp, err := privilegedFingerprint(ctx, last.Destination); err != nil {

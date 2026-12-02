@@ -1,14 +1,17 @@
 <script setup>
 import { useI18n } from 'vue-i18n'
-import { computed, ref, watch } from 'vue'
-import { FolderOpen, Plus, Radar, Save, Trash2 } from 'lucide-vue-next'
+import { computed, getCurrentInstance, onUnmounted, ref, watch } from 'vue'
+import { FolderOpen, Plus, Radar, RefreshCw, Save, Trash2 } from 'lucide-vue-next'
 import AppButton from '../ui/AppButton.vue'
 import AppIcon from '../ui/AppIcon.vue'
 import CodexEnvironmentFieldEditor from './CodexEnvironmentFieldEditor.vue'
 import EnvironmentFieldEditor from './EnvironmentFieldEditor.vue'
-import { isEnvironmentStaleError, mergeCodexFields, ruleInheritedFields, validateDefaultsDraft, validateRuleDraft } from '../../projectEnvironmentUi.js'
+import EnvironmentRuleApplication from './EnvironmentRuleApplication.vue'
+import EnvironmentCurrentConfiguration from './EnvironmentCurrentConfiguration.vue'
+import { environmentIssueMessage, isEnvironmentStaleError, mergeCodexFields, nativeRuleFieldObservations, normalizeTargetView, ruleInheritedFields, ruleNavigationEntries, validateDefaultsDraft, validateRuleDraft } from '../../projectEnvironmentUi.js'
 
 const { t } = useI18n()
+const saveHintID = `rule-save-hint-${getCurrentInstance().uid}`
 
 const props = defineProps({
   document: { type: Object, required: true },
@@ -19,9 +22,17 @@ const props = defineProps({
   pickDirectory: { type: Function, required: true },
   scanRule: { type: Function, required: true },
   modelSuggestions: { type: Array, default: () => [] },
+  targets: { type: Array, default: () => [] },
+  saveTarget: { type: Function, default: null },
+  previewRule: { type: Function, default: null },
+  rollback: { type: Function, default: null },
+  inspectTargets: { type: Function, default: null },
+  busy: Boolean,
+  initialRuleId: { type: String, default: '' },
 })
+const emit = defineEmits(['invalidate-preview'])
 
-const selectedID = ref('defaults')
+const selectedID = ref('target_user')
 const draft = ref(null)
 const saving = ref(false)
 const conflict = ref(false)
@@ -30,11 +41,57 @@ const saveSucceeded = ref(false)
 const confirmDelete = ref(false)
 const fieldTab = ref('git')
 const rules = computed(() => props.document.config.rules || [])
+const navigationRows = computed(() => ruleNavigationEntries(props.document, props.targets))
+function selectEntry(entry) {
+  confirmDelete.value = false
+  if (entry.kind === 'defaults') selectDefaults()
+  else if (entry.protected) selectBuiltin(entry.id)
+  else selectRule(rules.value.find((rule) => rule.id === entry.id))
+}
 const presets = computed(() => props.document.config.presets || [])
+const selectedPreset = computed(() => presets.value.find((preset) => preset.id === draft.value?.presetId))
+const selectedSkills = computed(() => (selectedPreset.value?.skillIds || []).map((id) => props.document.config.resources?.skills?.find((skill) => skill.id === id)).filter(Boolean))
 const isDefaults = computed(() => selectedID.value === 'defaults')
+const builtin = computed(() => props.targets.find((view) => (view.target || view.Target)?.id === selectedID.value || (view.target || view.Target)?.ID === selectedID.value || selectedID.value === 'target_user' && (view.target || view.Target)?.kind === 'user' || selectedID.value === 'target_system' && (view.target || view.Target)?.kind === 'system'))
+const builtinKind = computed(() => selectedID.value === 'target_user' || selectedID.value === 'target_system' ? selectedID.value.slice(7) : (builtin.value?.target || builtin.value?.Target)?.kind)
+const isBuiltin = computed(() => ['user', 'system'].includes(builtinKind.value))
+const nativeInspection = ref(null), systemInspection = ref(undefined)
+const nativeReading = ref(false), nativeReadError = ref('')
+let nativeReadGeneration = 0
+const nativeScope = computed(() => isBuiltin.value && builtin.value ? normalizeTargetView(builtin.value) : null)
+const nativeInspectionKey = computed(() => nativeScope.value ? JSON.stringify([nativeScope.value.target.id, nativeScope.value.locations, props.targets.map(normalizeTargetView).find(view => view.target.kind === 'system')?.target.id]) : '')
+const currentFields = computed(() => nativeInspection.value ? nativeRuleFieldObservations(nativeInspection.value, systemInspection.value) : null)
+const nativeIssues = computed(() => [nativeInspection.value, systemInspection.value].flatMap(inspection => inspection?.issues || inspection?.Issues || []))
+async function readNativeConfiguration() {
+  const generation = ++nativeReadGeneration
+  nativeInspection.value = null; systemInspection.value = undefined; nativeReadError.value = ''; nativeReading.value = false
+  if (!nativeScope.value || !props.inspectTargets) return
+  const ownId = nativeScope.value.target.id
+  const systemId = nativeScope.value.target.kind === 'user' ? props.targets.map(normalizeTargetView).find(view => view.target.kind === 'system')?.target.id : ''
+  nativeReading.value = true
+  try {
+    const result = await props.inspectTargets([ownId, ...(systemId ? [systemId] : [])]) || []
+    if (generation !== nativeReadGeneration) return
+    nativeInspection.value = result.find(inspection => (inspection.targetId || inspection.TargetID) === ownId) || null
+    if (!nativeInspection.value) throw new Error(t('environments.rules.nativeReadFailed'))
+    systemInspection.value = nativeScope.value.target.kind === 'user' ? result.find(inspection => (inspection.targetId || inspection.TargetID) === systemId) || null : undefined
+  } catch (error) {
+    if (generation === nativeReadGeneration) nativeReadError.value = String(error?.message || error)
+  } finally { if (generation === nativeReadGeneration) nativeReading.value = false }
+}
+onUnmounted(() => { nativeReadGeneration++ })
+const dirty = computed(() => {
+  if (isBuiltin.value) {
+    const saved = builtin.value?.target || builtin.value?.Target || {}
+    return JSON.stringify([draft.value?.presetId || '', draft.value?.git || {}, draft.value?.codex || {}]) !== JSON.stringify([saved.presetId || '', saved.git || {}, saved.codex || {}])
+  }
+  if (isDefaults.value) return JSON.stringify([draft.value?.presetId || '', draft.value?.git || {}, draft.value?.codex || {}]) !== JSON.stringify([props.document.config.defaults.presetId || '', props.document.config.defaults.git || {}, props.document.config.defaults.codex || {}])
+  const saved = rules.value.find((rule) => rule.id === selectedID.value)
+  return !saved || JSON.stringify(draft.value) !== JSON.stringify(saved)
+})
 const draftName = computed({
-  get: () => isDefaults.value ? t('environments.globalDefaults') : draft.value?.name || '',
-  set: (name) => { if (draft.value && !isDefaults.value) draft.value.name = name },
+  get: () => isBuiltin.value ? t(`environments.rules.${builtinKind.value}Native`) : isDefaults.value ? t('environments.globalDefaults') : draft.value?.name || '',
+  set: (name) => { if (draft.value && !isDefaults.value && !isBuiltin.value) draft.value.name = name },
 })
 const inheritedFields = computed(() => ruleInheritedFields(props.document, draft.value || {}, isDefaults.value))
 const effectiveCodex = computed(() => {
@@ -42,9 +99,16 @@ const effectiveCodex = computed(() => {
   const inherited = Object.fromEntries(Object.entries(inheritedFields.value.codex).map(([key, field]) => [key, field.intent]))
   return mergeCodexFields(inherited, draft.value.codex)
 })
-const validation = computed(() => isDefaults.value
+const validation = computed(() => isBuiltin.value || isDefaults.value
   ? validateDefaultsDraft({ git: draft.value?.git || {}, codex: draft.value?.codex || {} })
   : validateRuleDraft(draft.value || {}))
+const saveHint = computed(() => {
+  if (saving.value) return t('common.saving')
+  if (validation.value.errors.name) return t('environments.rules.nameRequired')
+  if (validation.value.errors.path) return t('environments.rules.directoryRequired')
+  if (!validation.value.valid) return t('environments.rules.checkFields')
+  return t(isDefaults.value ? 'environments.rules.saveDefaultsHint' : 'environments.rules.saveHint')
+})
 const matchedCount = computed(() => (props.state.repositories || props.state.Repositories || []).filter((repository) => {
   const ids = repository.matchingRuleIds || repository.MatchingRuleIDs || []
   return ids.includes(selectedID.value)
@@ -60,6 +124,14 @@ function selectDefaults() {
   conflict.value = false
   saveSucceeded.value = false
   message.value = ''
+}
+
+function selectBuiltin(id) {
+  selectedID.value = id
+  const view = props.targets.find((view) => (view.target || view.Target)?.id === id || id === 'target_user' && (view.target || view.Target)?.kind === 'user' || id === 'target_system' && (view.target || view.Target)?.kind === 'system')
+  const target = view?.target || view?.Target || {}
+  draft.value = { id, presetId: target.presetId || '', git: JSON.parse(JSON.stringify(target.git || {})), codex: JSON.parse(JSON.stringify(target.codex || {})) }
+  message.value = ''; saveSucceeded.value = false; conflict.value = false
 }
 
 function selectRule(rule) {
@@ -82,12 +154,18 @@ async function chooseDirectory() {
 }
 
 async function save() {
-  if (!validation.value.valid || saving.value) return
+  if (!validation.value.valid || saving.value || props.busy) return
   saving.value = true
   conflict.value = false
   saveSucceeded.value = false
   message.value = ''
   try {
+    if (isBuiltin.value) {
+      const target = builtin.value?.target || builtin.value?.Target
+      await props.saveTarget({ id: target?.id || draft.value.id, presetId: draft.value.presetId || '', git: draft.value.git, codex: draft.value.codex })
+      saveSucceeded.value = true
+      return
+    }
     const saved = isDefaults.value ? await props.saveDefaults(draft.value) : await props.saveRule(draft.value)
     if (isDefaults.value) {
       draft.value = {
@@ -112,13 +190,14 @@ async function save() {
 }
 
 async function remove() {
+  if (props.busy || saving.value || isDefaults.value || isBuiltin.value) return
   if (!confirmDelete.value) {
     confirmDelete.value = true
     return
   }
   try {
     await props.deleteRule(draft.value.id)
-    selectDefaults()
+    selectBuiltin('target_user')
   } catch (error) {
     conflict.value = isEnvironmentStaleError(error)
     saveSucceeded.value = false
@@ -127,51 +206,65 @@ async function remove() {
 }
 
 watch(() => props.document.revision, () => {
-  if (!draft.value) selectDefaults()
+  if (!draft.value) selectBuiltin('target_user')
 })
-selectDefaults()
+watch(draft, () => emit('invalidate-preview'), { deep: true })
+watch(() => props.initialRuleId, (id) => {
+  const rule = rules.value.find((rule) => rule.id === id)
+  if (rule) selectRule(rule)
+}, { immediate: true })
+if (!draft.value) selectBuiltin('target_user')
+watch([nativeInspectionKey, () => props.state], readNativeConfiguration, { immediate: true })
 </script>
 
 <template>
   <section class="rule-layout">
-    <aside class="rule-list">
-      <button type="button" class="rule-row protected" :class="{ active: selectedID === 'defaults' }" @click="selectDefaults">
-        <span>{{ t('environments.globalDefaults') }}</span><small>{{ t('environments.rules.protected') }}</small>
-      </button>
+    <aside class="rule-list" :aria-label="t('environments.directoryRules')">
       <div class="rule-list-heading">
         <span>{{ t('environments.directoryRules') }}</span>
         <AppButton variant="secondary" size="sm" icon-only :title="t('environments.rules.new')" :aria-label="t('environments.rules.new')" @click="createRule">
           <template #icon><AppIcon :icon="Plus" :size="14" /></template>
         </AppButton>
       </div>
-      <button v-for="rule in rules" :key="rule.id" type="button" class="rule-row" :class="{ active: selectedID === rule.id }" @click="selectRule(rule)">
-        <span>{{ rule.name }}</span>
-        <code :title="rule.path">{{ rule.path }}</code>
+      <button v-for="entry in navigationRows" :key="entry.id" :data-rule-id="entry.id" type="button" class="rule-row" :class="{ active: selectedID === entry.id }" :aria-current="selectedID === entry.id ? 'true' : undefined" :aria-label="entry.labelKey ? t(entry.labelKey) : entry.name" @click="selectEntry(entry)">
+        <span class="rule-row-title"><span>{{ entry.labelKey ? t(entry.labelKey) : entry.name }}</span><small v-if="entry.protected">{{ t('environments.rules.builtIn') }}</small></span>
+        <code v-if="entry.path" :title="entry.path">{{ entry.path }}</code>
+        <small v-else-if="entry.kind === 'defaults'">{{ t('environments.rules.defaultsScope') }}</small>
       </button>
     </aside>
 
     <div v-if="draft" class="rule-editor">
       <div class="rule-heading">
-        <input v-model="draftName" class="title-input" :disabled="isDefaults" :placeholder="t('environments.rules.name')">
+        <label class="rule-name">
+          <span>{{ t('environments.rules.name') }} <small v-if="isDefaults || isBuiltin">{{ t('environments.rules.builtInName') }}</small></span>
+          <input v-model="draftName" class="title-input" :aria-label="t('environments.rules.name')" :readonly="isDefaults || isBuiltin" :placeholder="t('environments.rules.namePlaceholder')">
+        </label>
         <div class="rule-actions">
-          <AppButton v-if="draft.id && !isDefaults" variant="secondary" size="sm" @click="scanRule(draft.id)">
+          <AppButton v-if="draft.id && !isDefaults && !isBuiltin" variant="secondary" size="sm" :disabled="busy || dirty" @click="scanRule(draft.id)">
             <template #icon><AppIcon :icon="Radar" :size="14" /></template>
             {{ t('environments.rules.scan') }}
           </AppButton>
-          <AppButton v-if="draft.id && !isDefaults" variant="secondary" size="sm" @click="remove">
+          <AppButton v-if="draft.id && !isDefaults && !isBuiltin" variant="secondary" size="sm" @click="remove">
             <template #icon><AppIcon :icon="Trash2" :size="14" /></template>
             {{ confirmDelete ? t('environments.presets.confirmDelete') : t('environments.presets.delete') }}
           </AppButton>
-          <AppButton variant="primary" size="sm" :disabled="!validation.valid || saving" @click="save">
-            <template #icon><AppIcon :icon="Save" :size="14" /></template>
-            {{ t('common.save') }}
-          </AppButton>
+          <span class="rule-save" role="group" :aria-label="t('common.save')" :aria-describedby="saveHintID" :tabindex="!validation.valid || saving ? 0 : undefined">
+            <AppButton variant="primary" size="sm" :disabled="!validation.valid || saving || busy" :aria-describedby="saveHintID" :aria-busy="saving" @click="save">
+              <template #icon><AppIcon :icon="Save" :size="14" /></template>
+              {{ t(saving ? 'common.saving' : 'common.save') }}
+            </AppButton>
+            <span :id="saveHintID" class="rule-save-tooltip" role="tooltip">{{ saveHint }}</span>
+          </span>
         </div>
       </div>
       <div v-if="conflict" class="conflict-banner">{{ t('environments.conflict') }}</div>
       <div v-else-if="message || saveSucceeded" class="rule-message">{{ saveSucceeded ? t('environments.saved') : message }}</div>
 
-      <template v-if="!isDefaults">
+      <div v-if="isBuiltin" class="builtin-locations">
+        <p>{{ t(builtinKind === 'system' ? 'environments.rules.systemNativeHint' : 'environments.rules.userNativeHint') }}</p>
+        <details v-if="builtin?.locations?.length"><summary>{{ t('environments.rules.nativeLocations') }}</summary><label v-for="location in builtin?.locations || []" :key="location.path"><span>{{ t(location.provider ? `environments.fields.${location.provider}` : location.role === 'discovery' ? 'environments.targets.discoveryLocation' : 'environments.targets.primaryLocation') }}</span><input class="path-input" readonly :value="location.path" :title="location.path" :aria-label="t(location.provider ? `environments.fields.${location.provider}` : location.role === 'discovery' ? 'environments.targets.discoveryLocation' : 'environments.targets.primaryLocation')"></label></details>
+      </div>
+      <template v-if="!isDefaults && !isBuiltin">
         <div class="path-row">
           <input v-model="draft.path" class="path-input" :title="t('environments.rules.directory')" :placeholder="t('environments.rules.directory')">
           <AppButton variant="secondary" size="sm" icon-only :title="t('environments.rules.chooseDirectory')" :aria-label="t('environments.rules.chooseDirectory')" @click="chooseDirectory">
@@ -198,34 +291,82 @@ selectDefaults()
       <div class="field-tabs" role="tablist" :aria-label="t('environments.fields.label')">
         <button type="button" role="tab" :aria-selected="fieldTab === 'git'" :class="{ active: fieldTab === 'git' }" @click="fieldTab = 'git'">{{ t('environments.fields.git') }}</button>
         <button type="button" role="tab" :aria-selected="fieldTab === 'codex'" :class="{ active: fieldTab === 'codex' }" @click="fieldTab = 'codex'">{{ t('environments.fields.codex') }}</button>
+        <button type="button" role="tab" :aria-selected="fieldTab === 'skills'" :class="{ active: fieldTab === 'skills' }" @click="fieldTab = 'skills'">{{ t('environments.targets.skills') }}</button>
       </div>
-      <EnvironmentFieldEditor v-if="fieldTab === 'git'" v-model="draft.git" :inherited-fields="inheritedFields.git" />
+      <section v-if="isBuiltin && inspectTargets" class="native-observation" :aria-label="t('environments.repositoryStatus.current')" :aria-busy="nativeReading">
+        <div class="native-observation-heading">
+          <span>{{ t('environments.rules.nativeCurrent') }}</span>
+          <AppButton size="sm" variant="secondary" :disabled="nativeReading || busy" :aria-label="t('environments.rules.refreshCurrent')" @click="readNativeConfiguration"><template #icon><AppIcon :icon="RefreshCw" :size="14" /></template>{{ t('common.refresh') }}</AppButton>
+        </div>
+        <p>{{ t(builtinKind === 'system' ? 'environments.rules.systemCurrentHint' : 'environments.rules.nativeCurrentHint') }}</p>
+        <p v-if="nativeReading" role="status">{{ t('environments.repositoryStatus.inspecting') }}</p>
+        <p v-if="nativeReadError" role="alert">{{ nativeReadError }}</p>
+        <div v-for="(issue, index) in nativeIssues" :key="index" class="native-read-issue" role="alert">{{ environmentIssueMessage(issue, t) }}<pre v-if="issue.detail || issue.Detail">{{ issue.detail || issue.Detail }}</pre></div>
+      </section>
+      <EnvironmentFieldEditor v-if="fieldTab === 'git'" v-model="draft.git" :inherited-fields="inheritedFields.git" :current-fields="isBuiltin ? currentFields?.git : null" />
       <CodexEnvironmentFieldEditor
-        v-else
+        v-else-if="fieldTab === 'codex'"
         v-model="draft.codex"
         :effective-fields="effectiveCodex"
         :inherited-fields="inheritedFields.codex"
         :model-suggestions="modelSuggestions"
+        :current-fields="isBuiltin ? currentFields?.codex : null"
       />
+      <section v-else class="rule-skills" :aria-label="t('environments.targets.skills')">
+        <EnvironmentCurrentConfiguration v-if="isBuiltin && nativeInspection" :inspection="nativeInspection" skills-only native-scope />
+        <h4 v-if="isBuiltin">{{ t('environments.rules.presetSkills') }}</h4>
+        <p>{{ t('environments.rules.presetSkillsHint') }}</p>
+        <ul v-if="selectedSkills.length">
+          <li v-for="skill in selectedSkills" :key="skill.id"><strong>{{ skill.name }}</strong><span>{{ skill.description }}</span></li>
+        </ul>
+        <p v-else>{{ t('environments.rules.noPresetSkills') }}</p>
+      </section>
+      <EnvironmentRuleApplication v-if="previewRule && rollback && draft.id" :key="selectedID" :rule-id="selectedID" :document="document" :state="state" :targets="targets" :dirty="dirty" :busy="busy || saving" :preview="previewRule" :rollback="rollback" @selection-change="$emit('invalidate-preview')" />
     </div>
   </section>
 </template>
 
 <style scoped>
-.rule-layout { width: 100%; min-width: 0; display: grid; grid-template-columns: 260px minmax(0, 1fr); }
+.rule-layout { flex: 1; width: 100%; min-width: 0; min-height: 0; overflow: hidden; display: grid; grid-template-columns: 260px minmax(0, 1fr); }
 .rule-list { padding: var(--space-6); border-right: 1px solid var(--border); overflow: auto; }
 .rule-list-heading { display: flex; align-items: center; justify-content: space-between; margin: var(--space-7) var(--space-3) var(--space-3); color: var(--text-muted); font-size: var(--fs-xs); text-transform: uppercase; }
 .rule-row { width: 100%; min-width: 0; display: grid; gap: 2px; padding: var(--space-5); border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--text-secondary); font: inherit; text-align: left; cursor: pointer; }
 .rule-row.active { background: var(--elevated); border-color: var(--border); color: var(--text); }
 .rule-row span, .rule-row code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rule-row code { color: var(--text-muted); font-size: var(--fs-xs); }
-.rule-row.protected { grid-template-columns: 1fr auto; align-items: center; }
+.rule-row-title { display: flex; min-width: 0; justify-content: space-between; align-items: center; gap: var(--space-3); }
+.rule-row-title > span { min-width: 0; }
 .rule-row small { color: var(--text-muted); }
-.rule-editor { min-width: 0; padding: var(--space-8) var(--space-9); overflow: auto; }
-.rule-heading { display: flex; align-items: center; gap: var(--space-7); }
-.title-input { min-width: 0; flex: 1; border: 0; border-bottom: 1px solid var(--border); outline: 0; background: transparent; color: var(--text); font: inherit; font-size: var(--fs-lg); font-weight: var(--fw-semibold); letter-spacing: 0; padding: var(--space-3) 0; }
-.title-input:disabled { opacity: 1; }
+.builtin-locations { margin-block: var(--space-6); color: var(--text-muted); font-size: var(--fs-sm); }
+.builtin-locations label { display: grid; gap: var(--space-3); margin-top: var(--space-5); }
+.native-observation { min-width: 0; padding: var(--space-5) 0; color: var(--text-muted); font-size: var(--fs-xs); }
+.native-observation-heading { display: flex; justify-content: space-between; align-items: center; gap: var(--space-4); color: var(--text-secondary); }
+.native-observation p { margin: var(--space-3) 0 0; line-height: 1.6; }
+.native-observation [role='alert'] { color: var(--danger); overflow-wrap: anywhere; }
+.native-observation pre { white-space: pre-wrap; font: inherit; }
+.builtin-locations summary { cursor: pointer; margin-top: var(--space-4); }
+.rule-skills { color: var(--text-secondary); font-size: var(--fs-sm); margin-block: var(--space-6); }
+.rule-skills ul { list-style: none; padding: 0; display: grid; gap: var(--space-4); }
+.rule-skills li { display: grid; gap: var(--space-2); padding: var(--space-5); border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.rule-skills li span { color: var(--text-muted); overflow-wrap: anywhere; }
+.builtin-locations input { width: 100%; }
+.builtin-locations code { overflow-wrap: anywhere; }
+.rule-editor { min-width: 0; min-height: 0; padding: var(--space-8) var(--space-9); overflow: auto; }
+.rule-heading { display: flex; align-items: flex-end; gap: var(--space-7); }
+.rule-title { flex: 1; margin: 0; font-size: var(--fs-lg); }
+.rule-name { flex: 1; min-width: 0; display: grid; gap: var(--space-3); color: var(--text-secondary); font-size: var(--fs-sm); }
+.title-input { width: 100%; min-width: 0; height: 34px; box-sizing: border-box; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--elevated); color: var(--text); font: inherit; font-size: var(--fs-md); padding: 0 var(--space-5); }
+.title-input::placeholder { color: var(--text-muted); opacity: 1; font-size: var(--fs-sm); }
+.title-input[readonly] { background: var(--surface); border-color: var(--border); color: var(--text-secondary); cursor: default; }
+.rule-name small { margin-left: var(--space-3); color: var(--text-muted); font-size: var(--fs-xs); }
+.title-input:hover { border-color: var(--accent-line); }
+.title-input:focus-visible { outline: 0; border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--focus-ring); }
 .rule-actions { display: flex; gap: var(--space-4); }
+.rule-save { position: relative; display: inline-flex; }
+.rule-save :deep(button:disabled) { pointer-events: none; }
+.rule-save:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--radius-sm); }
+.rule-save-tooltip { position: absolute; right: 0; top: calc(100% + var(--space-4)); z-index: var(--z-menu); box-sizing: border-box; width: max-content; max-width: min(280px, calc(100vw - 64px)); padding: var(--space-4) var(--space-5); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--text-secondary); box-shadow: var(--shadow-md); font-size: var(--fs-xs); line-height: 1.5; opacity: 0; visibility: hidden; pointer-events: none; }
+.rule-save:hover .rule-save-tooltip, .rule-save:focus-within .rule-save-tooltip { opacity: 1; visibility: visible; }
 .path-row { display: grid; grid-template-columns: minmax(0, 1fr) 32px; gap: var(--space-4); margin-top: var(--space-7); }
 .path-input, select { height: 32px; box-sizing: border-box; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--elevated); color: var(--text); padding: 0 var(--space-5); font: inherit; }
 .path-input { min-width: 0; font-family: var(--font-mono); }
@@ -240,5 +381,5 @@ selectDefaults()
 .field-tabs button:last-child { border-right: 0; }
 .field-tabs button.active { background: var(--selection-bg); color: var(--selection-fg); box-shadow: inset 0 -2px var(--selection-border); font-weight: var(--fw-semibold); }
 .conflict-banner, .rule-message { margin-top: var(--space-5); padding: var(--space-4) var(--space-5); border-left: 2px solid var(--warning); color: var(--text-secondary); }
-@media (max-width: 820px) { .rule-layout { grid-template-columns: 200px minmax(0, 1fr); } .rule-heading { align-items: flex-start; flex-direction: column; } }
+@media (max-width: 820px) { .rule-layout { grid-template-columns: 200px minmax(0, 1fr); } .rule-heading { align-items: stretch; flex-direction: column; } .rule-actions { justify-content: flex-end; } }
 </style>

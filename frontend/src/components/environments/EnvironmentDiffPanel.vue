@@ -1,10 +1,10 @@
 <script setup>
 import { useI18n } from 'vue-i18n'
-import { computed, ref, watch } from 'vue'
-import { AlertTriangle, CheckCircle2, RefreshCw, ShieldAlert, X } from 'lucide-vue-next'
+import { computed, ref, watch, onBeforeUnmount } from 'vue'
+import { AlertTriangle, CheckCircle2, ChevronRight, Folder, RefreshCw, ShieldAlert, X } from 'lucide-vue-next'
 import AppButton from '../ui/AppButton.vue'
 import AppIcon from '../ui/AppIcon.vue'
-import { planChangeCount, plansHaveIssueCode, sharedTargetConflict, summarizeApplyResults, targetPlanSummary, canApplyTarget, environmentIssueMessage } from '../../projectEnvironmentUi.js'
+import { planChangeCount, plansHaveIssueCode, sharedTargetConflict, summarizeApplyResults, targetPlanSummary, canApplyTarget, environmentIssueMessage, activateDialogFocus } from '../../projectEnvironmentUi.js'
 
 const { t } = useI18n()
 
@@ -13,8 +13,15 @@ const props = defineProps({
   results: { type: Array, default: () => [] },
   applying: { type: Boolean, default: false },
   targetsAvailable: { type: Boolean, default: true },
+  readOnly: Boolean,
+  modal: Boolean,
 })
-const emit = defineEmits(['apply', 'close', 'repreview'])
+const emit = defineEmits(['apply', 'close', 'repreview', 'manage-rule'])
+const dialogRef = ref(null)
+function close() { if (!props.applying) emit('close') }
+let releaseFocus = () => {}
+watch(dialogRef, (element) => { releaseFocus(); if (props.modal && element) releaseFocus = activateDialogFocus(element, close) }, { flush: 'post' })
+onBeforeUnmount(() => releaseFocus())
 const confirmed = ref(false)
 const dangerousConfirmed = ref(false)
 const isTargetPlan = (plan) => Object.hasOwn(plan, 'settingPlans') || Object.hasOwn(plan, 'SettingPlans')
@@ -35,8 +42,27 @@ const groups = computed(() => {
       grouped.get(worktree).plans.push(plan)
     }
   }
-  return [...grouped.values()]
+  return [...grouped.values()].map((group) => ({
+    ...group, key: group.targetPlan ? valueFor(group.targetPlan, 'id', 'ID', group.worktree) : group.worktree,
+    count: group.targetPlan ? targetPlanSummary(group.targetPlan).total : planChangeCount(group.plans),
+    warnings: group.targetPlan ? valueFor(group.targetPlan, 'warnings', 'Warnings', []) || [] : group.plans.flatMap((plan) => valueFor(plan, 'warnings', 'Warnings', []) || []),
+    blockers: group.targetPlan ? targetPlanSummary(group.targetPlan).blockers : group.plans.flatMap((plan) => valueFor(plan, 'blockers', 'Blockers', []) || []),
+  }))
 })
+
+const onlyChanges = ref(true)
+const selectedKey = ref('')
+const visibleGroups = computed(() => groups.value.filter((group) => !onlyChanges.value || group.count > 0 || group.blockers.length || group.warnings.length))
+const selectedGroup = computed(() => visibleGroups.value.find((group) => group.key === selectedKey.value) || visibleGroups.value[0])
+const changedDirectories = computed(() => groups.value.filter((group) => group.count > 0).length)
+const reviewGroups = computed(() => selectedGroup.value ? [selectedGroup.value] : [])
+const directoryName = (path) => path.split(/[\\/]/).filter(Boolean).at(-1) || path
+const relativePath = (path, directory) => path.startsWith(`${directory}/`) ? path.slice(directory.length + 1) : path
+const usefulPlans = (group) => group.plans.filter((plan) => displayChanges(plan).length || (plan.blockers || plan.Blockers || []).length || (plan.warnings || plan.Warnings || []).length)
+function desiredValue(change) {
+  const desired = valueFor(change, 'desired', 'Desired', {})
+  return valueFor(change, 'operation', 'Operation', '') === 'clear' ? t('environments.diff.clear') : valueFor(desired, 'value', 'Value', '') || t('environments.diff.emptyValue')
+}
 
 const statusKeys = {
   all: 'environments.status.all', pending: 'environments.status.pending',
@@ -76,8 +102,10 @@ function targetLabel(plan) {
   return valueFor(target, 'path', 'Path', '') || valueFor(target, 'worktreePath', 'WorktreePath', '') || valueFor(plan, 'repoPath', 'RepoPath', '')
 }
 
-function currentValues(change) {
-  return (valueFor(change, 'current', 'Current', []) || []).map((item) => valueFor(item, 'value', 'Value', '')).join(', ') || t('environments.diff.absent')
+function currentValues(change, plan) {
+  const current = valueFor(change, 'current', 'Current', []) || []
+  if (!current.length) return t(planAdapter(plan) === 'git' ? 'environments.diff.localUnset' : 'environments.diff.absent')
+  return current.map((item) => valueFor(item, 'value', 'Value', '')).join(', ') || t('environments.diff.emptyValue')
 }
 
 function planAdapter(plan) {
@@ -104,7 +132,7 @@ function configPath(plan) {
 }
 
 function apply() {
-  if (!confirmed.value || (highRisk.value && !dangerousConfirmed.value) || props.applying || blockers.value.length || targetApplyDisabled.value) return
+  if (props.readOnly || !confirmed.value || (highRisk.value && !dangerousConfirmed.value) || props.applying || blockers.value.length || targetApplyDisabled.value) return
   emit('apply', props.plans)
   confirmed.value = false
   dangerousConfirmed.value = false
@@ -117,10 +145,11 @@ watch(() => props.plans, () => {
 </script>
 
 <template>
-  <aside class="diff-panel">
+  <div :class="modal ? 'diff-modal-mask' : 'diff-inline'">
+  <aside ref="dialogRef" tabindex="-1" class="diff-panel" :class="{ 'diff-modal': modal }" :role="modal ? 'dialog' : undefined" :aria-modal="modal ? 'true' : undefined" :aria-label="t('environments.diff.title')">
     <div class="diff-heading">
-      <div><strong>{{ t('environments.diff.title') }}</strong><span>{{ t('environments.diff.changes', { count: changes }) }}</span></div>
-      <button type="button" :title="t('environments.diff.close')" :aria-label="t('environments.diff.close')" @click="$emit('close')"><AppIcon :icon="X" :size="16" /></button>
+      <div><strong>{{ t(readOnly ? 'environments.diff.inspectTitle' : 'environments.diff.title') }}</strong><span>{{ t('environments.diff.summary', { changed: changedDirectories, total: groups.length, changes }) }}</span></div>
+      <button type="button" :disabled="applying" :title="t('environments.diff.close')" :aria-label="t('environments.diff.close')" @click="close"><AppIcon :icon="X" :size="16" /></button>
     </div>
 
     <div v-if="blockers.length" class="diff-blockers" :aria-label="t('environments.diff.blockers')">
@@ -137,41 +166,56 @@ watch(() => props.plans, () => {
 
     <div v-if="authorizationRequired" class="diff-risk" role="status"><AppIcon :icon="ShieldAlert" :size="16" /><span>{{ t('environments.targets.authorizationRequired') }}</span></div>
 
-    <div class="diff-plans">
-      <section v-for="group in groups" :key="group.worktree" class="diff-target">
-        <code :title="group.worktree">{{ group.worktree }}</code>
-        <h3 v-if="group.targetPlan">{{ t('environments.targets.settings') }}</h3>
-        <div v-for="plan in group.plans" :key="`${planAdapter(plan)}-${(plan.target || plan.Target).id || (plan.target || plan.Target).ID}`" class="adapter-plan">
-          <div class="adapter-heading">
-            <strong>{{ planAdapter(plan) }}</strong>
-            <span>{{ t('environments.diff.changes', { count: planChangeCount([plan]) }) }}</span>
-          </div>
-          <code class="config-path" :title="configPath(plan)">{{ configPath(plan) }}</code>
-          <div v-if="sharedTargetConflict(plan)" class="shared-conflict">
-            <AppIcon :icon="AlertTriangle" :size="14" />
-            <span v-for="path in sharedTargetConflict(plan).paths" :key="path" :title="path">{{ path }}</span>
-          </div>
-          <div v-for="change in displayChanges(plan)" :key="change.key || change.Key" class="diff-change">
-            <code>{{ change.key || change.Key }}</code>
-            <span>{{ currentValues(change) }}</span>
-            <strong>{{ operationLabel(change.operation || change.Operation) }}</strong>
-            <span>{{ (change.desired || change.Desired).value || (change.desired || change.Desired).Value || t('environments.diff.clear') }}</span>
-            <small>{{ sourceLabel(change) }}</small>
-          </div>
-          <pre v-if="(plan.nativeDiff || plan.NativeDiff || []).length" class="native-diff"><code>{{ (plan.nativeDiff || plan.NativeDiff).join('\n') }}</code></pre>
+    <div class="diff-body">
+      <nav class="preview-directories" :aria-label="t('environments.diff.directories')">
+        <div class="directory-tools">
+          <strong>{{ t('environments.diff.directories') }} <span>{{ groups.length }}</span></strong>
+          <label><input v-model="onlyChanges" type="checkbox" :aria-label="t('environments.diff.onlyChanges')">{{ t('environments.diff.onlyChanges') }}</label>
         </div>
-        <section v-if="group.skills" class="skill-plan">
-          <h3>{{ t('environments.targets.skills') }}</h3>
-          <code class="config-path" :title="nativeSkillPath(group.skills)">{{ nativeSkillPath(group.skills) }}</code>
+        <div class="directory-list">
+          <button v-for="group in visibleGroups" :key="group.key" type="button" class="preview-directory" :class="{ active: selectedGroup?.key === group.key }" :aria-current="selectedGroup?.key === group.key ? 'true' : undefined" :aria-label="t('environments.diff.directoryAction', { path: group.worktree })" :title="group.worktree" @click="selectedKey = group.key">
+            <AppIcon :icon="Folder" :size="16" />
+            <span><strong>{{ directoryName(group.worktree) }}</strong><small>{{ t(group.count ? 'environments.diff.changes' : 'environments.diff.noChanges', { count: group.count }) }}</small></span>
+            <AppIcon v-if="group.blockers.length || group.warnings.length" :icon="AlertTriangle" :size="14" />
+            <AppIcon v-else-if="selectedGroup?.key === group.key" :icon="ChevronRight" :size="14" />
+          </button>
+          <p v-if="!visibleGroups.length" class="preview-empty">{{ t('environments.diff.noChangedDirectories') }}</p>
+        </div>
+      </nav>
+      <div class="diff-plans">
+      <section v-for="group in reviewGroups" :key="group.key" class="diff-target">
+        <header class="selected-directory"><div><h2>{{ directoryName(group.worktree) }}</h2><code :title="group.worktree">{{ group.worktree }}</code></div><span>{{ t('environments.diff.changes', { count: group.count }) }}</span></header>
+        <div v-if="usefulPlans(group).length" class="setting-plans">
+        <h3>{{ t('environments.targets.settings') }}</h3>
+        <div v-for="plan in usefulPlans(group)" :key="`${planAdapter(plan)}-${(plan.target || plan.Target).id || (plan.target || plan.Target).ID}`" class="adapter-plan">
+          <div class="adapter-heading"><strong>{{ planAdapter(plan) }}</strong><code :title="configPath(plan)">{{ relativePath(configPath(plan), group.worktree) }}</code><span>{{ t('environments.diff.changes', { count: planChangeCount([plan]) }) }}</span></div>
+          <p v-if="planAdapter(plan) === 'git'" class="inspection-note">{{ t('environments.diff.gitLocalNote') }}</p>
+          <div v-if="sharedTargetConflict(plan)" class="shared-conflict"><AppIcon :icon="AlertTriangle" :size="14" /><span v-for="path in sharedTargetConflict(plan).paths" :key="path" :title="path">{{ path }}</span></div>
+          <div class="change-table" role="table" :aria-label="planAdapter(plan)">
+            <div class="change-columns" role="row"><span role="columnheader">{{ t('environments.diff.field') }}</span><span role="columnheader">{{ t('environments.diff.currentValue') }}</span><span role="columnheader">{{ t('environments.diff.action') }}</span><span role="columnheader">{{ t('environments.diff.afterValue') }}</span></div>
+            <div v-for="change in displayChanges(plan)" :key="change.key || change.Key" class="diff-change" role="row">
+              <div class="change-key" role="cell"><code>{{ change.key || change.Key }}</code><small v-if="sourceLabel(change)" class="change-source">{{ t('environments.diff.fromPreset', { name: sourceLabel(change) }) }}</small></div>
+              <span class="current-value" role="cell">{{ currentValues(change, plan) }}</span>
+              <span class="change-operation" :class="change.operation || change.Operation" role="cell">{{ operationLabel(change.operation || change.Operation) }}</span>
+              <strong class="desired-value" role="cell">{{ desiredValue(change) }}</strong>
+            </div>
+          </div>
+          <details v-if="(plan.nativeDiff || plan.NativeDiff || []).length" class="native-diff-details"><summary>{{ t('environments.diff.fileDiff') }}</summary><pre class="native-diff"><code>{{ (plan.nativeDiff || plan.NativeDiff).join('\n') }}</code></pre></details>
+        </div>
+        </div>
+        <section v-if="group.skills && skillChanges(group.skills).length" class="skill-plan">
+          <div class="adapter-heading"><h3>{{ t('environments.targets.skills') }}</h3><code :title="nativeSkillPath(group.skills)">{{ relativePath(nativeSkillPath(group.skills), group.worktree) }}</code><span>{{ t('environments.diff.changes', { count: skillChanges(group.skills).length }) }}</span></div>
           <div v-for="change in skillChanges(group.skills)" :key="change.path" class="skill-change">
-            <strong :title="change.name">{{ change.name }}</strong><span>{{ operationLabel(change.operation) }}</span>
-            <code :title="change.path">{{ change.path }}</code>
-            <code v-if="change.linkTarget && ['add_link', 'replace_link'].includes(change.operation)" :title="change.linkTarget">{{ change.linkTarget }}</code>
-            <code v-if="change.resourceId" :title="change.resourceId">{{ change.resourceId }}</code>
+            <strong :title="change.name">{{ change.name }}</strong><span class="change-operation" :class="change.operation">{{ operationLabel(change.operation) }}</span>
+            <code :title="change.path">{{ relativePath(change.path, group.worktree) }}</code>
+            <details v-if="change.linkTarget || change.resourceId"><summary>{{ t('environments.diff.skillDetails') }}</summary><code v-if="change.linkTarget" :title="change.linkTarget">{{ change.linkTarget }}</code><code v-if="change.resourceId" :title="change.resourceId">{{ change.resourceId }}</code></details>
           </div>
         </section>
-        <div v-for="(issue, index) in group.targetPlan ? valueFor(group.targetPlan, 'warnings', 'Warnings', []) : group.plans.flatMap((plan) => valueFor(plan, 'warnings', 'Warnings', []))" :key="index" class="plan-warning"><strong>{{ issue.code || issue.Code }}</strong> {{ environmentIssueMessage(issue, t) }}<pre v-if="issue.detail || issue.Detail">{{ issue.detail || issue.Detail }}</pre></div>
+        <p v-if="!group.count && !group.blockers.length && !group.warnings.length" class="directory-unchanged"><AppIcon :icon="CheckCircle2" :size="18" />{{ t('environments.diff.noChanges') }}</p>
+        <div v-for="(issue, index) in group.warnings" :key="index" class="plan-warning"><AppIcon :icon="AlertTriangle" :size="14" /> {{ environmentIssueMessage(issue, t) }}<pre v-if="issue.detail || issue.Detail">{{ issue.detail || issue.Detail }}</pre></div>
       </section>
+      <div v-if="!reviewGroups.length" class="preview-empty">{{ t('environments.diff.noChangedDirectories') }}</div>
+      </div>
     </div>
 
     <div v-if="results.length" class="apply-results">
@@ -188,7 +232,11 @@ watch(() => props.plans, () => {
       </AppButton>
     </div>
 
-    <div class="diff-confirmation">
+    <div v-if="readOnly" class="diff-confirmation">
+      <span class="inspection-note">{{ t('environments.diff.inspectOnly') }}</span>
+      <AppButton size="sm" @click="$emit('manage-rule')">{{ t('environments.diff.manageRule') }}</AppButton>
+    </div>
+    <div v-else class="diff-confirmation">
       <div class="confirmation-checks">
         <label>
           <input v-model="confirmed" type="checkbox" :aria-label="t('environments.diff.reviewed')">
@@ -205,37 +253,81 @@ watch(() => props.plans, () => {
       </AppButton>
     </div>
   </aside>
+  </div>
 </template>
 
 <style scoped>
 .diff-blockers pre, .plan-warning pre, .result-detail pre { margin: var(--space-2) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
 .diff-panel { min-width: 0; min-height: 0; display: flex; flex-direction: column; border-left: 1px solid var(--border); background: var(--surface); }
+.diff-inline { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.diff-inline > .diff-panel { flex: 1; }
+.diff-modal-mask { position: fixed; inset: 0; z-index: var(--z-modal); display: flex; align-items: center; justify-content: center; padding: var(--space-7); background: var(--overlay); }
+.diff-modal { box-sizing: border-box; width: min(1440px, 100%); height: min(960px, 100%); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg); overflow: hidden; }
+.diff-heading, .diff-confirmation, .diff-risk, .diff-blockers, .apply-results { flex-shrink: 0; }
+.diff-modal .diff-target > code, .diff-modal .config-path { white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 760px) { .diff-modal-mask { padding: var(--space-3); } .diff-modal { height: 100%; } }
 .diff-heading { height: 48px; display: flex; align-items: center; justify-content: space-between; padding: 0 var(--space-7); border-bottom: 1px solid var(--border); }
 .diff-heading div { display: flex; gap: var(--space-4); align-items: baseline; }
 .diff-heading span { color: var(--text-muted); font-size: var(--fs-xs); }
 .diff-heading button { border: 0; background: transparent; color: var(--text-muted); font-size: 20px; cursor: pointer; }
-.diff-blockers { display: grid; grid-template-columns: 20px 1fr; gap: var(--space-4); padding: var(--space-5) var(--space-7); border-bottom: 1px solid var(--border); color: var(--danger); }
+.diff-blockers { display: grid; grid-template-columns: 20px 1fr; gap: var(--space-4); max-height: 150px; overflow: auto; padding: var(--space-5) var(--space-7); border-bottom: 1px solid var(--border); color: var(--danger); }
 .diff-blockers div { display: grid; }
 .diff-risk { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: var(--space-4); padding: var(--space-5) var(--space-7); border-bottom: 1px solid var(--border); color: var(--warning); }
-.diff-plans { flex: 1; min-height: 0; overflow: auto; }
-.diff-target { padding: var(--space-6) var(--space-7); border-bottom: 1px solid var(--border); }
-.diff-target > code { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); }
-.adapter-plan { min-width: 0; margin-top: var(--space-5); }
-.adapter-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); text-transform: capitalize; }
-.adapter-heading span { color: var(--text-muted); font-size: var(--fs-xs); }
-.config-path { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); }
-.diff-change { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1fr) 70px minmax(0, 1fr); gap: var(--space-4); padding: var(--space-4) 0; border-top: 1px solid var(--border); font-size: var(--fs-xs); }
-.diff-change small { grid-column: 1 / -1; color: var(--text-muted); }
-.diff-change span, .diff-change code { min-width: 0; overflow-wrap: anywhere; }
-h3 { margin: var(--space-5) 0 var(--space-3); font-size: var(--fs-sm); }
-.skill-change { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-3); padding: var(--space-4) 0; border-bottom: 1px solid var(--border); font-size: var(--fs-xs); }
-.skill-change code { grid-column: 1 / -1; }
-.skill-change code, .skill-change strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.plan-warning { color: var(--warning); overflow-wrap: anywhere; font-size: var(--fs-xs); }
+.diff-body { flex: 1; min-width: 0; min-height: 0; display: grid; grid-template-columns: 256px minmax(0, 1fr); }
+.preview-directories { min-width: 0; min-height: 0; display: flex; flex-direction: column; border-right: 1px solid var(--border); background: var(--bg); }
+.directory-tools { display: grid; gap: var(--space-5); padding: var(--space-7); border-bottom: 1px solid var(--border); font-size: var(--fs-sm); }
+.directory-tools strong { display: flex; justify-content: space-between; }
+.directory-tools strong span, .directory-tools label { color: var(--text-muted); font-size: var(--fs-xs); }
+.directory-tools label { display: flex; align-items: center; gap: var(--space-3); }
+.directory-list { flex: 1; min-height: 0; overflow: auto; padding: var(--space-4); }
+.preview-directory { width: 100%; min-width: 0; display: grid; grid-template-columns: 18px minmax(0, 1fr) 14px; gap: var(--space-4); align-items: center; padding: var(--space-6); margin-bottom: var(--space-2); border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--text-secondary); text-align: left; cursor: pointer; font: inherit; }
+.preview-directory:hover { background: var(--elevated); }
+.preview-directory.active { color: var(--accent-strong); border-color: var(--selection-border); background: var(--selection-bg); box-shadow: inset 3px 0 0 var(--accent); }
+.preview-directory > span { min-width: 0; display: grid; gap: var(--space-3); }
+.preview-directory strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); }
+.preview-directory small { color: var(--text-muted); font-size: var(--fs-xs); }
+.preview-directory:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.diff-plans { flex: 1; min-width: 0; min-height: 0; overflow: auto; }
+.diff-target { padding: var(--space-7) var(--space-8); }
+.selected-directory { display: flex; align-items: center; justify-content: space-between; gap: var(--space-6); padding-bottom: var(--space-7); margin-bottom: var(--space-7); border-bottom: 1px solid var(--border); }
+.selected-directory > div { min-width: 0; display: grid; gap: var(--space-3); }
+.selected-directory h2 { margin: 0; font-size: var(--fs-lg); }
+.selected-directory code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font-size: var(--fs-xs); }
+.selected-directory > span { flex-shrink: 0; color: var(--text-muted); font-size: var(--fs-xs); }
+h3 { margin: 0 0 var(--space-5); font-size: var(--fs-sm); }
+.adapter-plan { min-width: 0; margin-bottom: var(--space-8); }
+.adapter-heading { display: flex; align-items: center; gap: var(--space-4); margin-bottom: var(--space-5); font-size: var(--fs-sm); }
+.adapter-heading > strong { text-transform: capitalize; }
+.adapter-heading code { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font-size: var(--fs-xs); }
+.adapter-heading > span { margin-left: auto; flex-shrink: 0; color: var(--text-muted); font-size: var(--fs-xs); }
+.inspection-note { color: var(--text-muted); font-size: var(--fs-xs); margin: 0 0 var(--space-5); }
+.change-table { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.change-columns, .diff-change { min-width: 560px; display: grid; grid-template-columns: minmax(140px, 1fr) minmax(120px, 1fr) 80px minmax(160px, 1.2fr); align-items: start; gap: var(--space-6); padding: var(--space-6); font-size: var(--fs-sm); }
+.change-columns { color: var(--text-muted); background: var(--elevated); font-size: var(--fs-xs); }
+.diff-change { border-top: 1px solid var(--border); }
+.diff-change > * { min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.change-key { display: grid; gap: var(--space-3); }
+.change-key small, .current-value { color: var(--text-muted); }
+.change-key small { font-size: var(--fs-xs); }
+.change-operation { justify-self: start; padding: var(--space-1) var(--space-4); border-radius: var(--radius-sm); background: var(--elevated); color: var(--text-secondary); font-size: var(--fs-xs); white-space: nowrap; }
+.change-operation.set, .change-operation.add_link, .change-operation.add_snapshot, .desired-value { color: var(--accent-strong); }
+.change-operation.clear, .change-operation.archive_entry, .change-operation.replace, .change-operation.replace_link, .change-operation.replace_snapshot { color: var(--warning); }
+.native-diff-details, .skill-change details { margin-top: var(--space-4); color: var(--text-muted); font-size: var(--fs-xs); }
+summary { cursor: pointer; }
+.native-diff { max-width: 100%; margin: var(--space-5) 0 0; padding: var(--space-5); background: var(--bg); overflow: auto; color: var(--text-secondary); font-size: var(--fs-xs); }
+.skill-plan { margin-top: var(--space-8); }
+.skill-plan h3 { margin: 0; }
+.skill-change { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-3); padding: var(--space-6) 0; border-top: 1px solid var(--border); font-size: var(--fs-sm); }
+.skill-change > code, .skill-change details { grid-column: 1 / -1; }
+.skill-change code { display: block; overflow-wrap: anywhere; color: var(--text-muted); font-size: var(--fs-xs); }
+.plan-warning { padding: var(--space-5); margin-top: var(--space-5); color: var(--warning); border: 1px solid var(--border); border-radius: var(--radius-sm); overflow-wrap: anywhere; font-size: var(--fs-xs); }
 .result-detail { grid-column: 1 / -1; overflow-wrap: anywhere; color: var(--danger); font-size: var(--fs-xs); }
-.shared-conflict { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: var(--space-2); margin-top: var(--space-4); color: var(--danger); }
+.shared-conflict { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: var(--space-2); margin-bottom: var(--space-5); color: var(--danger); }
 .shared-conflict span { grid-column: 2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.native-diff { max-width: 100%; margin: var(--space-4) 0 0; overflow: auto; color: var(--text-secondary); font-size: var(--fs-xs); }
+.directory-unchanged { display: flex; gap: var(--space-4); align-items: center; padding: var(--space-8) 0; color: var(--text-muted); font-size: var(--fs-sm); }
+.preview-empty { padding: var(--space-7); color: var(--text-muted); font-size: var(--fs-sm); }
+@media (max-width: 900px) { .diff-body { grid-template-columns: 208px minmax(0, 1fr); } .diff-target { padding: var(--space-6); } }
+@media (max-width: 600px) { .diff-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(120px, 30%) minmax(0, 1fr); } .preview-directories { border-right: 0; border-bottom: 1px solid var(--border); } .directory-tools { padding: var(--space-4); } .preview-directory { padding: var(--space-4); } .diff-heading div { flex-wrap: wrap; gap: var(--space-2); } }
 .apply-results { max-height: 180px; overflow: auto; padding: var(--space-5) var(--space-7); border-top: 1px solid var(--border); }
 .apply-results > div:first-child { display: flex; align-items: center; gap: var(--space-3); }
 .result-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; padding: var(--space-3) 0; }

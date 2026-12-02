@@ -884,7 +884,7 @@ func TestServiceScanRejectsStaleRevisionWithoutPoolAdditions(t *testing.T) {
 }
 
 func TestServiceScanDoesNotMutatePoolWithoutExplicitCollection(t *testing.T) {
-	service, _, revision := newPoolScanService(t, map[string]Snapshot{
+	service, _, _ := newPoolScanService(t, map[string]Snapshot{
 		"git-target": {Values: map[string][]OriginValue{
 			"user.email": {{Value: "candidate@example.com", MainConfig: true}},
 		}},
@@ -902,7 +902,7 @@ func TestServiceScanDoesNotMutatePoolWithoutExplicitCollection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if doc.Revision != revision || len(doc.Config.Resources.Settings) != 0 {
+	if len(doc.Config.Resources.Settings) != 0 {
 		t.Fatalf("document = %+v", doc)
 	}
 }

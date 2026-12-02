@@ -6,15 +6,23 @@ import AppIcon from '../ui/AppIcon.vue'
 import AppButton from '../ui/AppButton.vue'
 import ConfirmDialog from '../ConfirmDialog.vue'
 import EnvironmentTargetHistory from './EnvironmentTargetHistory.vue'
+import EnvironmentCurrentConfiguration from './EnvironmentCurrentConfiguration.vue'
 import { normalizeTargetView, targetPlanSummary, isEnvironmentStaleError, activateDialogFocus } from '../../projectEnvironmentUi.js'
-const props = defineProps({ view: { type: Object, required: true }, document: { type: Object, required: true }, plan: { type: Object, default: null }, result: { type: Object, default: null }, history: { type: Array, default: () => [] }, save: { type: Function, required: true }, remove: { type: Function, required: true }, rollback: { type: Function, required: true }, historyError: { type: String, default: '' } })
+const props = defineProps({ readOnly: Boolean, inspection: { type: Object, default: null }, inspecting: Boolean, view: { type: Object, required: true }, document: { type: Object, required: true }, plan: { type: Object, default: null }, result: { type: Object, default: null }, history: { type: Array, default: () => [] }, save: { type: Function, required: true }, remove: { type: Function, required: true }, rollback: { type: Function, required: true }, historyError: { type: String, default: '' } })
 const emit = defineEmits(['close'])
 const drawerRef = ref(null)
+const activeTab = ref('configuration')
+function tabKeydown(event) {
+  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+  event.preventDefault()
+  activeTab.value = event.key === 'Home' ? 'configuration' : event.key === 'End' ? 'history' : activeTab.value === 'configuration' ? 'history' : 'configuration'
+  drawerRef.value?.querySelector(`[data-detail-tab="${activeTab.value}"]`)?.focus()
+}
 const { t } = useI18n()
 const view = computed(() => normalizeTargetView(props.view))
 const name = ref(''), presetId = ref(''), busy = ref(false), removing = ref(false), error = ref('')
 const errorMessage = computed(() => isEnvironmentStaleError(error.value) ? t('environments.pool.errors.stale') : String(error.value?.message || error.value || ''))
-watch(() => view.value.target.id, () => { name.value = view.value.target.name; presetId.value = view.value.target.presetId; error.value = ''; removing.value = false }, { immediate: true })
+watch(() => view.value.target.id, () => { name.value = view.value.target.name; presetId.value = view.value.target.presetId; error.value = ''; removing.value = false; activeTab.value = 'configuration' }, { immediate: true })
 const draftName = computed({ get: () => view.value.target.kind === 'directory' ? name.value : t(`environments.targets.${view.value.target.kind}`), set: (value) => { if (view.value.target.kind === 'directory') name.value = value } })
 const source = computed(() => view.value.effectiveSource)
 const sourceRule = computed(() => props.document.config.rules.find((rule) => rule.id === source.value.id))
@@ -44,9 +52,14 @@ onBeforeUnmount(() => releaseFocus())
 </script>
 <template>
   <div class="target-drawer-mask" @click.self="emit('close')">
-    <aside ref="drawerRef" tabindex="-1" class="target-drawer" role="dialog" aria-modal="true" :aria-label="t('environments.targets.details')">
+    <aside ref="drawerRef" tabindex="-1" class="target-drawer" :class="{ 'repository-drawer': readOnly }" role="dialog" aria-modal="true" :aria-label="t('environments.targets.details')">
       <header><strong>{{ t('environments.targets.details') }}</strong><AppButton icon-only size="sm" :title="t('environments.targets.close')" :aria-label="t('environments.targets.close')" @click="emit('close')"><template #icon><AppIcon :icon="X" :size="15" /></template></AppButton></header>
+      <div v-if="readOnly" class="drawer-context"><strong>{{ view.target.name || view.target.path.split(/[\\/]/).filter(Boolean).at(-1) }}</strong><code :title="view.target.path">{{ view.target.path }}</code></div>
+      <nav v-if="readOnly" class="drawer-tabs" role="tablist" :aria-label="t('environments.repositoryStatus.details')" @keydown="tabKeydown">
+        <button v-for="tab in ['configuration', 'history']" :id="`target-${view.target.id}-${tab}-tab`" :key="tab" type="button" role="tab" :data-detail-tab="tab" :aria-selected="activeTab === tab" :aria-controls="`target-${view.target.id}-${tab}`" :tabindex="activeTab === tab ? 0 : -1" @click="activeTab = tab">{{ t(tab === 'configuration' ? 'environments.repositoryStatus.current' : 'environments.rules.applicationHistory') }}</button>
+      </nav>
       <div class="drawer-body">
+        <template v-if="!readOnly">
         <div v-for="location in view.locations" :key="`${location.role}:${location.path}`" class="detail-line native-location">
           <span>{{ t(location.role === 'discovery' ? 'environments.targets.discoveryLocation' : 'environments.targets.primaryLocation') }}</span>
           <code :title="location.path">{{ location.path }}</code>
@@ -59,14 +72,23 @@ onBeforeUnmount(() => releaseFocus())
         <div v-for="setting in settings" :key="setting" class="resource-row" :title="setting">{{ setting }}</div>
         <div v-for="skill in skills" :key="skill.id" class="resource-row"><span :title="skill.name">{{ skill.name }}</span><code :title="skill.contentHash">{{ skill.contentHash.slice(0, 12) }}</code></div>
         <div v-if="!settings.length && !skills.length" class="muted">{{ t('environments.targets.noResources') }}</div>
+        </template>
+        <div v-if="readOnly" v-show="activeTab === 'configuration'" :id="`target-${view.target.id}-configuration`" class="configuration-panel" role="tabpanel" :aria-labelledby="`target-${view.target.id}-configuration-tab`" tabindex="0">
+          <EnvironmentCurrentConfiguration :inspection="inspection" :loading="inspecting" />
+          <p v-if="!view.capabilities.available" class="issue">{{ t('environments.targets.unavailable') }}</p>
+        </div>
+        <template v-if="!readOnly">
         <h3>{{ t('environments.targets.issues') }}</h3>
         <div v-if="!view.capabilities.available" class="issue">{{ t('environments.targets.unavailable') }}</div>
         <div v-for="(issue, index) in issues" :key="index" class="issue"><strong>{{ issue.code || issue.Code }}</strong> {{ issue.message || issue.Message }}</div>
         <div v-if="!issues.length && view.capabilities.available" class="muted">{{ t('environments.targets.noIssues') }}</div>
+        </template>
         <div v-if="errorMessage || historyError" role="alert">{{ errorMessage || historyError }}</div>
-        <EnvironmentTargetHistory :target-id="view.target.id" :history="history" :rollback="rollback" />
+        <div v-show="!readOnly || activeTab === 'history'" :id="`target-${view.target.id}-history`" :role="readOnly ? 'tabpanel' : undefined" :aria-labelledby="readOnly ? `target-${view.target.id}-history-tab` : undefined" :tabindex="readOnly ? 0 : undefined">
+          <EnvironmentTargetHistory :target-id="view.target.id" :history="history" :rollback="rollback" />
+        </div>
       </div>
-      <footer><AppButton v-if="view.target.kind === 'directory'" icon-only size="sm" variant="danger" :disabled="busy" :title="t('environments.targets.remove')" :aria-label="t('environments.targets.remove')" @click="removing = true"><template #icon><AppIcon :icon="Trash2" :size="14" /></template></AppButton><AppButton size="sm" variant="primary" :disabled="busy" @click="save">{{ t('common.save') }}</AppButton></footer>
+      <footer><AppButton v-if="view.target.kind === 'directory'" icon-only size="sm" variant="danger" :disabled="busy" :title="t('environments.targets.remove')" :aria-label="t('environments.targets.remove')" @click="removing = true"><template #icon><AppIcon :icon="Trash2" :size="14" /></template></AppButton><AppButton v-if="!readOnly" size="sm" variant="primary" :disabled="busy" @click="save">{{ t('common.save') }}</AppButton></footer>
       <ConfirmDialog :show="removing" :title="t('environments.targets.remove')" :message="t('environments.targets.removeConfirm', { path: view.target.path })" :confirm-text="t('environments.targets.confirmRemoval')" danger @close="removing = false" @confirm="remove" />
     </aside>
   </div>
@@ -74,6 +96,16 @@ onBeforeUnmount(() => releaseFocus())
 <style scoped>
 .target-drawer-mask { position: fixed; inset: 0; z-index: var(--z-modal); background: var(--overlay); }
 .target-drawer { box-sizing: border-box; position: absolute; inset: 0 0 0 auto; width: min(520px, 100%); min-width: 0; display: flex; flex-direction: column; background: var(--surface); border-left: 1px solid var(--border); box-shadow: var(--shadow-lg); }
+.repository-drawer { width: min(860px, calc(100% - var(--space-10))); }
+.drawer-context { flex-shrink: 0; min-width: 0; display: grid; gap: var(--space-3); padding: var(--space-7) var(--space-9); }
+.drawer-context strong { font-size: var(--fs-md); overflow-wrap: anywhere; }
+.drawer-context code { color: var(--text-muted); font-size: var(--fs-xs); }
+.drawer-tabs { display: flex; flex-shrink: 0; gap: var(--space-8); padding-inline: var(--space-9); border-bottom: 1px solid var(--border); }
+.drawer-tabs button { position: relative; padding: var(--space-5) var(--space-2); border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--text-muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.drawer-tabs button[aria-selected='true'] { border-bottom-color: var(--accent); color: var(--text); font-weight: var(--fw-semibold); }
+.drawer-tabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--radius-sm); }
+.repository-drawer .drawer-body { padding: var(--space-8) var(--space-9); }
+.configuration-panel { min-width: 0; }
 header, footer { display: flex; flex-shrink: 0; justify-content: space-between; align-items: center; gap: var(--space-4); padding: var(--space-5) var(--space-6); border-bottom: 1px solid var(--border); }
 footer { border-top: 1px solid var(--border); border-bottom: 0; }
 .drawer-body { flex: 1; min-height: 0; min-width: 0; padding: var(--space-6); overflow: auto; display: flex; flex-direction: column; gap: var(--space-5); }
@@ -85,4 +117,5 @@ input, select { box-sizing: border-box; width: 100%; min-width: 0; height: 30px;
 h3 { font-size: var(--fs-sm); margin: var(--space-3) 0 0; }
 .muted { color: var(--text-muted); font-size: var(--fs-xs); }
 .issue, [role='alert'] { color: var(--danger); overflow-wrap: anywhere; font-size: var(--fs-xs); }
+@media (max-width: 680px) { .repository-drawer { width: 100%; } .drawer-context, .repository-drawer .drawer-body { padding: var(--space-7); } .drawer-tabs { padding-inline: var(--space-7); } }
 </style>

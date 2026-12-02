@@ -17,11 +17,13 @@ test('repository apply UI requires explicit confirmation and blocks unsafe rows'
   assert.match(diff, /from 'lucide-vue-next'/)
 })
 
-test('repository preview stacks its panels on narrow desktop layouts', async () => {
+test('application preview uses a large independent overlay without shrinking the rule editor', async () => {
   const workspace = await readFile(new URL('./components/environments/EnvironmentWorkspace.vue', import.meta.url), 'utf8')
   const diff = await readFile(new URL('./components/environments/EnvironmentDiffPanel.vue', import.meta.url), 'utf8')
-  assert.match(workspace, /@media \(max-width: 1100px\)[\s\S]*\.repository-flow\.previewing\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\)/)
-  assert.match(diff, /@media \(max-width: 1100px\)[\s\S]*\.diff-panel\s*\{[^}]*border-left:\s*0/)
+  assert.match(workspace, /<EnvironmentDiffPanel v-if="plans.length" modal/)
+  assert.doesNotMatch(workspace, /rule-flow\.previewing/)
+  assert.match(diff, /\.diff-modal-mask\s*\{[^}]*position:\s*fixed;[^}]*inset:\s*0/)
+  assert.match(diff, /\.diff-modal\s*\{[^}]*width:\s*min\(1440px, 100%\)/)
 })
 
 test('top-level navigation stays ahead of page-specific summary content', async () => {
@@ -36,11 +38,11 @@ test('top-level navigation stays ahead of page-specific summary content', async 
   assert.match(app, /\.tabs\s*\{[^}]*flex-shrink:\s*0/)
 })
 
-test('environment navigation exposes exactly five stable views in order', async () => {
+test('environment navigation exposes exactly four stable views in order', async () => {
   const workspace = await readFile(new URL('./components/environments/EnvironmentWorkspace.vue', import.meta.url), 'utf8')
   const viewBlock = workspace.match(/const views = \[([\s\S]*?)\n\]/)?.[1] || ''
   const viewIDs = [...viewBlock.matchAll(/id: '([^']+)'/g)].map((match) => match[1])
-  assert.deepEqual(viewIDs, ['overview', 'pool', 'presets', 'rules', 'targets'])
+  assert.deepEqual(viewIDs, ['pool', 'presets', 'rules', 'targets'])
   assert.match(workspace, /EnvironmentResourcePoolManager/)
 })
 
@@ -68,7 +70,7 @@ test('preset editing uses pool references and apply forwards displayed plans unc
 
   assert.match(presetManager, /EnvironmentPresetFieldEditor/)
   assert.doesNotMatch(presetManager, /import (?:Codex)?EnvironmentFieldEditor/)
-  assert.match(apply, /ApplyEnvironmentTargetPlans\(displayedPlans\)/)
+  assert.match(apply, /ApplyEnvironmentRulePlans\(\{ ruleId: previewRuleId.value, plans: displayedPlans \}\)/)
   assert.doesNotMatch(apply, /PlanEnvironmentRepositories/)
 })
 
@@ -84,7 +86,7 @@ async function mountResourceWorkspace(overrides = {}, { realResourcePool = false
   const document = { revision: 'rev-1', config: { version: 3, resources: { skills: [] }, presets: [{ id: 'preset', name: 'Work', skillIds: ['existing-skill'] }] } }
   const events = new Map()
   const wails = {
-    GetEnvironmentDocument: async () => document, GetEnvironmentState: async () => ({}),
+    GetEnvironmentDocument: async () => document, GetEnvironmentState: async () => ({}), GetEnvironmentTargets: async () => [],
     CancelEnvironmentScan: () => true,
     GetEnvironmentPoolScanRoots: async () => [{ path: '/retry-root', available: true, selected: true }],
     SaveEnvironmentPoolScanRoots: async () => {},
@@ -283,7 +285,7 @@ for (const protocol of ['resources', 'pool']) {
       assert.equal(host.state.document.revision, 'refreshed')
       i18n.global.locale.value = 'zh-CN'; await flush()
       assert.match(host.visibleText(), /配置已更改/)
-      await navigate('概览')
+      await navigate('预设')
       assert.equal(host.find((e) => e.props.class === 'resource-pool'), undefined)
       assert.doesNotMatch(host.visibleText(), /配置已更改/)
       await navigate('资源池')
@@ -335,7 +337,7 @@ for (const action of ['Register', 'Ignore']) {
       await click(action)
       assert.ok(!host.find((e) => e.type === 'code' && e.props.title === '/pending-target'))
       assert.equal(host.find((e) => e.type === 'input' && e.props['aria-label'] === 'Import Other').props.checked, false, 'consuming another candidate preserves checkbox choices')
-      await click('Overview'); await click('Resource Pool'); await click('Skills')
+      await click('Presets'); await click('Resource Pool'); await click('Skills')
       assert.ok(!host.find((e) => e.type === 'code' && e.props.title === '/pending-target'), 'consumed candidate must not reappear after remount')
       assert.ok(host.find((e) => e.type === 'code' && e.props.title === '/remaining-target'), 'other candidates remain available')
       await host.state.acceptCandidate({ candidateId: 'candidate', skillPaths: ['/pending-target/review'] })
@@ -375,7 +377,7 @@ for (const outcome of ['rejection', 'success']) {
       ] } })
       await flush()
       await click('Register')
-      await click('Overview'); await click('Resource Pool'); await click('Skills')
+      await click('Presets'); await click('Resource Pool'); await click('Skills')
       await click('Register')
       const remainedPending = candidateVisible()
       const disabledWhilePending = button('Register')?.props.disabled
@@ -401,7 +403,7 @@ for (const outcome of ['rejection', 'success']) {
       assert.equal(consumptions, 1, 'consume the workspace candidate once after authoritative success')
       assert.equal(host.state.document.revision, 'accepted-after-delay')
       assert.equal(host.state.document.config.targets[0].id, 'accepted-target')
-      await click('Overview'); await click('Resource Pool'); await click('Skills')
+      await click('Presets'); await click('Resource Pool'); await click('Skills')
       assert.equal(candidateVisible(), false, 'successful consumption survives another remount')
     } finally {
       resolveAcceptance(acceptedDocument)

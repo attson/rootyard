@@ -497,7 +497,7 @@ test('normalizes v3 resources and targets', () => {
   assert.deepEqual(got.config.resources.skills, [{ id: 'skill', name: 'Review', description: 'Review code', contentHash: 'abcdef', artifact: 'skills/abcdef', files: ['SKILL.md'], createdAt: 'today' }])
   assert.deepEqual(got.config.resources.skillPackages, [{ id: 'package', name: 'Lark CLI', source: 'cli:lark-cli', version: '1.0.100', members: [{ name: 'Review', skillId: 'skill' }, { name: 'Missing', skillId: '' }] }])
   assert.deepEqual(got.config.presets[0].skillIds, ['skill'])
-  assert.deepEqual(got.config.targets, [{ id: 't', kind: 'directory', path: '/work', name: 'Work', presetId: 'p', createdAt: 'today' }])
+  assert.deepEqual(got.config.targets, [{ id: 't', kind: 'directory', path: '/work', name: 'Work', presetId: 'p', git: {}, codex: {}, createdAt: 'today' }])
   assert.strictEqual(got.config.pool.items, got.config.resources.settings)
   assert.strictEqual(got.config.pool.ignored, got.config.resources.ignoredSettings)
   assert.equal(normalizeEnvironmentDocument({ config: { version: 2, pool: { items: [{ id: 'old' }] } } }).config.resources.settings[0].id, 'old')

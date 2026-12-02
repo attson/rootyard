@@ -41,7 +41,7 @@ summarizeApplyResults(results)
 | File browser | `FileBrowser.vue`, `fileExplorer/*` | Project-scoped file operations |
 | Dialogs | `*Dialog.vue` | Modal editing/confirmation flows |
 | App settings | `SettingsDialog.vue` | Language, default shell, and live log typography preferences |
-| Environments | `EnvironmentWorkspace.vue` | Overview, Resource Pool, Presets, Directory Rules, and Application Scopes views |
+| Environments | `EnvironmentWorkspace.vue` | Resource Pool, Presets, Directory Rules, and Repository Status views |
 | UI primitives | `components/ui/*` | Buttons, icons, pills, theme toggle |
 
 ### Layout Constraints
@@ -181,8 +181,8 @@ Reference implementation: `frontend/src/scriptComplete.js`.
 Applicable to `EnvironmentWorkspace.vue`, `components/environments/*`, and
 `projectEnvironmentUi.js`.
 
-1. Environments is a top-level operational workspace with five stable views in this order: Overview,
-   Resource Pool, Presets, Directory Rules, and Application Scopes. It is not a settings modal or a
+1. Environments is a top-level operational workspace with four stable views in this order:
+   Resource Pool (default), Presets, Directory Rules, and Repository Status. It is not a settings modal or a
    launcher-project subview. Projects / Containers / Environments top-level navigation remains ahead
    of page-specific summary content.
    While Environments is active, the shell header shows live Settings/Skills, Preset and Application Scope
@@ -215,13 +215,69 @@ Applicable to `EnvironmentWorkspace.vue`, `components/environments/*`, and
 5. Preset Git/Codex `set` editors select exact adapter/field pool references and can create a matching
    item inline; Global Defaults and Directory Rules keep concrete value editors. Replacement and
    add-to-preset saves show that repository files were not applied.
-6. Saving Resources, Defaults, Presets, rules or Application Scope bindings never implies apply. Scopes
-   are ordered user global, system global, then directories. Unavailable/blocked scopes cannot apply. The
-   list's first column is Effective location. The drawer shows primary publication and discovery-only
-   locations, effective binding/source, capabilities, resources and history; newly completed results merge
+6. Saving Resources, Defaults, Presets, rules or ManagedTarget bindings never implies apply. Directory
+   Rules presents User rule, System rule and saved directory rules in one flat list
+   with identical row and active-state treatment. All entries share the rule-name form, Preset selector,
+   save feedback, preview and contextual history workflow. Built-in names and native locations are read-only,
+   and built-ins cannot be deleted. Global entries preserve their supported configuration scopes:
+   User/System native rules manage Git, Codex and Skills, with the same Preset and inline-field editors as
+   ordinary rules. A Skills tab previews the selected Preset's Skills and descriptions. Native location
+   details are collapsed by default. Their application section identifies the fixed Current user / All users
+   scope and Git / Codex / Skills coverage, without a destination checkbox or Skills-only path identity.
+   Native paths appear once in the editor header's collapsed native-locations section, including clearly
+   identified discovery sources. The application footer shows scope/Preset identity without repeating
+   paths or another path disclosure. Native previews always submit the corresponding target ID. Ordinary directory selection
+   remains unchanged. Opening User/System rules reads current native configuration through
+   InspectEnvironmentTargets and supports explicit refresh, without changing draft intents or importing
+   pool resources. Unmanaged Git/Codex fields display current values in the value input as read-only,
+   without repeated local-source rows. Inherited system values have a compact source marker with the
+   full origin path available on hover/focus. Explicit Set initializes from a
+   Preset value when present, otherwise the observed current value; it never replaces an existing draft
+   value. Set/Clear keep the current value below for comparison with desired edits. User observations may fall back to the system main file;
+   these are main-file observations, not a complete simulation of native includes or precedence.
+   Unreadable or incomplete observations remain unknown, with errors and retry available. Skills
+   distinguish currently installed members in this scope from the selected Preset's desired members.
+   Switching scopes invalidates in-flight observations; refresh preserves unsaved drafts, and completed
+   application/rollback state refreshes reread current values. Empty legacy directory defaults are hidden; populated legacy defaults
+   retain their compatibility editor and history. Saved rules discover/register matching directories
+   during preview, so users do not register destinations a second time. Users select directories, preview,
+   confirm and apply exact plans on the rule page. Unsaved edits and destination changes invalidate the
+   preview. Contextual history groups each application batch by snapshotted rule/Preset names and paths,
+   with per-directory results and individually confirmed rollback; older target history stays accessible.
+   Repository Status lists directories only, including discovered repositories and custom non-Git folders.
+   It shows actual native configuration readability, last application, status totals/filters and a navigation badge.
+   Its read-only inspection API never resolves pending rules or Presets. Git values include native inheritance
+   with per-value origins; Codex values are explicitly directory-local. Missing local fields are not rule drift.
+   Repository rows expose one View details action with the same right inset as the toolbar. Repository
+   details use a wider read-only drawer (up to 860px; full width on compact screens), with the repository
+   identity above keyboard-accessible Current configuration / Application history tabs. Current
+   configuration opens by default; switching tabs preserves loaded observations and recovery history.
+   Current configuration has a vertical Git/Codex/Skills selector showing one type at a time, with native
+   counts, accessible selected states and arrow-key navigation. Git/Codex use observed snapshots only;
+   Skills retain scope groups. Verified Skill Packages are collapsed disclosure groups with package name,
+   known version and the actual available member count, followed by standalone Skills. A member appears
+   once per actual path and scope; missing catalog entries are never shown as installed. Package membership
+   comes from the native observation API, not frontend name-prefix guesses. Skills show two-line description summaries
+   with explicit expand/collapse controls for long text and ellipsized paths with full-path tooltips. Available
+   Skills aggregate the current project directory and ancestors up to the nearest repository root, both
+   configured user sources, the existing system source, and marked Codex built-ins. They are grouped by
+   project/user/system/built-in scope with name, description and actual Skill path. Missing or empty Skill
+   roots have no placeholder path. Distinct same-name sources remain visible; no precedence is inferred.
+   Skill observation reads bounded SKILL.md metadata only, never imports pool artifacts, and caches shared
+   roots within each inspection batch. Ordinary files/folders are omitted; invalid metadata is reported.
+   Repository details have no
+   unapplied rule binding, desired resources or application controls; newly completed results merge
    while it is open. User-global discovery includes both `~/.agents/skills` and `~/.codex/skills`, but only
    the former is presented as the primary publication location. Persisted launcher Projects appear through
    additive directory-scope synchronization without overwriting or removing existing scope configuration.
+   Resource/Preset summary counts appear once in the shell header, with no duplicate summary below.
+   There are no standalone Overview or application
+   history menus. Rule application previews open in a large independent modal with a scrollable body,
+   fixed confirmation/actions, focus trapping, focus restoration and Escape-to-close when not applying.
+   A left directory navigator defaults to changed directories and always retains warnings/blockers.
+   The right pane shows one selected directory's changes with current/action/after columns. Empty providers
+   are hidden; file diffs and Skill artifact details are expandable. Navigation/filtering never alters the
+   exact plans applied or implicitly selects a subset of application destinations.
 7. Preset, Global Defaults, and Directory Rule field areas use compact `Git` and `Codex` sub-tabs.
    Model/reasoning controls accept non-empty free-form values; fixed Codex enums use selects.
    Selected segmented options use semantic selection colors and a bottom indicator in both themes.

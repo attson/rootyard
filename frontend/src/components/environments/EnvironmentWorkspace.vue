@@ -1,9 +1,8 @@
 <script setup>
 import { useI18n } from 'vue-i18n'
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
-import { FolderTree, FolderOpen, LayoutDashboard, Library, SlidersHorizontal } from 'lucide-vue-next'
+import { FolderTree, FolderOpen, Library, SlidersHorizontal } from 'lucide-vue-next'
 import AppIcon from '../ui/AppIcon.vue'
-import EnvironmentOverview from './EnvironmentOverview.vue'
 import EnvironmentResourcePoolManager from './EnvironmentResourcePoolManager.vue'
 import EnvironmentPresetManager from './EnvironmentPresetManager.vue'
 import EnvironmentRuleManager from './EnvironmentRuleManager.vue'
@@ -12,12 +11,13 @@ import EnvironmentDiffPanel from './EnvironmentDiffPanel.vue'
 import {
   AcceptEnvironmentTargetCandidate,
   AddEnvironmentTarget,
-  ApplyEnvironmentTargetPlans,
+  ApplyEnvironmentRulePlans,
   DeleteEnvironmentTarget,
   GetEnvironmentTargetHistory,
   GetEnvironmentTargets,
   PickEnvironmentTargetDirectory,
-  PlanEnvironmentTargets,
+  InspectEnvironmentTargets,
+  PlanEnvironmentRule,
   RollbackEnvironmentTarget,
   UpdateEnvironmentTarget,
   CancelEnvironmentScan,
@@ -45,14 +45,19 @@ import {
   StartEnvironmentScan,
 } from '../../../wailsjs/go/main/App'
 import { EventsOff, EventsOn } from '../../../wailsjs/runtime/runtime'
-import { codexModelSuggestions, environmentResourceSummary, isEnvironmentStaleError, normalizeEnvironmentDocument, canApplyTarget, normalizeTargetView } from '../../projectEnvironmentUi.js'
+import { codexModelSuggestions, environmentResourceSummary, isEnvironmentStaleError, normalizeEnvironmentDocument, canApplyTarget, normalizeTargetView, repositoryTargetStatus } from '../../projectEnvironmentUi.js'
 
 const { t, locale } = useI18n()
 const emit = defineEmits(['summary'])
 
 const document = ref(normalizeEnvironmentDocument())
 const state = ref({ version: 1, ruleScans: [], repositories: [] })
-const activeView = ref('overview')
+const activeView = ref('pool')
+const initialRuleId = ref('')
+const previewRuleId = ref('')
+const inspections = shallowRef([])
+const inspecting = ref(false)
+let previewGeneration = 0
 const loading = ref(true)
 const error = ref('')
 const errorMessage = computed(() => isEnvironmentStaleError(error.value) ? t('environments.pool.errors.stale') : error.value)
@@ -79,6 +84,8 @@ function updateScanPhase(kind, status) {
   scanPhases.value = { ...scanPhases.value, [kind]: status }
 }
 let targetReadGeneration = 0
+let inspectionRequest = 0
+const latestInspectionRequests = new Map()
 const scanProgress = ref({})
 const plans = shallowRef([])
 const targets = ref([])
@@ -91,15 +98,18 @@ const targetErrorMessage = computed(() => isEnvironmentStaleError(targetError.va
 const applyResults = ref([])
 const planning = ref(false)
 const applying = ref(false)
+const repositoryAttention = computed(() => targets.value.map(normalizeTargetView).filter((row) => row.target.kind === 'directory').filter((row) => {
+  const inspection = inspections.value.find((item) => (item.targetId || item.TargetID) === row.target.id)
+  return ['invalid', 'unavailable'].includes(repositoryTargetStatus(row, inspection))
+}).length)
 const headerSummary = computed(() => ({
-  ...environmentResourceSummary(document.value, plans.value, applyResults.value),
+  ...environmentResourceSummary(document.value, previewRuleId.value ? plans.value : [], applyResults.value),
   phase: applying.value ? 'applying' : scanStarting.value || scanID.value || unifiedResourceScan.value ? 'scanning' : planning.value ? 'planning' : loading.value ? 'loading' : error.value || targetError.value || settingsScanError.value || skillScanError.value ? 'error' : 'ready',
 }))
 watch(headerSummary, (summary) => emit('summary', summary), { immediate: true })
 const modelSuggestions = computed(() => codexModelSuggestions(document.value, plans.value))
 
 const views = [
-  { id: 'overview', labelKey: 'environments.views.overview', icon: LayoutDashboard },
   { id: 'pool', labelKey: 'environments.views.pool', icon: Library },
   { id: 'presets', labelKey: 'environments.views.presets', icon: SlidersHorizontal },
   { id: 'rules', labelKey: 'environments.views.rules', icon: FolderTree },
@@ -113,6 +123,7 @@ async function refreshEnvironmentData(generation = scanGeneration) {
     if (generation !== scanGeneration) return
     document.value = normalizeEnvironmentDocument(nextDocument)
     state.value = nextState || { version: 1, ruleScans: [], repositories: [] }
+    await refreshTargets()
   } catch (cause) {
     if (generation === scanGeneration) error.value = String(cause)
   } finally {
@@ -277,6 +288,8 @@ function openSkillArtifact(request) {
 }
 
 async function acceptDocumentMutation(operation) {
+  clearPreview()
+  inspections.value = []
   targetReadGeneration++
   try {
     const next = await operation()
@@ -384,17 +397,63 @@ async function refreshTargets() {
   const generation = ++targetReadGeneration
   try {
     const next = await GetEnvironmentTargets()
-    if (generation === targetReadGeneration) targets.value = next || []
+    if (generation === targetReadGeneration) { targets.value = next || []; return true }
   } catch (cause) {
     if (generation === targetReadGeneration) throw cause
   }
 }
 
 watch(activeView, async (view) => {
+  clearPreview()
   if (view !== 'targets') return
   targetError.value = ''
-  try { await refreshTargets() } catch (cause) { targetError.value = cause }
+  try { await inspectRepositories() } catch (cause) { targetError.value = cause }
 })
+
+function clearPreview() {
+  previewGeneration++
+  plans.value = []; applyResults.value = []; previewRuleId.value = ''
+}
+
+async function inspectRepositories() {
+  if (inspecting.value) return
+  inspecting.value = true
+  inspections.value = []
+  try {
+    if (!await refreshTargets()) return
+    const ids = targets.value.map(normalizeTargetView).filter((row) => row.target.kind === 'directory').map((row) => row.target.id)
+    if (ids.length) await inspectCurrentTargets(ids)
+  } finally { inspecting.value = false }
+}
+
+async function inspectCurrentTargets(ids) {
+  const generation = targetReadGeneration, request = ++inspectionRequest
+  for (const id of ids) latestInspectionRequests.set(id, request)
+  const next = await InspectEnvironmentTargets({ targetIds: ids }) || []
+  if (generation !== targetReadGeneration) return
+  const current = new Map(inspections.value.map((item) => [item.targetId || item.TargetID, item]))
+  for (const item of next) {
+    const id = item.targetId || item.TargetID
+    if (latestInspectionRequests.get(id) === request) current.set(id, item)
+  }
+  inspections.value = [...current.values()]
+}
+
+function openRule(id) { initialRuleId.value = id; activeView.value = 'rules' }
+
+async function previewRule(request) {
+  if (planning.value || applying.value) return
+  const generation = ++previewGeneration
+  planning.value = true; targetError.value = ''
+  try {
+    const next = await PlanEnvironmentRule(request) || []
+    if (generation !== previewGeneration) return
+    await refreshEnvironmentData()
+    if (generation !== previewGeneration) return
+    plans.value = next; applyResults.value = []; previewRuleId.value = request.ruleId
+  } catch (cause) { targetError.value = cause; throw cause }
+  finally { planning.value = false }
+}
 
 async function refreshTargetsAfterMutation() {
   try { await refreshTargets() } catch (cause) { targetError.value = cause }
@@ -409,6 +468,7 @@ async function mutateTarget(operation) {
     throw cause
   }
   await refreshTargetsAfterMutation()
+  state.value = await GetEnvironmentState()
   return saved
 }
 
@@ -434,32 +494,21 @@ async function rollbackTarget(request) {
   const targetId = result.targetId || result.TargetID
   applyResults.value = [...applyResults.value.filter((item) => (item.targetId || item.TargetID) !== targetId), result]
   await refreshTargetsAfterMutation()
+  state.value = await GetEnvironmentState()
+  try { await inspectCurrentTargets([targetId]) } catch (cause) { targetError.value = cause }
   return result
 }
 
-async function previewTargets(targetIds) {
-  if (planning.value || applying.value) return
-  planning.value = true
-  targetError.value = ''
-  try {
-    const next = await PlanEnvironmentTargets({ targetIds }) || []
-    plans.value = next
-    applyResults.value = []
-  } catch (cause) {
-    targetError.value = cause
-  } finally {
-    planning.value = false
-  }
-}
-
 async function applyDisplayedPlans(displayedPlans) {
-  if (applying.value || planning.value || !plannedTargetsAvailable.value || displayedPlans !== plans.value || !displayedPlans.length || !displayedPlans.every(canApplyTarget) || applyResults.value.length) return
+  if (activeView.value !== 'rules' || !previewRuleId.value || applying.value || planning.value || !plannedTargetsAvailable.value || displayedPlans !== plans.value || !displayedPlans.length || !displayedPlans.every(canApplyTarget) || applyResults.value.length) return
   applying.value = true
   targetReadGeneration++
   targetError.value = ''
   try {
-    applyResults.value = await ApplyEnvironmentTargetPlans(displayedPlans) || []
+    applyResults.value = await ApplyEnvironmentRulePlans({ ruleId: previewRuleId.value, plans: displayedPlans }) || []
     await refreshTargets()
+    state.value = await GetEnvironmentState()
+    inspections.value = []
   } catch (cause) {
     targetError.value = cause
   } finally {
@@ -467,10 +516,13 @@ async function applyDisplayedPlans(displayedPlans) {
   }
 }
 
-function repreviewStale() {
+async function repreviewStale() {
   const staleIDs = new Set(applyResults.value.filter((result) => (result.status || result.Status) === 'stale').map((result) => result.targetId || result.TargetID))
   const ids = plans.value.map((plan) => (plan.target || plan.Target).id || (plan.target || plan.Target).ID).filter((id) => staleIDs.has(id))
-  if (ids.length) return previewTargets(ids)
+  if (!ids.length) return
+  try {
+    if (previewRuleId.value) await previewRule({ ruleId: previewRuleId.value, targetIds: ids })
+  } catch (cause) { targetError.value = cause }
 }
 
 function onScanProgress(payload) {
@@ -521,6 +573,8 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  clearPreview()
+  targetReadGeneration++
   EventsOff('projectenv:scan-progress')
   EventsOff('projectenv:scan-complete')
   if (scanID.value) CancelEnvironmentScan(scanID.value)
@@ -542,22 +596,13 @@ onUnmounted(() => {
       >
         <AppIcon :icon="view.icon" :size="15" />
         <span>{{ t(view.labelKey) }}</span>
+        <small v-if="view.id === 'targets' && repositoryAttention" class="nav-count">{{ repositoryAttention }}</small>
       </button>
     </aside>
 
     <div class="environment-content">
       <div v-if="loading" class="environment-state-message">{{ t('environments.loading') }}</div>
       <div v-else-if="errorMessage" class="environment-state-message error" role="alert">{{ errorMessage }}</div>
-      <EnvironmentOverview
-        v-else-if="activeView === 'overview'"
-        :document="document"
-        :state="state"
-        :plans="plans"
-        :scanning="scanStarting || Boolean(scanID)"
-        :progress="scanProgress"
-        @scan="startScan"
-        @open-repositories="activeView = 'targets'"
-      />
       <EnvironmentResourcePoolManager
         v-else-if="activeView === 'pool'"
         :document="document"
@@ -596,8 +641,10 @@ onUnmounted(() => {
         :save-pool-item="savePoolItem"
         :model-suggestions="modelSuggestions"
       />
+      <div v-else-if="activeView === 'rules'" class="repository-flow rule-flow">
+      <div class="target-list-flow">
+      <div v-if="targetErrorMessage" class="target-error" role="alert">{{ targetErrorMessage }}</div>
       <EnvironmentRuleManager
-        v-else-if="activeView === 'rules'"
         :document="document"
         :state="state"
         :save-defaults="saveDefaults"
@@ -606,45 +653,45 @@ onUnmounted(() => {
         :pick-directory="pickDirectory"
         :scan-rule="(id) => startScan([id])"
         :model-suggestions="modelSuggestions"
+        :targets="targets" :save-target="saveTarget" :preview-rule="previewRule" :rollback="rollbackTarget"
+        :inspect-targets="(ids) => InspectEnvironmentTargets({ targetIds: ids })"
+        :busy="planning || applying || scanStarting || Boolean(scanID)" :initial-rule-id="initialRuleId"
+        @invalidate-preview="clearPreview"
       />
-      <div v-else-if="activeView === 'targets'" class="repository-flow" :class="{ previewing: plans.length }">
+      </div>
+      <EnvironmentDiffPanel v-if="plans.length" modal :plans="plans" :results="applyResults" :applying="applying" :targets-available="plannedTargetsAvailable" @apply="applyDisplayedPlans" @close="clearPreview" @repreview="repreviewStale" />
+      </div>
+      <div v-else-if="activeView === 'targets'" class="repository-flow">
         <div class="target-list-flow">
           <div v-if="targetErrorMessage" class="target-error" role="alert">{{ targetErrorMessage }}</div>
           <EnvironmentTargetManager
             :targets="targets" :document="document" :plans="plans" :results="applyResults" :planning="planning || applying"
             :pick-directory="() => PickEnvironmentTargetDirectory(locale)" :add-target="addTarget" :save-target="saveTarget" :remove-target="removeTarget"
-            :refresh-targets="refreshTargets" :load-history="loadTargetHistory" :rollback="rollbackTarget"
-            @preview="previewTargets"
+            :refresh-targets="inspectRepositories" :load-history="loadTargetHistory" :rollback="rollbackTarget"
+            directory-only :inspections="inspections" :history="state.targetHistory || {}" :inspecting="inspecting"
+            :inspect-target="(id) => inspectCurrentTargets([id])"
+            @open-rule="openRule"
           />
         </div>
-        <EnvironmentDiffPanel
-          v-if="plans.length"
-          :plans="plans"
-          :results="applyResults"
-          :applying="applying"
-          :targets-available="plannedTargetsAvailable"
-          @apply="applyDisplayedPlans"
-          @close="plans = []; applyResults = []"
-          @repreview="repreviewStale"
-        />
+
       </div>
     </div>
   </div>
 </template>
 
 <style scoped>
-.environment-workspace { width: 100%; min-width: 0; min-height: 0; display: grid; grid-template-columns: 188px minmax(0, 1fr); background: var(--bg); }
+.environment-workspace { width: 100%; min-width: 0; min-height: 0; display: grid; grid-template-columns: 200px minmax(0, 1fr); background: var(--bg); }
 .environment-sidebar { padding: var(--space-6); border-right: 1px solid var(--border); background: var(--surface); }
-.environment-nav-item { width: 100%; height: 34px; display: grid; grid-template-columns: 20px minmax(0, 1fr); align-items: center; gap: var(--space-4); padding: 0 var(--space-5); border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--text-muted); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; }
+.environment-nav-item { width: 100%; height: 34px; display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; gap: var(--space-4); padding: 0 var(--space-5); border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--text-muted); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; }
+.nav-count { color: var(--warning); font-size: var(--fs-xs); }
+.environment-nav-item > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .environment-nav-item:hover { color: var(--text); background: var(--elevated); }
 .environment-nav-item.active { color: var(--text); background: var(--elevated); border-color: var(--border); }
 .environment-content { min-width: 0; min-height: 0; display: flex; overflow: hidden; }
 .environment-state-message { margin: auto; color: var(--text-muted); }
 .environment-state-message.error { color: var(--danger); }
-.target-list-flow { min-width: 0; min-height: 0; display: flex; flex-direction: column; position: relative; }
+.target-list-flow { min-width: 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; position: relative; }
 .target-error { color: var(--danger); padding: var(--space-5); overflow-wrap: anywhere; }
 .repository-flow { width: 100%; min-width: 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
-.repository-flow.previewing { grid-template-columns: minmax(420px, 1fr) minmax(400px, .9fr); }
-@media (max-width: 1100px) { .repository-flow.previewing { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(220px, .8fr) minmax(320px, 1.2fr); overflow: auto; } }
 @media (max-width: 760px) { .environment-workspace { grid-template-columns: 52px minmax(0, 1fr); } .environment-nav-item { grid-template-columns: 20px; justify-content: center; padding: 0; } .environment-nav-item span { display: none; } }
 </style>

@@ -306,7 +306,7 @@ test('real workspace saves selected and empty Skill arrays with fields in one re
   const requests = [], applies = []
   const component = compile('environments/EnvironmentWorkspace.vue', new Map(), {
     '../../../wailsjs/go/main/App': {
-      GetEnvironmentDocument: async () => document, GetEnvironmentState: async () => ({ repositories: [] }),
+      GetEnvironmentDocument: async () => document, GetEnvironmentState: async () => ({ repositories: [] }), GetEnvironmentTargets: async () => [],
       SaveEnvironmentPreset: async (request) => {
         requests.push(JSON.parse(JSON.stringify(request)))
         document = { revision: `rev-${7 + requests.length}`, config: { ...document.config, presets: [request] } }

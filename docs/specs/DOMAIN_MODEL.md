@@ -88,8 +88,8 @@ The core domain is project launch management: `Project`, `LaunchCommand`, `Launc
 - `internal/projectenv/gitadapter` alone interprets common directories, config origins, fingerprints,
   signing tools, and native Git mutations.
 - `internal/projectenv/codexadapter` alone interprets `.codex/config.toml`, validates safe paths and
-  managed values, and applies parser-validated minimal text edits. It never reads or writes global
-  Codex configuration.
+  managed values, and supplies parser-validated minimal text edits for project and native user/system
+  files. Native settings publication is owned by the scope transaction, with system writes restricted to the privileged helper.
 
 ## 4. Aggregates
 
@@ -257,17 +257,45 @@ IDs. Built-in scopes cannot be removed or renamed. User-level Skill discovery re
 is a discovery-only source and is not modified by apply/rollback. System Skills use `/etc/codex/skills`
 (Windows: ProgramData/Codex/skills). Directory scopes have opaque IDs and canonical paths, need not be Git
 repositories, and survive missing folders. Directories support local Codex plus Skills; Git is available
-only for a valid repository. Built-in user and system scopes manage Skills only; global Git/Codex Setting
-writes are not supported.
+only for a valid repository. Built-in user and system scopes are protected native rules: both bind a Preset
+and concrete inline Git/Codex overrides and publish its Skills. Saving never applies native changes.
+User Git selects `GIT_CONFIG_GLOBAL`, otherwise the native `.gitconfig`/existing XDG write location;
+user Codex uses `$CODEX_HOME/config.toml` or `~/.codex/config.toml`. Native system Git/Codex paths are
+platform-owned (`/etc/gitconfig`, `/etc/codex/config.toml` on Unix), never document-selected. Git rules
+edit only the scope's main file; includes remain intact and are never modified. Native runtime loading
+and precedence remain the responsibility of Git/Codex. Preview reads never create files or folders.
+All providers use exact previews and retained rollback archives; system files cross the same privileged
+transaction as Skills with separate fixed file destinations and archive slots. Ancestor links, special
+files, oversized inputs and unapproved path changes are rejected.
+
+Read-only repository inspection aggregates valid native Skill metadata from the project directory
+(and its ancestors bounded by the nearest repository root), all configured user Skill sources, the
+existing system directory, and the marked Codex built-in container. Each observed Skill carries its
+scope, name, description and actual path. Missing locations are empty observations, never proposed
+installation paths. Same-name sources are retained without inferring runtime precedence. This API
+performs no artifact imports, native writes, or Preset/rule resolution. Observations include package IDs
+and only the package metadata used by actual members. Membership uses the retained verified user catalog,
+exact published artifact links, or the marked Codex built-in container; unverified project copies and
+similar name prefixes remain standalone. Repository inspection never executes catalog commands.
 
 Before the desktop boundary returns the environment document, persisted launcher Projects are normalized,
 deduplicated, and additively synchronized into directory scopes. Synchronization reuses matching paths,
 adds missing paths with the Project name, and retains missing directories as unavailable scopes. It never
 removes scopes or overwrites existing names and Preset bindings when Projects change.
 
+Directory-rule repository scans also synchronize discovered paths additively into ManagedTargets.
+Rule preview performs discovery automatically and can register the rule directory itself when it contains
+no Git repositories, supporting local Codex/Skills. These metadata operations never write native configs.
+Rule planning validates every selected destination against the source rule (or the exact protected
+user/system destination). Omitted selection discovers all eligible paths; an explicitly empty selection
+returns no plans. Empty rule matches never fall through to the all-target planning API.
+
 An explicit Application Scope `presetId` selects exactly that Preset and takes precedence over every rule/default
 setting. Otherwise a directory uses the deepest matching Directory Rule and its normal resolution;
-built-ins never inherit Directory Rules. An unbound scope is unmanaged, including its Skill directory.
+built-ins never inherit Directory Rules or directory defaults. Native inline settings override their selected
+Preset, and can be managed without binding a Preset. An unbound Skill scope is unmanaged; inline settings
+without a Preset never imply emptying the Skill directory. Empty legacy directory defaults are hidden
+from the primary rule list; populated legacy defaults retain a compatibility editor and history.
 A bound Preset with an empty `skillIds` is a deliberate empty strict set: every existing native Skill is
 archived. User/directory scopes create or replace artifact links. System scopes publish independent
 administrator-owned, hash-verified regular directories with readable files; matching snapshot content
@@ -292,6 +320,20 @@ Skill plan to a content fingerprint. It includes warnings, blockers and `authori
 and confirmation display exactly this object; apply rechecks it and never silently substitutes a new plan.
 Each target is an independent transaction: Git, Codex, then Skills publish under target/native locks.
 Failures compensate only owned publications; outside edits are preserved. Other targets can succeed.
+
+An **ApplicationBatch** groups one explicit rule/global application. It snapshots source identity/name,
+timestamp, destination paths and effective Preset identity/name before invoking the unchanged exact-plan
+transaction engine. It records each PlanID, returned ApplyID and result, including rejected attempts.
+Authoritative target history and archives remain responsible for rollback; batch metadata never replaces
+transaction validation or retries native writes. If interrupted before result linking, PlanID can recover
+the authoritative result from target history. Later rule/Preset edits never rewrite these snapshots.
+The additive `applicationBatches` field lives in state schema version 2 alongside `targetHistory`.
+The UI presents this history within Directory Rules; Repository Status is the directory inspection view.
+
+A **TargetInspection** reports native Settings and installed Skills independently of rule resolution.
+It contains no desired fields, preview fingerprint or apply authorization. Git observations include inherited
+values and their native origins; Codex observations explicitly describe the directory-local configuration.
+Repository readability and application history are separate facts, never a comparison with unapplied rules.
 
 An **ArchiveManifest** records previous native paths, bytes/trees, modes, link text, absent entries,
 created-parent markers, selected Skill IDs and transaction identity. Archives live at

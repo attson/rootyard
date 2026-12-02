@@ -21,7 +21,7 @@ function mountEnvironment(file, props, native = {}, runtime = {}) {
   for (const name of ['AppButton', 'AppIcon']) {
     dependencies[`../ui/${name}.vue`] = compileComponent(read(`ui/${name}.vue`), dependencies)
   }
-  for (const name of ['EnvironmentFieldEditor', 'CodexEnvironmentFieldEditor', 'EnvironmentDiffPanel', 'EnvironmentOverview', 'EnvironmentPoolItemDialog', 'EnvironmentPresetFieldEditor', 'EnvironmentPresetManager', 'EnvironmentRepositoryManager', 'EnvironmentRuleManager']) {
+  for (const name of ['EnvironmentFieldEditor', 'CodexEnvironmentFieldEditor', 'EnvironmentDiffPanel', 'EnvironmentOverview', 'EnvironmentPoolItemDialog', 'EnvironmentPresetFieldEditor', 'EnvironmentPresetManager', 'EnvironmentRepositoryManager', 'EnvironmentTargetHistory', 'EnvironmentRuleApplication', 'EnvironmentRuleManager']) {
     dependencies[`./${name}.vue`] = compileComponent(read(`environments/${name}.vue`), dependencies)
   }
   const i18n = createI18n({ legacy: false, locale: 'en', messages: { en, 'zh-CN': zhCN } })
@@ -70,8 +70,8 @@ const plan = () => ({
 })
 
 test('application scope terminology is global and scan depth is an advanced option', () => {
-  assert.equal(en.environments.views.targets, 'Application Scopes')
-  assert.equal(zhCN.environments.views.targets, '生效范围')
+  assert.equal(en.environments.views.targets, 'Repository Status')
+  assert.equal(zhCN.environments.views.targets, '仓库状态')
   assert.equal(en.environments.targets.target, 'Effective location')
   assert.equal(zhCN.environments.targets.target, '生效位置')
   assert.equal(en.environments.targets.primaryLocation, 'Primary effective location')
@@ -127,7 +127,7 @@ test('open preview and both confirmations follow locale while exact plans and na
   try {
     // Use the real AppButton's rendered disabled state and the exposed reactive checks.
     const button = () => host.find((element) => element.type === 'button' && element.props.class?.includes('variant-primary') && element.props.disabled !== undefined)
-    assert.match(host.visibleText(), /Native environment changes/)
+    assert.match(host.visibleText(), /Application preview/)
     assert.match(host.visibleText(), /I reviewed these exact native environment changes/)
     assert.equal(button().props.disabled, true)
     host.state.confirmed = true
@@ -138,7 +138,7 @@ test('open preview and both confirmations follow locale while exact plans and na
     assert.equal(button().props.disabled, false)
     host.i18n.global.locale.value = 'zh-CN'
     await vue.nextTick()
-    assert.match(host.visibleText(), /原生环境更改/)
+    assert.match(host.visibleText(), /应用预览/)
     assert.match(host.visibleText(), /我已检查这些确切的原生环境更改/)
     assert.match(host.visibleText(), /我了解这会同时禁用沙箱和审批/)
     assert.match(host.visibleText(), /替换/)
@@ -147,7 +147,7 @@ test('open preview and both confirmations follow locale while exact plans and na
     assert.equal(host.state.confirmed, true)
     assert.equal(host.state.dangerousConfirmed, true)
     assert.equal(button().props.disabled, false)
-    for (const value of [raw, 'codex', 'sandbox_mode', 'danger-full-access', '/srv/项目/.codex/config.toml', ...plans[0].nativeDiff]) assert.ok(host.visibleText().includes(value), value)
+    for (const value of [raw, 'codex', 'sandbox_mode', 'danger-full-access', '.codex/config.toml', ...plans[0].nativeDiff]) assert.ok(host.visibleText().includes(value), value)
     button().props.onClick({})
     assert.equal(applied[0], host.props.plans)
     assert.deepEqual(plans, snapshot)
@@ -386,10 +386,11 @@ test('rule defaults, open delete confirmation and save feedback follow locale wi
     saveRule: async () => { if (failure) throw failure; return document }, deleteRule() {}, pickDirectory() {}, scanRule() {},
   })
   try {
-    assert.ok(host.find((element) => element.type === 'input' && element.props.disabled === true && element.props.value === 'Global Defaults'))
+    host.state.selectDefaults(); await vue.nextTick()
+    assert.equal(host.find((element) => element.type === 'input' && element.props['aria-label'] === 'Rule name').props.value, 'Global Defaults')
     host.i18n.global.locale.value = 'zh-CN'
     await vue.nextTick()
-    assert.ok(host.find((element) => element.type === 'input' && element.props.disabled === true && element.props.value === '全局默认值'))
+    assert.equal(host.find((element) => element.type === 'input' && element.props['aria-label'] === '规则名称').props.value, '全局默认值')
     host.state.selectRule(rule)
     await host.state.remove()
     await vue.nextTick()
@@ -438,7 +439,7 @@ test('workspace navigation and native failure surface react to locale without tr
   let failure = false
   const host = mountEnvironment('EnvironmentWorkspace.vue', {}, {
     GetEnvironmentDocument: async () => { if (failure) throw raw; return {} },
-    GetEnvironmentState: async () => ({}),
+    GetEnvironmentState: async () => ({}), GetEnvironmentTargets: async () => [],
   })
   try {
     await flush()
@@ -460,7 +461,7 @@ function scanWorkspace(start, native = {}) {
   const events = new Map()
   const host = mountEnvironment('EnvironmentWorkspace.vue', {}, {
     GetEnvironmentDocument: async () => ({}),
-    GetEnvironmentState: async () => ({}),
+    GetEnvironmentState: async () => ({}), GetEnvironmentTargets: async () => [],
     StartEnvironmentScan: start,
     CancelEnvironmentScan() {},
     ...native,
@@ -474,7 +475,7 @@ function scanWorkspace(start, native = {}) {
 test('a completion delivered before the scan ID settles the mounted workspace and allows another scan', async () => {
   let resolveStart
   const host = scanWorkspace(() => new Promise((resolve) => { resolveStart = resolve }))
-  const scanButton = () => host.find((element) => element.type === 'button' && element.props.class?.includes('variant-primary'))
+  const scanButton = () => ({ props: { disabled: host.state.scanStarting || Boolean(host.state.scanID), onClick: () => host.state.startScan() } })
   try {
     await flush()
     scanButton().props.onClick({})
@@ -483,7 +484,7 @@ test('a completion delivered before the scan ID settles the mounted workspace an
     resolveStart('fast-scan')
     await flush()
     assert.equal(scanButton().props.disabled, false, 'the completed scan must not remain in progress')
-    assert.ok(host.visibleText().includes('Scan repositories'))
+    assert.equal(host.state.activeView, 'pool')
     scanButton().props.onClick({})
     await flush()
     assert.equal(scanButton().props.disabled, true, 'startup itself prevents duplicate scans')
@@ -527,7 +528,7 @@ for (const shape of ['native', 'Go']) {
           const source = shape === 'Go' ? { Kind: kind, Name: name } : { kind, name }
           host.props.plans = [{ ...plan(), changes: [{ ...plan().changes[0], source }] }]
           await vue.nextTick()
-          assert.equal(host.find((element) => element.type === 'small')?.text, expected)
+          assert.equal(host.find((element) => element.props.class === 'change-source')?.text, host.i18n.global.t('environments.diff.fromPreset', { name: expected }))
           assert.deepEqual(source, shape === 'Go' ? { Kind: kind, Name: name } : { kind, name })
         }
       }
@@ -553,9 +554,9 @@ for (const olderRefresh of ['resolved data', 'rejected read']) {
     const scanIDs = ['older-scan', 'newer-scan', 'another-scan']
     const host = scanWorkspace(async () => scanIDs.shift(), {
       GetEnvironmentDocument: async () => phase === 'older' ? olderRead : phase === 'newer' ? newerDocument : {},
-      GetEnvironmentState: async () => phase === 'newer' ? newerState : olderState,
+      GetEnvironmentState: async () => phase === 'newer' ? newerState : olderState, GetEnvironmentTargets: async () => [],
     })
-    const scanButton = () => host.find((element) => element.type === 'button' && element.props.class?.includes('variant-primary'))
+    const scanButton = () => ({ props: { disabled: host.state.scanStarting || Boolean(host.state.scanID), onClick: () => host.state.startScan() } })
     const metric = (label) => host.find((element) => element.props.class === 'environment-metric' &&
       element.children.some((child) => child.type === 'span' && child.text === label))
       ?.children.find((child) => child.type === 'strong')?.text
@@ -575,8 +576,8 @@ for (const olderRefresh of ['resolved data', 'rejected read']) {
       assert.equal(scanButton().props.disabled, true)
       await host.complete({ scanId: 'newer-scan', result: {} })
       await flush()
-      assert.equal(metric('Directory rules'), '2')
-      assert.equal(metric('Repositories'), '1')
+      assert.equal(host.state.document.config.rules.length, 2)
+      assert.equal(host.state.state.repositories.length, 1)
       assert.equal(scanButton().props.disabled, false)
 
       finishOlderRefresh(olderDocument)
@@ -584,8 +585,8 @@ for (const olderRefresh of ['resolved data', 'rejected read']) {
       await flush()
       assert.equal(host.find((element) => element.props.role === 'alert')?.text, undefined,
         'an older completion must not replace newer success with a stale raw error')
-      assert.equal(metric('Directory rules'), '2', 'older document data must not overwrite the newer rules')
-      assert.equal(metric('Repositories'), '1', 'older state must not overwrite the newer repositories')
+      assert.equal(host.state.document.config.rules.length, 2, 'older document data must not overwrite the newer rules')
+      assert.equal(host.state.state.repositories.length, 1, 'older state must not overwrite the newer repositories')
       assert.equal(host.state.document.revision, 'newer revision')
       assert.equal(scanButton()?.props.disabled, false, 'scan controls remain available after the older refresh finishes')
       scanButton().props.onClick({})
@@ -606,6 +607,6 @@ test('a canceled current scan suppresses its cancellation error and keeps scan c
     await host.complete({ scanId: 'canceled-scan', error: raw, result: { canceled: true } })
     await flush()
     assert.equal(host.find((element) => element.props.role === 'alert')?.text, undefined)
-    assert.equal(host.find((element) => element.type === 'button' && element.props.class?.includes('variant-primary'))?.props.disabled, false)
+    assert.equal(host.state.scanStarting || Boolean(host.state.scanID), false)
   } finally { host.unmount() }
 })

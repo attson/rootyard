@@ -55,6 +55,8 @@ type ManagedTarget struct {
 	Path      string     `json:"path"`
 	Name      string     `json:"name,omitempty"`
 	PresetID  string     `json:"presetId,omitempty"`
+	Git       FieldMap   `json:"git,omitempty"`
+	Codex     FieldMap   `json:"codex,omitempty"`
 	CreatedAt string     `json:"createdAt"`
 }
 

@@ -22,6 +22,10 @@ export function ApplyEnvironmentPlans(arg1) {
   return window['go']['main']['App']['ApplyEnvironmentPlans'](arg1);
 }
 
+export function ApplyEnvironmentRulePlans(arg1) {
+  return window['go']['main']['App']['ApplyEnvironmentRulePlans'](arg1);
+}
+
 export function ApplyEnvironmentTargetPlans(arg1) {
   return window['go']['main']['App']['ApplyEnvironmentTargetPlans'](arg1);
 }
@@ -154,6 +158,10 @@ export function IgnoreEnvironmentPoolItem(arg1) {
   return window['go']['main']['App']['IgnoreEnvironmentPoolItem'](arg1);
 }
 
+export function InspectEnvironmentTargets(arg1) {
+  return window['go']['main']['App']['InspectEnvironmentTargets'](arg1);
+}
+
 export function ListComposeServices(arg1) {
   return window['go']['main']['App']['ListComposeServices'](arg1);
 }
@@ -216,6 +224,10 @@ export function PickEnvironmentTargetDirectory(arg1) {
 
 export function PlanEnvironmentRepositories(arg1) {
   return window['go']['main']['App']['PlanEnvironmentRepositories'](arg1);
+}
+
+export function PlanEnvironmentRule(arg1) {
+  return window['go']['main']['App']['PlanEnvironmentRule'](arg1);
 }
 
 export function PlanEnvironmentTargets(arg1) {

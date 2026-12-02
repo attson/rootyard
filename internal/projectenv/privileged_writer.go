@@ -48,7 +48,7 @@ type PrivilegedWriter interface {
 	Apply(context.Context, PrivilegedRequest) error
 }
 
-type privilegedRoots struct{ Native, Staging, Archives, Requests string }
+type privilegedRoots struct{ Native, Staging, Archives, Requests, Git, Codex string }
 
 func privilegedRootsFor(paths Paths, native string) privilegedRoots {
 	// Trust the platform-owned /etc alias only, never caller-controlled suffixes.
@@ -73,7 +73,11 @@ func SystemHelperRoots(requestPath string) (privilegedRoots, error) {
 	if err != nil {
 		return privilegedRoots{}, err
 	}
-	return privilegedRootsFor(paths, native), nil
+	roots := privilegedRootsFor(paths, native)
+	roots.Git, roots.Codex, err = nativeSystemSettingsPaths()
+	roots.Git = canonicalSystemAlias(roots.Git)
+	roots.Codex = canonicalSystemAlias(roots.Codex)
+	return roots, err
 }
 
 func privilegedPath(path string) error {
@@ -180,6 +184,14 @@ func transactionEntryFingerprint(ctx context.Context, parent *os.File, name stri
 }
 
 func validatePrivilegedRequest(ctx context.Context, roots privilegedRoots, r PrivilegedRequest) error {
+	for _, op := range r.Operations {
+		if roots.nativeFile(op.Destination) {
+			return validatePrivilegedSettingsRequest(ctx, roots, r)
+		}
+	}
+	return validatePrivilegedSkillsRequest(ctx, roots, r)
+}
+func validatePrivilegedSkillsRequest(ctx context.Context, roots privilegedRoots, r PrivilegedRequest) error {
 	if r.TargetID != SystemTargetID || !strings.HasPrefix(r.ApplyID, "apply_") || len(r.ApplyID) <= 6 || !archiveLeaf(r.ApplyID) || len(r.Operations) == 0 || len(r.Operations) > 3 {
 		return fmt.Errorf("invalid privileged transaction identity")
 	}
@@ -454,7 +466,13 @@ func NewPrivilegedWriter(configPath string) PrivilegedWriter {
 		paths.Archives = filepath.Join(abs, "archives")
 	}
 	native, err := nativeSystemSkillsPath()
-	return &nativePrivilegedWriter{roots: privilegedRootsFor(paths, native), launch: launchPrivilegedHelper, initErr: err}
+	roots := privilegedRootsFor(paths, native)
+	if err == nil {
+		roots.Git, roots.Codex, err = nativeSystemSettingsPaths()
+		roots.Git = canonicalSystemAlias(roots.Git)
+		roots.Codex = canonicalSystemAlias(roots.Codex)
+	}
+	return &nativePrivilegedWriter{roots: roots, launch: launchPrivilegedHelper, initErr: err}
 }
 func (s *Service) SetPrivilegedWriter(writer PrivilegedWriter) { s.privilegedWriter = writer }
 

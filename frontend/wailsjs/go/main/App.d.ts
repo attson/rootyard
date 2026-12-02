@@ -18,6 +18,8 @@ export function AddScanned(arg1:Array<store.Project>):Promise<void>;
 
 export function ApplyEnvironmentPlans(arg1:Array<projectenv.ChangePlan>):Promise<Array<projectenv.ApplyResult>>;
 
+export function ApplyEnvironmentRulePlans(arg1:projectenv.RuleApplyRequest):Promise<Array<projectenv.TargetApplyResult>>;
+
 export function ApplyEnvironmentTargetPlans(arg1:Array<projectenv.TargetPlan>):Promise<Array<projectenv.TargetApplyResult>>;
 
 export function CancelEnvironmentScan(arg1:string):Promise<boolean>;
@@ -84,6 +86,8 @@ export function GetWorkspaces():Promise<Array<string>>;
 
 export function IgnoreEnvironmentPoolItem(arg1:projectenv.IgnorePoolItemRequest):Promise<projectenv.Document>;
 
+export function InspectEnvironmentTargets(arg1:projectenv.TargetPlanRequest):Promise<Array<projectenv.TargetInspection>>;
+
 export function ListComposeServices(arg1:string):Promise<Array<docker.ComposeService>>;
 
 export function ListContainers():Promise<Array<docker.ContainerState>>;
@@ -115,6 +119,8 @@ export function PickDirectoryFrom(arg1:string):Promise<string>;
 export function PickEnvironmentTargetDirectory(arg1:string):Promise<string>;
 
 export function PlanEnvironmentRepositories(arg1:projectenv.PlanRequest):Promise<Array<projectenv.ChangePlan>>;
+
+export function PlanEnvironmentRule(arg1:projectenv.RulePlanRequest):Promise<Array<projectenv.TargetPlan>>;
 
 export function PlanEnvironmentTargets(arg1:projectenv.TargetPlanRequest):Promise<Array<projectenv.TargetPlan>>;
 

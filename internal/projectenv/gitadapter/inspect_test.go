@@ -9,6 +9,29 @@ import (
 	"rootyard/internal/projectenv"
 )
 
+func TestInspectCurrentIncludesGlobalValuesAndLocalOverrides(t *testing.T) {
+	repo := newGitRepository(t)
+	global := filepath.Join(t.TempDir(), "gitconfig")
+	if err := os.WriteFile(global, []byte("[user]\nname = Global\nemail = global@example.com\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", global)
+	runGit(t, repo, "config", "--local", "user.name", "Local\nUser")
+	adapter := New()
+	snapshot, err := adapter.InspectCurrent(context.Background(), identifyTarget(t, adapter, repo))
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := snapshot.Values["user.name"]
+	if len(names) < 2 || names[len(names)-1].Value != "Local\nUser" {
+		t.Fatalf("names = %+v", names)
+	}
+	emails := snapshot.Values["user.email"]
+	if len(emails) != 1 || emails[0].Value != "global@example.com" || emails[0].Origin != canonicalOriginPath(repo, global) {
+		t.Fatalf("emails = %+v", emails)
+	}
+}
+
 func TestInspectRecordsAbsentSingleRepeatedAndConflictingValues(t *testing.T) {
 	repo := newGitRepository(t)
 	runGit(t, repo, "config", "--local", "user.name", "Ada")

@@ -84,7 +84,7 @@ func oneTargetPlan(t *testing.T, s *Service, id string) TargetPlan {
 func TestTargetPlanGroupsSettingsAndSkills(t *testing.T) {
 	s, doc, target, resource := targetPlanFixture(t, true)
 	plan := oneTargetPlan(t, s, target.ID)
-	if plan.ID == "" || plan.Revision != doc.Revision || plan.Target != target || plan.EffectivePresetID != "preset" || len(plan.Blockers) != 0 || plan.AuthorizationRequired {
+	if plan.ID == "" || plan.Revision != doc.Revision || !reflect.DeepEqual(plan.Target, target) || plan.EffectivePresetID != "preset" || len(plan.Blockers) != 0 || plan.AuthorizationRequired {
 		t.Fatalf("plan = %+v", plan)
 	}
 	if len(plan.SettingPlans) != 2 || plan.SettingPlans[0].Adapter != "git" || plan.SettingPlans[1].Adapter != "codex" {

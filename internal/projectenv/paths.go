@@ -8,8 +8,12 @@ import (
 	"strings"
 )
 
-// TargetPaths contains native Skill roots; tests may inject temporary locations.
+// TargetPaths contains native configuration and Skill locations; tests inject temporary paths.
 type TargetPaths struct {
+	UserGit          string
+	UserCodex        string
+	SystemGit        string
+	SystemCodex      string
 	UserSkills       string
 	UserSkillSources []string
 	SystemSkills     string
@@ -22,8 +26,21 @@ func defaultTargetPaths() (TargetPaths, error) {
 		return TargetPaths{}, err
 	}
 	userSkills := filepath.Join(home, ".agents", "skills")
+	codexHome := os.Getenv("CODEX_HOME")
+	if codexHome == "" {
+		codexHome = filepath.Join(home, ".codex")
+	}
+	userCodex := ""
+	if filepath.IsAbs(codexHome) {
+		userCodex = filepath.Join(codexHome, "config.toml")
+	}
+	systemGit, systemCodex, err := nativeSystemSettingsPaths()
+	if err != nil {
+		return TargetPaths{}, err
+	}
 	return TargetPaths{
 		UserSkills: userSkills,
+		UserGit:    nativeUserGitPath(home), UserCodex: userCodex, SystemGit: systemGit, SystemCodex: systemCodex,
 		UserSkillSources: []string{
 			userSkills,
 			filepath.Join(home, ".codex", "skills"),
@@ -155,4 +172,69 @@ func canonicalResolutionPath(path string) (string, error) {
 		}
 		return normalizePath(resolved), nil
 	}
+}
+
+func (p TargetPaths) settingsPath(kind TargetKind, provider string) string {
+	if kind == TargetUser {
+		if provider == "git" {
+			return p.UserGit
+		}
+		if provider == "codex" {
+			return p.UserCodex
+		}
+	}
+	if kind == TargetSystem {
+		if provider == "git" {
+			return p.SystemGit
+		}
+		if provider == "codex" {
+			return p.SystemCodex
+		}
+	}
+	return ""
+}
+
+func nativeUserGitPath(home string) string {
+	if path := os.Getenv("GIT_CONFIG_GLOBAL"); path != "" {
+		if filepath.IsAbs(path) {
+			return filepath.Clean(path)
+		}
+		return ""
+	}
+	traditional := filepath.Join(home, ".gitconfig")
+	if _, err := os.Lstat(traditional); err == nil {
+		return traditional
+	}
+	xdg := os.Getenv("XDG_CONFIG_HOME")
+	if xdg == "" {
+		xdg = filepath.Join(home, ".config")
+	}
+	alternate := filepath.Join(xdg, "git", "config")
+	if filepath.IsAbs(alternate) {
+		if _, err := os.Lstat(alternate); err == nil {
+			return alternate
+		}
+	}
+	return traditional
+}
+func nativeSystemSettingsPaths() (string, string, error) {
+	if runtime.GOOS == "windows" {
+		skills, err := nativeSystemSkillsPath()
+		if err != nil {
+			return "", "", err
+		}
+		programData := filepath.Dir(filepath.Dir(skills))
+		return filepath.Join(programData, "Git", "config"), filepath.Join(programData, "Codex", "config.toml"), nil
+	}
+	return canonicalSystemAlias("/etc/gitconfig"), canonicalSystemAlias("/etc/codex/config.toml"), nil
+}
+
+func canonicalSystemAlias(path string) string {
+	if path != "" && runtime.GOOS == "darwin" && PathContains("/etc", path) {
+		if real, err := filepath.EvalSymlinks("/etc"); err == nil {
+			relative, _ := filepath.Rel("/etc", path)
+			return filepath.Join(real, relative)
+		}
+	}
+	return path
 }
