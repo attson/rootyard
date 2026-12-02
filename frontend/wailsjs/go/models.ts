@@ -46,6 +46,52 @@ export namespace docker {
 	        this.ports = source["ports"];
 	    }
 	}
+	export class FileData {
+	    data: number[];
+	    version: string;
+	    size: number;
+	    modTime: number;
+	    isBinary: boolean;
+	    mode: number;
+
+	    static createFrom(source: any = {}) {
+	        return new FileData(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.data = source["data"];
+	        this.version = source["version"];
+	        this.size = source["size"];
+	        this.modTime = source["modTime"];
+	        this.isBinary = source["isBinary"];
+	        this.mode = source["mode"];
+	    }
+	}
+	export class FileEntry {
+	    name: string;
+	    path: string;
+	    isDir: boolean;
+	    isSymlink: boolean;
+	    isSpecial: boolean;
+	    size: number;
+	    modTime: number;
+
+	    static createFrom(source: any = {}) {
+	        return new FileEntry(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.path = source["path"];
+	        this.isDir = source["isDir"];
+	        this.isSymlink = source["isSymlink"];
+	        this.isSpecial = source["isSpecial"];
+	        this.size = source["size"];
+	        this.modTime = source["modTime"];
+	    }
+	}
 	export class Info {
 	    available: boolean;
 	    version: string;
@@ -263,6 +309,20 @@ export namespace main {
 	        this.cwd = source["cwd"];
 	        this.env = source["env"];
 	        this.isDefault = source["isDefault"];
+	    }
+	}
+	export class ContainerFileTransfer {
+	    cancelled: boolean;
+	    path: string;
+
+	    static createFrom(source: any = {}) {
+	        return new ContainerFileTransfer(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.cancelled = source["cancelled"];
+	        this.path = source["path"];
 	    }
 	}
 	export class EnvironmentPoolScanRoot {

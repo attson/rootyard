@@ -130,6 +130,12 @@ Applicable to text/code save flows.
 4. If backend returns `stale_modtime`, surface a conflict instead of silently overwriting.
 5. New files may use `createIfMissing=true`; existing writes must remain bounded by the 16 MB hard limit.
 
+The shared `CodeEditor` also accepts a narrow `EditorFileSystem` bridge for container text files.
+Container reads carry an optional content `version`, saves return `{modTime, version}`, and
+`stale_version` conflicts share the existing conflict UI. Local project writes continue using numeric
+mod-time checks. Both paths use the metadata/version from the byte snapshot actually displayed and
+retain dirty state if the document changes while saving. See `CONTAINER_FILES.md`.
+
 ### 3.5 Watch Pattern
 
 Applicable to live tree refresh.

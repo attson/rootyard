@@ -5,6 +5,7 @@ import * as vue from 'vue'
 import { createI18n, useI18n } from 'vue-i18n'
 import * as icons from 'lucide-vue-next'
 import * as dockerState from '../dockerState.js'
+import * as containerFiles from '../containerFiles.js'
 import * as updateSchedule from '../updateSchedule.js'
 import * as appSettings from '../appSettings.js'
 import * as logBatches from '../logBatches.js'
@@ -35,6 +36,9 @@ function mountRuntime(file, { props = {}, native = {}, runtime = {} } = {}) {
   let nextFrame = 0
   const fitFrames = new Map()
   let selection = ''
+  let editorEmit
+  let editorMounts = 0
+  let editorUnmounts = 0
   const terminal = {
     options: {}, write: (chunk) => writes.push(chunk), reset: () => { resets++ },
     clear() {}, loadAddon() {}, open() {}, dispose() {}, getSelection: () => selection,
@@ -50,6 +54,7 @@ function mountRuntime(file, { props = {}, native = {}, runtime = {} } = {}) {
     vue: { ...vue, Transition: vue.BaseTransition }, 'vue-i18n': { useI18n },
     'lucide-vue-next': icons,
     '../dockerState.js': dockerState, '../updateSchedule': updateSchedule,
+    '../containerFiles.js': containerFiles,
     '../appSettings.js': appSettings, '../logBatches.js': logBatches,
     '../projectDetection.js': projectDetection,
     '../i18n/shellPresentation.js': shellPresentation,
@@ -74,6 +79,18 @@ function mountRuntime(file, { props = {}, native = {}, runtime = {} } = {}) {
     dependencies[`./ui/${name}.vue`] = compileComponent(read(`ui/${name}.vue`), dependencies)
   }
   dependencies['./LogPanel.vue'] = compileComponent(read('LogPanel.vue'), dependencies)
+  dependencies['./fileExplorer/CodeEditor.vue'] = {
+    props: ['fs', 'path', 'prefs', 'theme'],
+    setup(props, { expose, emit }) {
+      editorEmit = emit
+      vue.onMounted(() => { editorMounts++ })
+      vue.onBeforeUnmount(() => { editorUnmounts++ })
+      expose({ save: async () => true })
+      return () => vue.h('div', { 'data-container-editor': props.path })
+    },
+  }
+  dependencies['./fileExplorer/FileConfirmDialog.vue'] = compileComponent(read('fileExplorer/FileConfirmDialog.vue'), dependencies)
+  dependencies['./ContainerFiles.vue'] = compileComponent(read('ContainerFiles.vue'), dependencies)
   dependencies['./FileBrowser.vue'] = { render: () => null }
   dependencies['./DetectionSwitch.vue'] = compileComponent(read('DetectionSwitch.vue'), dependencies)
   const i18n = createI18n({ legacy: false, locale: 'en', messages: { en, 'zh-CN': zhCN } })
@@ -100,6 +117,8 @@ function mountRuntime(file, { props = {}, native = {}, runtime = {} } = {}) {
     pendingFitFrames: () => fitFrames.size,
     flushFitFrames() { const callbacks = [...fitFrames.values()]; fitFrames.clear(); callbacks.forEach((callback) => callback()) },
     selectText: (raw) => { selection = raw },
+    dirtyContainerFile: () => editorEmit('dirty-change', true),
+    containerEditorCounts: () => ({ mounts: editorMounts, unmounts: editorUnmounts }),
     unmount() { try { host.unmount() } finally { restoreGlobals() } },
   }
 }
@@ -175,7 +194,7 @@ test('mounted container summaries, state labels, search, and controls follow loc
   try {
     await flush()
     assert.ok(host.find((element) => element.props.placeholder === 'Filter containers…'))
-    host.state.selectCompose('stack 原始')
+    await host.state.selectCompose('stack 原始')
     await vue.nextTick()
     assert.match(host.visibleText(), /1 running/)
     assert.match(host.visibleText(), /2 containers/)
@@ -206,6 +225,45 @@ test('mounted container summaries, state labels, search, and controls follow loc
     assert.match(host.visibleText(), /Docker is unavailable/)
     assert.ok(host.visibleText().includes('  Cannot connect: 原始 /var/run/docker.sock\n'))
     assert.equal(containers[0].state, 'running')
+  } finally { host.unmount() }
+})
+
+test('dirty container file guards remain visible from Logs and Docker outages retain the live editor', async () => {
+  const container = { id: 'abc', name: 'container', state: 'running', image: 'alpine' }
+  let failRefresh = false
+  const host = mountRuntime('ContainerPanel.vue', { native: {
+    ListContainers: async () => { if (failRefresh) throw new Error('connection reset'); return [container] },
+    FollowContainerLogs: async () => {}, StopFollowContainerLogs: async () => {},
+    ListContainerFiles: async () => [{ name: 'config', path: '/config', size: 1 }],
+  } })
+  try {
+    await flush()
+    await host.state.select(container)
+    host.state.detailTab = 'files'
+    await flush()
+    await host.find((element) => element.type === 'button' && element.props.class?.includes('file-row')).props.onClick()
+    await flush()
+    host.dirtyContainerFile()
+    await vue.nextTick()
+    host.state.detailTab = 'logs'
+    await vue.nextTick()
+    const leaving = host.state.beforeLeave()
+    await flush()
+    const dialog = host.find((element) => element.props.role === 'dialog')
+    assert.ok(dialog)
+    for (let parent = dialog; parent; parent = parent.parent) assert.notEqual(parent.style.display, 'none', 'confirmation cannot live inside a hidden Files tab')
+    host.find((element) => element.props['data-test'] === 'btn-cancel').props.onClick()
+    assert.equal(await leaving, false)
+    host.subscriptions.get('docker:available')({ available: false, reason: 'daemon unavailable' })
+    await vue.nextTick()
+    assert.deepEqual(host.containerEditorCounts(), { mounts: 1, unmounts: 0 })
+    failRefresh = true
+    await host.state.refresh()
+    await vue.nextTick()
+    assert.deepEqual(host.containerEditorCounts(), { mounts: 1, unmounts: 0 })
+    host.subscriptions.get('docker:state')([])
+    await vue.nextTick()
+    assert.deepEqual(host.containerEditorCounts(), { mounts: 1, unmounts: 0 })
   } finally { host.unmount() }
 })
 

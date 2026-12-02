@@ -16,6 +16,7 @@ const PRESENTATION_HELPERS = [
   'components/fileExplorer/fileClipboard.js',
   'components/fileExplorer/pathOps.js',
   'components/fileExplorer/previewKind.ts',
+  'containerFiles.js',
   'dockerState.js',
   'envVars.js',
   'gitBranches.js',

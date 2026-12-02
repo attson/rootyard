@@ -25,6 +25,14 @@ export function compileComponent(source, dependencies) {
     }
     code = code.slice(0, node.start) + code.slice(node.end)
   }
+  // Resolve lazy components through the same explicit dependency boundary as
+  // static imports, while retaining Vue's real async component lifecycle.
+  code = code.replace(/\bimport\(\s*(['"])([^'"]+)\1\s*\)/g, (expression, _quote, path) => {
+    if (!Object.hasOwn(dependencies, path)) return expression
+    const name = `__asyncDependency${Object.keys(bindings).length}`
+    bindings[name] = dependencies[path]
+    return `Promise.resolve(${name})`
+  })
   return new Function(...Object.keys(bindings), code + '\ncomponent.render = render; return component')(...Object.values(bindings))
 }
 

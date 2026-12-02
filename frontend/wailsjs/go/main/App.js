@@ -102,6 +102,10 @@ export function DoctorEnvironments(arg1) {
   return window['go']['main']['App']['DoctorEnvironments'](arg1);
 }
 
+export function DownloadContainerFile(arg1, arg2) {
+  return window['go']['main']['App']['DownloadContainerFile'](arg1, arg2);
+}
+
 export function FollowComposeLogs(arg1, arg2) {
   return window['go']['main']['App']['FollowComposeLogs'](arg1, arg2);
 }
@@ -164,6 +168,10 @@ export function InspectEnvironmentTargets(arg1) {
 
 export function ListComposeServices(arg1) {
   return window['go']['main']['App']['ListComposeServices'](arg1);
+}
+
+export function ListContainerFiles(arg1, arg2) {
+  return window['go']['main']['App']['ListContainerFiles'](arg1, arg2);
 }
 
 export function ListContainers() {
@@ -244,6 +252,10 @@ export function ProjectAssetURL(arg1, arg2) {
 
 export function ProjectFileMeta(arg1, arg2) {
   return window['go']['main']['App']['ProjectFileMeta'](arg1, arg2);
+}
+
+export function ReadContainerFile(arg1, arg2, arg3) {
+  return window['go']['main']['App']['ReadContainerFile'](arg1, arg2, arg3);
 }
 
 export function ReadEnvironmentSkillFile(arg1) {
@@ -450,8 +462,16 @@ export function UpdateStartDownload() {
   return window['go']['main']['App']['UpdateStartDownload']();
 }
 
+export function UploadContainerFile(arg1, arg2) {
+  return window['go']['main']['App']['UploadContainerFile'](arg1, arg2);
+}
+
 export function WatchProjectDir(arg1, arg2) {
   return window['go']['main']['App']['WatchProjectDir'](arg1, arg2);
+}
+
+export function WriteContainerFile(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['WriteContainerFile'](arg1, arg2, arg3, arg4);
 }
 
 export function WriteProjectFile(arg1, arg2, arg3) {

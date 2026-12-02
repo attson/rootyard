@@ -803,6 +803,66 @@ export async function AddScanned(items) {
 }
 
 export async function ListContainers() { return clone(containers) }
+
+// The public demo uses isolated in-memory files; native pickers cancel in the browser.
+const containerFiles = new Map()
+function containerTree(id) {
+  const container = containers.find((item) => item.id === id)
+  if (!container) throw new Error('container_not_found')
+  if (container.state !== 'running') throw new Error('container_not_running')
+  if (!containerFiles.has(id)) {
+    containerFiles.set(id, new Map([
+      ['/', { isDir: true }],
+      ['/app', { isDir: true }],
+      ['/app/config.json', { data: Array.from(new TextEncoder().encode('{\n  "port": 8080,\n  "logLevel": "info"\n}\n')), mode: 420 }],
+      ['/app/README.md', { data: Array.from(new TextEncoder().encode('# Demo service\n\nSynthetic container files for the Rootyard demo.\n')), mode: 420 }],
+    ]))
+  }
+  return containerFiles.get(id)
+}
+function containerPath(path) {
+  if (!path?.startsWith('/') || path.includes('\0') || path.split('/').includes('..')) throw new Error('invalid_container_path')
+  return path.replace(/\/+/g, '/').replace(/\/$/, '') || '/'
+}
+function containerEntry(id, path) {
+  const entry = containerTree(id).get(containerPath(path))
+  if (!entry) throw new Error('file_not_found')
+  return entry
+}
+async function containerSnapshot(entry) {
+  const data = entry.data.slice()
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', Uint8Array.from(data))
+  const version = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
+  return { data, version, size: data.length, modTime: entry.modTime || 1796256000000, isBinary: data.includes(0), mode: entry.mode }
+}
+export async function ListContainerFiles(id, path) {
+  const directory = containerPath(path)
+  if (!containerEntry(id, directory).isDir) throw new Error('not_a_directory')
+  const prefix = directory === '/' ? '/' : `${directory}/`
+  return Array.from(containerTree(id), ([entryPath, entry]) => ({
+    name: entryPath.slice(prefix.length), path: entryPath, isDir: !!entry.isDir,
+    isSymlink: false, isSpecial: false, size: entry.data?.length || 0, modTime: entry.modTime || 1796256000000,
+  })).filter((entry) => entry.path.startsWith(prefix) && entry.name && !entry.name.includes('/'))
+    .sort((left, right) => Number(right.isDir) - Number(left.isDir) || left.name.localeCompare(right.name))
+}
+export async function ReadContainerFile(id, path, maxBytes) {
+  const entry = containerEntry(id, path)
+  if (entry.isDir) throw new Error('not_a_regular_file')
+  if (entry.data.length > Math.min(maxBytes > 0 ? maxBytes : 2 * 1024 * 1024, 2 * 1024 * 1024)) throw new Error('file_too_large')
+  return containerSnapshot(entry)
+}
+export async function WriteContainerFile(id, path, data, expectedVersion) {
+  const current = await ReadContainerFile(id, path, 2 * 1024 * 1024)
+  if (current.version !== expectedVersion) throw new Error(`stale_version: current=${current.version}`)
+  if (data.length > 2 * 1024 * 1024) throw new Error('file_too_large')
+  const entry = containerEntry(id, path)
+  entry.data = Array.from(data)
+  entry.modTime = Date.now()
+  return containerSnapshot(entry)
+}
+export async function UploadContainerFile() { return { cancelled: true, path: '' } }
+export async function DownloadContainerFile() { return { cancelled: true, path: '' } }
+
 export async function StartContainer(id) {
   const item = containers.find((container) => container.id === id)
   if (item) item.state = 'running'

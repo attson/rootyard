@@ -238,6 +238,71 @@ test('save errors preserve native details and use a reactive fallback without ch
   } finally { host.unmount() }
 })
 
+test('editor saves the byte snapshot version and modtime and keeps changed content dirty during a pending save', async () => {
+  let editor
+  let completeSave
+  const writes = []
+  class EditorViewBoundary extends cmView.EditorView {
+    constructor({ state }) {
+      editor = { state, dispatch(transaction) { this.state = this.state.update(transaction).state }, destroy() {}, focus() {} }
+      return editor
+    }
+  }
+  const fs = {
+    fileMeta: async () => ({ size: 3, modTime: 7, isBinary: false }),
+    readBytes: async () => ({ data: [97, 98, 99], modTime: 8, version: 'a'.repeat(64) }),
+    writeBytes: (...args) => { writes.push(args); return new Promise((resolve) => { completeSave = resolve }) },
+    onDirChanged: () => () => {},
+  }
+  const host = mountFileComponent('./CodeEditor.vue', {
+    props: { path: '/config', theme: 'light', prefs: { lineNumbers: true, wrap: false, tabSize: 4, fontSize: 13 }, fs },
+    dependencies: { '@codemirror/view': { ...cmView, EditorView: EditorViewBoundary } },
+  })
+  try {
+    await flush()
+    const saving = host.state.save()
+    assert.equal(writes[0][2], 8)
+    assert.equal(writes[0][4], 'a'.repeat(64))
+    editor.dispatch({ changes: { from: 3, insert: 'later' } })
+    completeSave({ modTime: 9, version: 'b'.repeat(64) })
+    await saving
+    assert.equal(host.state.dirty, true, 'typing during a save must not be marked saved')
+    assert.equal(host.state.loadedVersion, 'b'.repeat(64))
+  } finally { host.unmount() }
+})
+
+test('deleted container file conflicts preserve editor text and offer reload or cancel without recreating the file', async () => {
+  let editor
+  class EditorViewBoundary extends cmView.EditorView {
+    constructor({ state }) {
+      editor = { state, dispatch(transaction) { this.state = this.state.update(transaction).state }, destroy() {}, focus() {} }
+      return editor
+    }
+  }
+  const host = mountFileComponent('./CodeEditor.vue', {
+    props: { path: '/config', theme: 'light', prefs: { lineNumbers: true, wrap: false, tabSize: 4, fontSize: 13 }, fs: {
+      fileMeta: async () => ({ size: 3, modTime: 7, isBinary: false }),
+      readBytes: async () => ({ data: [97, 98, 99], modTime: 7, version: 'a'.repeat(64) }),
+      writeBytes: async () => { throw new Error('stale_version: current=missing') },
+      onDirChanged: () => () => {},
+    } },
+    dependencies: { '@codemirror/view': { ...cmView, EditorView: EditorViewBoundary } },
+  })
+  try {
+    await flush()
+    editor.dispatch({ changes: { from: 3, insert: 'unsaved' } })
+    host.state.setDirty(true)
+    assert.equal(await host.state.save(), false)
+    await vue.nextTick()
+    assert.equal(editor.state.doc.toString(), 'abcunsaved')
+    assert.equal(host.state.dirty, true)
+    assert.ok(host.find((element) => element.props['data-test'] === 'conflict-banner'))
+    assert.equal(host.find((element) => element.props['data-test'] === 'conflict-overwrite'), undefined)
+    assert.ok(host.find((element) => element.props['data-test'] === 'conflict-reload'))
+    assert.ok(host.find((element) => element.props['data-test'] === 'conflict-cancel'))
+  } finally { host.unmount() }
+})
+
 test('asset preview failures preserve native detail and absent details retain localized binary fallback', async () => {
   const raw = '  Native asset error: /原始 @ {name}|raw\n'
   for (const component of ['ImagePreview', 'MediaPreview', 'PdfPreview']) {

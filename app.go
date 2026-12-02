@@ -48,6 +48,8 @@ type App struct {
 	environmentEmit            func(string, any)
 	environmentOpen            func(string) error
 	environmentDirectoryDialog func(context.Context, runtime.OpenDialogOptions) (string, error)
+	containerOpenDialog        func(context.Context, runtime.OpenDialogOptions) (string, error)
+	containerSaveDialog        func(context.Context, runtime.SaveDialogOptions) (string, error)
 }
 
 type CommandInput struct {

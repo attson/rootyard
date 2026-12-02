@@ -67,6 +67,11 @@ const environmentSummary = ref({ phase: 'loading' })
 const confirm = ref({ show: false, kind: '', payload: null, danger: true })
 const confirmPresentation = computed(() => confirmationPresentation(confirm.value, t))
 const containerPanelRef = ref(null)
+async function switchView(tab) {
+  if (activeTab.value === tab) return
+  if (activeTab.value === 'containers' && !await containerPanelRef.value?.beforeLeave?.()) return
+  activeTab.value = tab
+}
 const updateBannerRef = ref(null)
 const showSettings = ref(false)
 const appSettings = ref(normalizeAppSettings())
@@ -466,9 +471,9 @@ onUnmounted(() => {
     <header class="topbar">
       <div class="brand">Rootyard</div>
       <div class="tabs">
-        <button class="tab" :class="{ active: activeTab === 'projects' }" @click="activeTab = 'projects'">{{ t('navigation.projects') }}</button>
-        <button class="tab" :class="{ active: activeTab === 'containers' }" @click="activeTab = 'containers'">{{ t('navigation.containers') }}</button>
-        <button class="tab" :class="{ active: activeTab === 'environments' }" @click="activeTab = 'environments'">{{ t('navigation.environments') }}</button>
+        <button class="tab" :class="{ active: activeTab === 'projects' }" @click="switchView('projects')">{{ t('navigation.projects') }}</button>
+        <button class="tab" :class="{ active: activeTab === 'containers' }" @click="switchView('containers')">{{ t('navigation.containers') }}</button>
+        <button class="tab" :class="{ active: activeTab === 'environments' }" @click="switchView('environments')">{{ t('navigation.environments') }}</button>
       </div>
       <div v-if="activeTab !== 'environments'" class="summary">
         <span class="summary-count">{{ summaryTotalLabel }}</span>

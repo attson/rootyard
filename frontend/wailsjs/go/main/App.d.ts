@@ -58,6 +58,8 @@ export function DockerAvailable():Promise<docker.Info>;
 
 export function DoctorEnvironments(arg1:projectenv.DoctorRequest):Promise<Array<projectenv.Issue>>;
 
+export function DownloadContainerFile(arg1:string,arg2:string):Promise<main.ContainerFileTransfer>;
+
 export function FollowComposeLogs(arg1:string,arg2:string):Promise<void>;
 
 export function FollowContainerLogs(arg1:string):Promise<void>;
@@ -89,6 +91,8 @@ export function IgnoreEnvironmentPoolItem(arg1:projectenv.IgnorePoolItemRequest)
 export function InspectEnvironmentTargets(arg1:projectenv.TargetPlanRequest):Promise<Array<projectenv.TargetInspection>>;
 
 export function ListComposeServices(arg1:string):Promise<Array<docker.ComposeService>>;
+
+export function ListContainerFiles(arg1:string,arg2:string):Promise<Array<docker.FileEntry>>;
 
 export function ListContainers():Promise<Array<docker.ContainerState>>;
 
@@ -129,6 +133,8 @@ export function ProjectAbsPath(arg1:string,arg2:string):Promise<string>;
 export function ProjectAssetURL(arg1:string,arg2:string):Promise<string>;
 
 export function ProjectFileMeta(arg1:string,arg2:string):Promise<filetree.FileMetaInfo>;
+
+export function ReadContainerFile(arg1:string,arg2:string,arg3:number):Promise<docker.FileData>;
 
 export function ReadEnvironmentSkillFile(arg1:main.EnvironmentSkillFileRequest):Promise<string>;
 
@@ -232,7 +238,11 @@ export function UpdateProjectCommands(arg1:string,arg2:string,arg3:Array<main.Co
 
 export function UpdateStartDownload():Promise<main.UpdateState>;
 
+export function UploadContainerFile(arg1:string,arg2:string):Promise<main.ContainerFileTransfer>;
+
 export function WatchProjectDir(arg1:string,arg2:string):Promise<number>;
+
+export function WriteContainerFile(arg1:string,arg2:string,arg3:Array<number>,arg4:string):Promise<docker.FileData>;
 
 export function WriteProjectFile(arg1:string,arg2:string,arg3:string):Promise<void>;
 

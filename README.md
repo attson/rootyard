@@ -6,6 +6,9 @@ Rootyard 是面向 AI 开发时代的本地项目工作台。它在一处管理�
 运行状态、日志、Docker、文件、Git 状态、Git/Codex 配置与 Skills，AI Agent 也可通过 CLI 或 MCP
 操作同一套桌面运行态。
 
+容器详情提供「日志 / 文件」页签，可浏览运行中的 Linux 容器目录、上传下载文件，并编辑文本配置。
+保存前检查文件变化；切换文件或页面时，会提示处理未保存的改动。
+
 ---
 
 - **体验** — <https://attson.github.io/rootyard/>

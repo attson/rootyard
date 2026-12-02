@@ -3,6 +3,7 @@ import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ChevronDown, Play, Square, RotateCcw, Trash2, ScrollText, RefreshCw } from 'lucide-vue-next'
 import LogPanel from './LogPanel.vue'
+import ContainerFiles from './ContainerFiles.vue'
 import AppButton from './ui/AppButton.vue'
 import AppIcon from './ui/AppIcon.vue'
 import {
@@ -26,12 +27,22 @@ const props = defineProps({
 const containers = ref([])
 const keyword = ref('')
 const selectedId = ref('')
+const selectedSnapshot = ref(null)
 const selectedCompose = ref('')
+const detailTab = ref('logs')
+const filesRef = ref(null)
+
+async function beforeLeave() {
+  if (filesRef.value?.hasUnsavedChanges?.()) detailTab.value = 'files'
+  return await filesRef.value?.beforeLeave?.() ?? true
+}
 const dockerInfo = ref({ available: true, reason: '' })
 
 const filtered = computed(() => filterContainers(containers.value, keyword.value))
 const grouped = computed(() => groupContainers(filtered.value))
-const selected = computed(() => containers.value.find((c) => c.id === selectedId.value))
+const selected = computed(() => containers.value.find((c) => c.id === selectedId.value) || (selectedSnapshot.value?.id === selectedId.value ? selectedSnapshot.value : null))
+const selectedMissing = computed(() => selectedId.value && !containers.value.some((c) => c.id === selectedId.value))
+const refreshError = ref('')
 const followRunId = computed(() => selectedId.value ? `container:${selectedId.value}` : '')
 const selectedComposeContainers = computed(() => selectedCompose.value ? (grouped.value.compose[selectedCompose.value] || []) : [])
 const selectedComposeSummary = computed(() => summarizeContainers(selectedComposeContainers.value))
@@ -48,28 +59,38 @@ function containerStatus(container) {
 }
 
 watch(containers, (list) => {
+  const current = list.find((c) => c.id === selectedId.value)
+  if (current) selectedSnapshot.value = current
   emit('summary', summarizeContainers(list))
 }, { immediate: true })
 
 async function refresh() {
-  dockerInfo.value = await DockerAvailable()
-  if (!dockerInfo.value.available) { containers.value = []; return }
-  try { containers.value = (await ListContainers()) || [] } catch (e) { containers.value = [] }
+  refreshError.value = ''
+  try {
+    dockerInfo.value = await DockerAvailable()
+    if (!dockerInfo.value.available) return
+    containers.value = (await ListContainers()) || []
+  } catch (error) {
+    refreshError.value = (typeof error === 'string' ? error : error?.message) || t('containers.fileOperationFailed')
+  }
 }
 
 async function retry() { await refresh() }
 function stopFollow() {
   if (selectedId.value) StopFollowContainerLogs(selectedId.value)
 }
-function select(c) {
+async function select(c) {
   if (selectedId.value === c.id) return
+  if (!await beforeLeave()) return
   stopFollow()
   selectedCompose.value = ''
+  selectedSnapshot.value = c
   selectedId.value = c.id
   FollowContainerLogs(c.id)
 }
-function selectCompose(name) {
+async function selectCompose(name) {
   if (selectedCompose.value === name && !selectedId.value) return
+  if (!await beforeLeave()) return
   stopFollow()
   selectedId.value = ''
   selectedCompose.value = name
@@ -106,7 +127,10 @@ async function composeRestart() {
   }
   await refresh()
 }
-function requestRemove(c) { emit('confirm-remove', c) }
+async function requestRemove(c) {
+  if (c.id === selectedId.value && !await beforeLeave()) return
+  emit('confirm-remove', c)
+}
 
 function onDockerState(list) { containers.value = list || [] }
 function onDockerAvailable(info) { dockerInfo.value = info }
@@ -123,7 +147,7 @@ onUnmounted(() => {
 })
 
 // 供父组件在 remove 确认后调用刷新。
-defineExpose({ refresh })
+defineExpose({ refresh, beforeLeave })
 </script>
 
 <template>
@@ -132,7 +156,7 @@ defineExpose({ refresh })
       {{ t('containers.unavailable') }} {{ dockerInfo.reason }}
       <AppButton variant="secondary" size="sm" @click="retry">{{ t('common.retry') }}</AppButton>
     </div>
-    <template v-else>
+    <div v-if="refreshError" class="banner" role="alert">{{ refreshError }}</div>
       <div class="container-layout">
         <aside class="container-list">
           <div class="toolbar">
@@ -232,7 +256,13 @@ defineExpose({ refresh })
                 <AppButton variant="secondary" size="sm" iconOnly :title="t('common.remove')" :aria-label="t('common.remove')" @click="requestRemove(selected)"><template #icon><AppIcon :icon="Trash2" :size="13" /></template></AppButton>
               </div>
             </div>
-            <LogPanel :projectId="followRunId" :status="{ State: selected.state === 'running' ? 'running' : 'stopped' }" />
+            <div class="detail-tabs">
+              <button class="detail-tab" :class="{ active: detailTab === 'logs' }" @click="detailTab = 'logs'">{{ t('containers.logs') }}</button>
+              <button class="detail-tab" :class="{ active: detailTab === 'files' }" @click="detailTab = 'files'">{{ t('containers.files') }}</button>
+            </div>
+            <div v-if="selectedMissing" class="banner">{{ t('containers.fileSessionRetained') }}</div>
+            <div v-show="detailTab === 'logs'" class="detail-body"><LogPanel :projectId="followRunId" :status="{ State: selected.state === 'running' ? 'running' : 'stopped' }" /></div>
+            <ContainerFiles v-if="detailTab === 'files' || filesRef" v-show="detailTab === 'files'" :key="selected.id" ref="filesRef" :container-id="selected.id" :container-state="dockerInfo.available && !selectedMissing ? selected.state : 'unavailable'" />
           </template>
           <div v-else class="empty-detail">
             <AppIcon :icon="ScrollText" :size="22" />
@@ -240,11 +270,14 @@ defineExpose({ refresh })
           </div>
         </main>
       </div>
-    </template>
   </section>
 </template>
 
 <style scoped>
+.detail-tabs { display: flex; gap: var(--space-5); padding: 0 var(--space-6); border-bottom: 1px solid var(--border); }
+.detail-tab { padding: var(--space-4) var(--space-2); border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--text-subtle); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.detail-tab.active { color: var(--text); border-bottom-color: var(--accent); }
+.detail-body { display: flex; flex: 1; min-height: 0; flex-direction: column; }
 .panel { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .banner { margin: var(--space-7); padding: var(--space-5) var(--space-6); border: 1px solid var(--warn, #6b5a2c); background: rgba(217,164,65,.1); border-radius: var(--radius-md); color: var(--warn, #d9a441); font-size: var(--fs-sm); display: flex; align-items: center; gap: var(--space-5); }
 .container-layout { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(280px, 340px) minmax(0, 1fr); }
