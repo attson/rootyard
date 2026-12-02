@@ -1,15 +1,16 @@
 <script setup>
-import { ref, reactive, computed, onMounted, onBeforeUnmount, watch } from 'vue'
+import { ref, reactive, computed, onMounted, onBeforeUnmount, watch, defineAsyncComponent } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ArrowUp, Download, Upload, RefreshCw, Folder, File, Link, Save, X } from 'lucide-vue-next'
 import AppButton from './ui/AppButton.vue'
 import AppIcon from './ui/AppIcon.vue'
-import CodeEditor from './fileExplorer/CodeEditor.vue'
 import FileConfirmDialog from './fileExplorer/FileConfirmDialog.vue'
 import { useTheme } from '../composables/useTheme'
 import { createDirectoryNavigator, createContainerEditorBridge, containerParentPath, nativeFileError } from '../containerFiles.js'
 import { ListContainerFiles, ReadContainerFile, WriteContainerFile, UploadContainerFile, DownloadContainerFile } from '../../wailsjs/go/main/App'
 import './fileExplorer/theme-bridge.css'
+
+const CodeEditor = defineAsyncComponent(() => import('./fileExplorer/CodeEditor.vue'))
 
 const props = defineProps({ containerId: { type: String, required: true }, containerState: { type: String, default: '' } })
 const { t } = useI18n()

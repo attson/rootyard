@@ -69,6 +69,37 @@ test('mock file bridge returns editable bytes and metadata for selected files', 
   assert.match(text, /8080/)
 })
 
+test('container demo browses cloned files and preserves revision conflicts', async () => {
+  const container = (await mock.ListContainers()).find((item) => item.state === 'running')
+  const root = await mock.ListContainerFiles(container.id, '/')
+  assert.ok(root.some((entry) => entry.path === '/app' && entry.isDir))
+  root[0].name = 'changed'
+  assert.notEqual((await mock.ListContainerFiles(container.id, '/'))[0].name, 'changed')
+  const entries = await mock.ListContainerFiles(container.id, '/app')
+  const config = entries.find((entry) => entry.name === 'config.json')
+  const original = await mock.ReadContainerFile(container.id, config.path, 2048)
+  assert.match(new TextDecoder().decode(Uint8Array.from(original.data)), /8080/)
+  const bytes = Array.from(new TextEncoder().encode('{"port":8081}\n'))
+  const saved = await mock.WriteContainerFile(container.id, config.path, bytes, original.version)
+  assert.notEqual(saved.version, original.version)
+  await assert.rejects(mock.WriteContainerFile(container.id, config.path, original.data, original.version), /stale_version: current=/)
+  saved.data[0] = 0
+  assert.deepEqual((await mock.ReadContainerFile(container.id, config.path, 2048)).data, bytes)
+  await assert.rejects(mock.ReadContainerFile(container.id, config.path, 1), /file_too_large/)
+  await assert.rejects(mock.ListContainerFiles(container.id, '/missing'), /not_found/)
+  await assert.rejects(mock.ListContainerFiles(container.id, '/../app'), /invalid_container_path/)
+  const other = (await mock.ListContainers()).find((item) => item.state === 'running' && item.id !== container.id)
+  assert.equal((await mock.ReadContainerFile(other.id, config.path, 2048)).version, original.version)
+})
+
+test('container demo native transfers cancel without changing synthetic files', async () => {
+  const container = (await mock.ListContainers()).find((item) => item.state === 'running')
+  const before = await mock.ListContainerFiles(container.id, '/app')
+  assert.deepEqual(await mock.UploadContainerFile(container.id, '/app'), { cancelled: true, path: '' })
+  assert.deepEqual(await mock.DownloadContainerFile(container.id, '/app/config.json'), { cancelled: true, path: '' })
+  assert.deepEqual(await mock.ListContainerFiles(container.id, '/app'), before)
+})
+
 test('mock environment reads and edits remain cloned in-memory documents', async () => {
   let document = await mock.GetEnvironmentDocument()
   assert.equal(document.config.version, 3)
