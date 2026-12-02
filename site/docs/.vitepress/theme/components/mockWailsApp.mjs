@@ -452,7 +452,7 @@ function newPoolItem(draft) {
 }
 
 export async function GetEnvironmentDocument() { return clone(demoEnvironment) }
-export async function GetEnvironmentState() { return { version: 2, ruleScans: [], repositories: [], targetHistory: Object.fromEntries([...environmentTargetHistory].map(([id, history]) => [id, clone(history)])) } }
+export async function GetEnvironmentState() { return { version: 2, ruleScans: [], repositories: [], applicationBatches: clone(environmentApplicationBatches), targetHistory: Object.fromEntries([...environmentTargetHistory].map(([id, history]) => [id, clone(history)])) } }
 export async function SaveEnvironmentDefaults(request) {
   return editEnvironment(request, () => {
     const { revision, ...defaults } = clone(request)
@@ -905,6 +905,7 @@ export async function UpdateProjectCommand() {}
 
 
 const environmentTargetHistory = new Map()
+const environmentApplicationBatches = []
 const environmentTargetPlans = new Map()
 const environmentCandidates = new Map()
 const demoSkillMarkdown = '---\nname: review\ndescription: Review changed code\n---\nReview the changes.\n'
@@ -933,7 +934,7 @@ function targetView(target) {
       effectiveSource = { kind: 'rule', id: rule.id, name: rule.name || '' }
     }
   }
-  return { target, capabilities: { git: false, codex: false, skills: true, available: true }, effectivePresetId: presetId, effectiveSource }
+  return { target, capabilities: { git: target.kind !== 'directory', codex: target.kind !== 'directory', skills: true, available: true }, effectivePresetId: presetId, effectiveSource }
 }
 export async function GetEnvironmentTargets() { return clone(demoEnvironment.config.targets.map(targetView)) }
 export async function AddEnvironmentTarget(request) {
@@ -950,6 +951,8 @@ export async function UpdateEnvironmentTarget(request) {
     if (request.name !== undefined && target.kind !== 'directory') throw new Error('invalid_environment')
     if (request.name !== undefined) target.name = request.name
     if (request.presetId !== undefined) target.presetId = request.presetId
+    if (request.git !== undefined) target.git = clone(request.git)
+    if (request.codex !== undefined) target.codex = clone(request.codex)
   })
 }
 export async function DeleteEnvironmentTarget(request) {
@@ -982,6 +985,22 @@ export async function AcceptEnvironmentTargetCandidate(request) {
   environmentCandidates.delete(request.candidateId)
   return document
 }
+function nativeTargetSettingPlans(target, preset) {
+  if (target.kind === 'directory') return []
+  const paths = target.kind === 'user' ? { git: '/Users/demo/.gitconfig', codex: '/Users/demo/.codex/config.toml' } : { git: '/etc/gitconfig', codex: '/etc/codex/config.toml' }
+  return ['git', 'codex'].map((adapter) => {
+    const desired = {}
+    for (const fields of [preset?.[adapter], target[adapter]]) {
+      for (const [key, raw] of Object.entries(fields || {})) {
+        if (raw.mode === 'inherit') continue
+        const item = demoEnvironment.config.resources.settings.find((item) => item.id === raw.poolItemId)
+        desired[key] = raw.poolItemId && item ? { mode: raw.mode, value: item.value } : clone(raw)
+      }
+    }
+    const native = { adapter, id: `native:${target.kind}:${adapter}`, configPath: paths[adapter], worktreePath: paths[adapter].slice(0, paths[adapter].lastIndexOf('/')) }
+    return { adapter, target: native, snapshot: { target: native, values: {}, exists: false }, desired, changes: Object.entries(desired).map(([key, intent]) => ({ key, desired: intent, current: [], operation: intent.mode === 'clear' ? 'unchanged' : 'set', source: { kind: 'target', id: target.id } })), blockers: [], warnings: [] }
+  }).filter((plan) => Object.keys(plan.desired).length)
+}
 export async function PlanEnvironmentTargets(request) {
   const ids = request.targetIds?.length ? [...new Set(request.targetIds)] : demoEnvironment.config.targets.map((target) => target.id)
   return clone(ids.map((id) => {
@@ -995,9 +1014,17 @@ export async function PlanEnvironmentTargets(request) {
       const skill = environmentSkill(resourceId)
       return { name: skill.name, path: `${nativePath}/${skill.name}`, resourceId, linkTarget: `/Users/demo/.config/rootyard/environment-resources/${skill.artifact}`, operation: 'add_link' }
     }).sort((left, right) => left.name.localeCompare(right.name))
-    const plan = { id: `plan_demo_${++environmentId}`, revision: demoEnvironment.revision, fingerprint: `demo-${environmentId}`, target, effectivePresetId, settingPlans: [], observedSettingFingerprints: {}, skills: { nativePath, fingerprint: `demo-skills-${environmentId}`, desiredIds, changes, warnings: [], blockers: [] }, warnings: [], blockers: [], authorizationRequired: target.kind === 'system' }
+    const plan = { id: `plan_demo_${++environmentId}`, revision: demoEnvironment.revision, fingerprint: `demo-${environmentId}`, target, effectivePresetId, settingPlans: nativeTargetSettingPlans(target, preset), observedSettingFingerprints: {}, skills: { nativePath, fingerprint: `demo-skills-${environmentId}`, desiredIds, changes, warnings: [], blockers: [] }, warnings: [], blockers: [], authorizationRequired: target.kind === 'system' }
     environmentTargetPlans.set(plan.id, clone(plan))
     return plan
+  }))
+}
+export async function InspectEnvironmentTargets(request) {
+  const ids = request.targetIds?.length ? request.targetIds : demoEnvironment.config.targets.filter((target) => target.kind === 'directory').map((target) => target.id)
+  return clone(ids.map((id) => {
+    const target = demoEnvironment.config.targets.find((item) => item.id === id)
+    if (!target) throw new Error('target_not_found')
+    return { targetId: id, settings: [], skills: [], skillPackages: [], issues: [] }
   }))
 }
 function demoTargetResult(targetId, planId, status, extra = {}) {
@@ -1031,6 +1058,55 @@ export async function ApplyEnvironmentTargetPlans(plans) {
   })
 }
 export async function GetEnvironmentTargetHistory(request) { return clone(environmentTargetHistory.get(request.targetId) || []) }
+function ruleApplicationSource(id) {
+  const builtin = demoEnvironment.config.targets.find((target) => target.id === id && target.kind !== 'directory')
+  if (builtin) return { kind: 'target', id }
+  if (id === 'defaults') return { kind: 'default', id }
+  const rule = demoEnvironment.config.rules.find((item) => item.id === id)
+  if (!rule) throw new Error('rule_not_found')
+  return { kind: 'rule', id, name: rule.name }
+}
+function ruleApplicationTargets(id) {
+  const source = ruleApplicationSource(id)
+  const rule = demoEnvironment.config.rules.find((item) => item.id === id)
+  return demoEnvironment.config.targets.filter((target) => {
+    if (source.kind === 'target') return target.id === id
+    if (target.kind !== 'directory') return false
+    if (source.kind === 'default') return true
+    const root = rule.path.replace(/\/+$/, '')
+    return target.path === root || (rule.recursive && target.path.startsWith(`${root}/`))
+  })
+}
+export async function PlanEnvironmentRule(request) {
+  let allowed = ruleApplicationTargets(request.ruleId).map((target) => target.id)
+  const rule = demoEnvironment.config.rules.find((rule) => rule.id === request.ruleId)
+  if (!allowed.length && rule) {
+    await AddEnvironmentTarget({ revision: demoEnvironment.revision, path: rule.path })
+    allowed = ruleApplicationTargets(request.ruleId).map((target) => target.id)
+  }
+  const ids = request.targetIds != null ? [...new Set(request.targetIds)] : allowed
+  if (ids.some((id) => !allowed.includes(id))) throw new Error('target_not_found')
+  return ids.length ? PlanEnvironmentTargets({ targetIds: ids }) : []
+}
+export async function ApplyEnvironmentRulePlans(request) {
+  const source = ruleApplicationSource(request.ruleId)
+  const allowed = ruleApplicationTargets(request.ruleId)
+  const seen = new Set()
+  for (const plan of request.plans) {
+    if (!allowed.some((target) => target.id === plan.target.id) || seen.has(plan.target.id)) throw new Error('invalid_environment')
+    seen.add(plan.target.id)
+  }
+  if (!request.plans.length) return []
+  const batch = { id: `batch_demo_${++environmentId}`, createdAt: new Date().toISOString(), source, targets: request.plans.map((plan) => {
+    const target = allowed.find((target) => target.id === plan.target.id)
+    const presetId = targetView(target).effectivePresetId
+    return { targetId: target.id, path: target.path, planId: plan.id, presetId, presetName: demoEnvironment.config.presets.find((preset) => preset.id === presetId)?.name || '', applyId: '' }
+  }) }
+  environmentApplicationBatches.push(batch)
+  const results = await ApplyEnvironmentTargetPlans(request.plans)
+  batch.targets.forEach((target, index) => { target.applyId = results[index].applyId; target.result = clone(results[index]) })
+  return results
+}
 export async function RollbackEnvironmentTarget(request) {
   const previous = (environmentTargetHistory.get(request.targetId) || []).find((item) => item.applyId === request.applyId)
   return demoTargetResult(request.targetId, '', previous ? 'rolled_back' : 'blocked', { rolledBack: Boolean(previous), rollbackOf: request.applyId })

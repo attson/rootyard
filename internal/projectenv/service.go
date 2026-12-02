@@ -284,6 +284,13 @@ func (s *Service) Scan(ctx context.Context, request ScanRequest, emit func(ScanP
 	}); err != nil {
 		return result, err
 	}
+	scopes := make([]ProjectScope, 0, len(result.Repositories))
+	for _, repository := range result.Repositories {
+		scopes = append(scopes, ProjectScope{Path: repository.Path})
+	}
+	if _, err := s.SyncProjectScopes(ctx, scopes); err != nil {
+		return result, err
+	}
 	return result, nil
 }
 

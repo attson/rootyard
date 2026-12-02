@@ -233,6 +233,8 @@ function normalizeTarget(target) {
     path: valueFor(target, 'path', 'Path', ''),
     name: valueFor(target, 'name', 'Name', ''),
     presetId: valueFor(target, 'presetId', 'PresetID', ''),
+    git: normalizeFields(valueFor(target, 'git', 'Git', {})),
+    codex: normalizeFields(valueFor(target, 'codex', 'Codex', {})),
     createdAt: valueFor(target, 'createdAt', 'CreatedAt', ''),
   }
 }
@@ -689,7 +691,7 @@ export function ruleInheritedFields(document, draft = {}, isDefaults = false) {
     const preset = config.presets.find((item) => item.id === id)
     if (preset) add(preset, { kind: 'preset', id: preset.id, name: preset.name }, true)
   }
-  if (!isDefaults) {
+  if (!isDefaults && !['target_user', 'target_system'].includes(draft.id)) {
     addPreset(config.defaults.presetId)
     add(config.defaults, { kind: 'defaults', id: 'defaults' })
   }
@@ -857,6 +859,7 @@ export function normalizeTargetView(value = {}) {
   const locations = rawLocations.map((location) => ({
     path: valueFor(location, 'path', 'Path', ''),
     role: valueFor(location, 'role', 'Role', ''),
+    ...(valueFor(location, 'provider', 'Provider', '') ? { provider: valueFor(location, 'provider', 'Provider', '') } : {}),
   })).filter((location) => location.path)
   if (!locations.length && target.path) locations.push({ path: target.path, role: 'primary' })
   let effectivePresetId = valueFor(value, 'effectivePresetId', 'EffectivePresetID', '')
@@ -917,6 +920,110 @@ export function targetStatus(target, plan, result) {
   if (['success', 'unchanged'].includes(status)) return 'consistent'
   if (!plan) return 'pending'
   return targetPlanSummary(plan).total > 0 ? 'drifted' : 'consistent'
+}
+
+export function repositoryTargetStatus(view, inspection) {
+  const row = normalizeTargetView(view)
+  if (!row.capabilities.available) return 'unavailable'
+  if (!inspection) return 'uninspected'
+  if ((valueFor(inspection, 'issues', 'Issues', []) || []).some((issue) => valueFor(issue, 'blocking', 'Blocking', false))) return 'invalid'
+  return 'ready'
+}
+
+export function ruleNavigationEntries(document, targets = []) {
+  const config = normalizeEnvironmentDocument(document).config
+  const builtin = (kind) => ({ id: `target_${kind}`, kind, protected: true, labelKey: `environments.rules.${kind}Native`, path: '' })
+  const defaults = config.defaults
+  const hasLegacyDefaults = defaults.presetId || ['git', 'codex'].some((adapter) => Object.values(defaults[adapter]).some((intent) => intent.mode !== 'inherit'))
+  return [builtin('user'), builtin('system'), ...(hasLegacyDefaults ? [{ id: 'defaults', kind: 'defaults', protected: true, labelKey: 'environments.rules.legacyDefaults', path: '' }] : []), ...config.rules.map((rule) => ({ ...rule, kind: 'directory', protected: false }))]
+}
+
+export function currentTargetSkillGroups(inspection = {}) {
+  const groups = new Map()
+  for (const item of valueFor(inspection, 'skills', 'Skills', []) || []) {
+    const rawScope = valueFor(item, 'scope', 'Scope', '')
+    const scope = ['project', 'user', 'system', 'builtin'].includes(rawScope) ? rawScope : 'unknown'
+    const skill = { name: valueFor(item, 'name', 'Name', ''), description: valueFor(item, 'description', 'Description', ''), path: valueFor(item, 'path', 'Path', '') }
+    const packageId = valueFor(item, 'packageId', 'PackageID', '')
+    if (packageId) skill.packageId = packageId
+    if (!groups.has(scope)) groups.set(scope, [])
+    groups.get(scope).push(skill)
+  }
+  const packageMetadata = (valueFor(inspection, 'skillPackages', 'SkillPackages', []) || []).map(normalizeSkillPackage)
+  return ['project', 'user', 'system', 'builtin', 'unknown'].filter((scope) => groups.has(scope)).map((scope) => {
+    const skills = groups.get(scope).sort((a, b) => a.name.localeCompare(b.name) || a.path.localeCompare(b.path))
+    const packages = packageMetadata.map((pkg) => ({ ...pkg, skills: skills.filter((skill) => skill.packageId === pkg.id) })).filter((pkg) => pkg.skills.length)
+    const packaged = new Set(packages.flatMap((pkg) => pkg.skills.map((skill) => skill.path)))
+    return { scope, skills, packages, ungrouped: skills.filter((skill) => !packaged.has(skill.path)) }
+  })
+}
+
+export function currentTargetConfiguration(inspection = {}) {
+  return (valueFor(inspection, 'settings', 'Settings', []) || []).map((snapshot) => {
+    const target = valueFor(snapshot, 'target', 'Target', {})
+    return {
+      adapter: valueFor(target, 'adapter', 'Adapter', ''), path: valueFor(target, 'configPath', 'ConfigPath', ''),
+      fields: Object.entries(valueFor(snapshot, 'values', 'Values', {}) || {}).filter(([, values]) => values?.length).map(([key, values]) => {
+        const current = values.at(-1)
+        return { key, value: valueFor(current, 'value', 'Value', ''), origin: valueFor(current, 'origin', 'Origin', '') }
+      }),
+    }
+  })
+}
+
+export function nativeRuleFieldObservations(inspection, systemInspection) {
+  const local = currentTargetConfiguration(inspection || {})
+  const system = currentTargetConfiguration(systemInspection || {})
+  const readable = (source, setting) => setting && !(valueFor(source || {}, 'issues', 'Issues', []) || []).some(issue => valueFor(issue, 'blocking', 'Blocking', false))
+  return Object.fromEntries([['git', environmentGitKeys], ['codex', environmentCodexKeys]].map(([adapter, keys]) => {
+    const own = local.find(setting => setting.adapter === adapter)
+    const fallback = system.find(setting => setting.adapter === adapter)
+    return [adapter, Object.fromEntries(keys.map(key => {
+      const current = own?.fields.find(field => field.key === key)
+      const inherited = readable(inspection, own) && readable(systemInspection, fallback) && fallback.fields.find(field => field.key === key)
+      if (current || inherited) {
+        const field = current || inherited
+        return [key, { status: 'set', value: field.value, origin: field.origin, scope: current ? 'local' : 'system' }]
+      }
+      const complete = readable(inspection, own) && (systemInspection === undefined || readable(systemInspection, fallback))
+      return [key, { status: complete ? 'unset' : 'unknown' }]
+    }))]
+  }))
+}
+
+export function ruleTargetViews(document, targets = [], ruleId) {
+  const config = normalizeEnvironmentDocument(document).config
+  const rule = config.rules.find((item) => item.id === ruleId)
+  const clean = (path) => String(path || '').replaceAll('\\', '/').replace(/\/$/, '')
+  return targets.map(normalizeTargetView).filter((view) => {
+    if (ruleId === 'target_user') return view.target.kind === 'user'
+    if (ruleId === 'target_system') return view.target.kind === 'system'
+    if (view.target.id === ruleId && view.target.kind !== 'directory') return true
+    if (view.target.kind !== 'directory') return false
+    if (ruleId === 'defaults') return true
+    return rule && (clean(view.target.path) === clean(rule.path) || rule.recursive && clean(view.target.path).startsWith(`${clean(rule.path)}/`))
+  })
+}
+
+export function ruleApplicationHistory(state = {}, ruleId) {
+  const history = valueFor(state, 'targetHistory', 'TargetHistory', {}) || {}
+  return (valueFor(state, 'applicationBatches', 'ApplicationBatches', []) || [])
+    .filter((batch) => valueFor(valueFor(batch, 'source', 'Source', {}), 'id', 'ID', '') === ruleId)
+    .map((batch) => ({
+      id: valueFor(batch, 'id', 'ID', ''), createdAt: valueFor(batch, 'createdAt', 'CreatedAt', ''),
+      source: { kind: valueFor(valueFor(batch, 'source', 'Source', {}), 'kind', 'Kind', ''), id: valueFor(valueFor(batch, 'source', 'Source', {}), 'id', 'ID', ''), name: valueFor(valueFor(batch, 'source', 'Source', {}), 'name', 'Name', '') },
+      targets: (valueFor(batch, 'targets', 'Targets', []) || []).map((target) => {
+        const targetId = valueFor(target, 'targetId', 'TargetID', '')
+        const applyId = valueFor(target, 'applyId', 'ApplyID', '')
+        const planId = valueFor(target, 'planId', 'PlanID', '')
+        const records = history[targetId] || []
+        const result = records.find((item) => applyId ? valueFor(item, 'applyId', 'ApplyID', '') === applyId : planId && valueFor(item, 'planId', 'PlanID', '') === planId) || valueFor(target, 'result', 'Result', null)
+        const resultId = result && valueFor(result, 'applyId', 'ApplyID', '')
+        return { targetId, path: valueFor(target, 'path', 'Path', ''), presetName: valueFor(target, 'presetName', 'PresetName', ''),
+          status: valueFor(result, 'status', 'Status', 'pending'),
+          history: result ? [result, ...records.filter((item) => resultId && valueFor(item, 'rollbackOf', 'RollbackOf', '') === resultId)] : [] }
+      }),
+    })).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
 }
 
 export function mergeTargetHistory(history = [], result) {

@@ -14,10 +14,12 @@ type AddTargetRequest struct {
 }
 
 type UpdateTargetRequest struct {
-	Revision string  `json:"revision"`
-	ID       string  `json:"id"`
-	Name     *string `json:"name,omitempty"`
-	PresetID *string `json:"presetId,omitempty"`
+	Revision string   `json:"revision"`
+	ID       string   `json:"id"`
+	Name     *string  `json:"name,omitempty"`
+	PresetID *string  `json:"presetId,omitempty"`
+	Git      FieldMap `json:"git,omitempty"`
+	Codex    FieldMap `json:"codex,omitempty"`
 }
 
 type DeleteTargetRequest struct {
@@ -45,8 +47,9 @@ const (
 )
 
 type TargetLocation struct {
-	Path string             `json:"path"`
-	Role TargetLocationRole `json:"role"`
+	Path     string             `json:"path"`
+	Provider string             `json:"provider,omitempty"`
+	Role     TargetLocationRole `json:"role"`
 }
 
 type TargetView struct {
@@ -96,6 +99,12 @@ func (s *Service) UpdateTarget(ctx context.Context, request UpdateTargetRequest)
 			}
 			if request.PresetID != nil {
 				target.PresetID = *request.PresetID
+			}
+			if request.Git != nil {
+				target.Git = request.Git
+			}
+			if request.Codex != nil {
+				target.Codex = request.Codex
 			}
 			return nil
 		}
@@ -171,7 +180,7 @@ func (s *Service) ListTargets(ctx context.Context) ([]TargetView, error) {
 			return nil, err
 		}
 		views = append(views, TargetView{
-			Target: target, Capabilities: targetCapabilities(target),
+			Target: target, Capabilities: s.managedTargetCapabilities(target),
 			Locations:         s.targetLocations(target),
 			EffectivePresetID: preset.ID, EffectiveSource: source,
 		})
@@ -180,8 +189,17 @@ func (s *Service) ListTargets(ctx context.Context) ([]TargetView, error) {
 }
 
 func (s *Service) targetLocations(target ManagedTarget) []TargetLocation {
+	settings := []TargetLocation{}
+	if target.Kind != TargetDirectory {
+		for _, provider := range []string{"git", "codex"} {
+			if s.targetAdapter(target, provider) != nil {
+				settings = append(settings, TargetLocation{Path: s.store.targetPaths.settingsPath(target.Kind, provider), Role: TargetLocationPrimary, Provider: provider})
+			}
+		}
+	}
+
 	if target.Kind != TargetUser {
-		return []TargetLocation{{Path: target.Path, Role: TargetLocationPrimary}}
+		return append(settings, TargetLocation{Path: target.Path, Role: TargetLocationPrimary})
 	}
 	paths := s.store.targetPaths.normalizedUserSkillSources()
 	locations := make([]TargetLocation, 0, len(paths))
@@ -192,7 +210,7 @@ func (s *Service) targetLocations(target ManagedTarget) []TargetLocation {
 		}
 		locations = append(locations, TargetLocation{Path: path, Role: role})
 	}
-	return locations
+	return append(settings, locations...)
 }
 
 func targetCapabilities(target ManagedTarget) TargetCapabilities {
@@ -207,5 +225,14 @@ func targetCapabilities(target ManagedTarget) TargetCapabilities {
 	capabilities := TargetCapabilities{Codex: true, Skills: true, Available: true}
 	git, err := os.Stat(filepath.Join(target.Path, ".git"))
 	capabilities.Git = err == nil && (git.IsDir() || git.Mode().IsRegular())
+	return capabilities
+}
+
+func (s *Service) managedTargetCapabilities(target ManagedTarget) TargetCapabilities {
+	capabilities := targetCapabilities(target)
+	if target.Kind != TargetDirectory {
+		capabilities.Git = s.targetAdapter(target, "git") != nil
+		capabilities.Codex = s.targetAdapter(target, "codex") != nil
+	}
 	return capabilities
 }

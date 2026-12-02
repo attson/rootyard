@@ -16,7 +16,7 @@ test('environment header shows resource and scope counts, updates task status an
     assert.match(host.visibleText(), /Settings 9/)
     assert.match(host.visibleText(), /Skills 31/)
     assert.match(host.visibleText(), /Presets 1/)
-    assert.match(host.visibleText(), /Scopes 2/)
+    assert.match(host.visibleText(), /Locations 2/)
     assert.match(host.visibleText(), /3 changes to apply/)
     host.props.summary = { ...host.props.summary, phase: 'scanning' }; await vue.nextTick()
     assert.match(host.visibleText(), /Scanning/)

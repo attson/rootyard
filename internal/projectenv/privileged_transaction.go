@@ -45,11 +45,11 @@ type privilegedTransaction struct {
 }
 
 func (x *privilegedTransaction) nativeStatePath(path string) bool {
-	if path == x.roots.Native || path == filepath.Dir(x.roots.Native) {
+	if x.roots.nativeDestination(path) || path == filepath.Dir(x.roots.Native) {
 		return true
 	}
 	for _, op := range x.request.Operations {
-		if op.Destination == x.roots.Native || op.Destination == filepath.Dir(x.roots.Native) {
+		if x.roots.nativeDestination(op.Destination) || op.Destination == filepath.Dir(x.roots.Native) {
 			if path == op.Archive || (op.RestoreSource != "" && path == op.Source) {
 				return true
 			}
@@ -75,7 +75,7 @@ func (x *privilegedTransaction) move(source, destination string) error {
 		index := len(x.moves)
 		x.moves = append(x.moves, privilegedMove{source: source, destination: destination, fingerprint: fingerprint,
 			nativeState: x.nativeStatePath(source) || x.nativeStatePath(destination)})
-		if source == x.roots.Native || destination == x.roots.Native || source == filepath.Dir(x.roots.Native) {
+		if x.roots.nativeDestination(source) || x.roots.nativeDestination(destination) || source == filepath.Dir(x.roots.Native) {
 			x.outcome.PublicationStarted = true
 		}
 		x.moves[index].identity, guardErr = os.Lstat(destination)
@@ -250,6 +250,13 @@ func (x *privilegedTransaction) apply(ctx context.Context, finish func() error) 
 				if err := securePrivilegedTree(ctx, x.scratch, filepath.Base(snapshot)); err != nil {
 					return err
 				}
+			} else if x.roots.nativeFile(op.Destination) {
+				if err := validateCapturedSettings(ctx, snapshot); err != nil {
+					return err
+				}
+				if err := securePrivilegedSettingsFile(ctx, x.scratch, filepath.Base(snapshot)); err != nil {
+					return err
+				}
 			} else if err := copyPrivilegedFileSecurity(x.scratch, filepath.Base(input), filepath.Base(snapshot)); err != nil {
 				return err
 			}
@@ -258,7 +265,7 @@ func (x *privilegedTransaction) apply(ctx context.Context, finish func() error) 
 				// the actual captured original. Retain the independent verified
 				// copy as the archive, then restore the original object itself,
 				// including its raw links without ever following their targets.
-				if err := preservePrivilegedReadAccess(ctx, x.scratch, filepath.Base(snapshot), filepath.Base(input), true); err != nil {
+				if err := x.preserveReadAccess(ctx, op.Destination, filepath.Base(snapshot), filepath.Base(input), true); err != nil {
 					return err
 				}
 				if err := x.move(snapshot, op.Source); err != nil {
@@ -288,13 +295,13 @@ func (x *privilegedTransaction) apply(ctx context.Context, finish func() error) 
 			if err != nil {
 				return err
 			}
-			if op.Destination == x.roots.Native {
+			if x.roots.nativeDestination(op.Destination) {
 				if fp, err := systemSecurityFingerprint(ctx, previous); err != nil || fp != op.ExpectedSecurityFingerprint {
 					return errors.Join(err, newError(ErrStalePlan, "captured native security policy changed", op.Destination))
 				}
 			}
-			if snapshot != "" && op.Destination == x.roots.Native && op.RestoreSource == "" {
-				if err := preservePrivilegedReadAccess(ctx, x.scratch, filepath.Base(snapshot), filepath.Base(previous), false); err != nil {
+			if snapshot != "" && x.roots.nativeDestination(op.Destination) && op.RestoreSource == "" {
+				if err := x.preserveReadAccess(ctx, op.Destination, filepath.Base(snapshot), filepath.Base(previous), false); err != nil {
 					return err
 				}
 			}
@@ -309,22 +316,22 @@ func (x *privilegedTransaction) apply(ctx context.Context, finish func() error) 
 			return errors.Join(err, newError(ErrStalePlan, "destination appeared before publication", op.Destination))
 		}
 		if snapshot != "" {
-			if op.Destination == x.roots.Native {
+			if x.roots.nativeDestination(op.Destination) {
 				if op.RestoreSource == "" && expected == "missing" {
-					if err := preservePrivilegedReadAccess(ctx, x.scratch, filepath.Base(snapshot), "", false); err != nil {
+					if err := x.preserveReadAccess(ctx, op.Destination, filepath.Base(snapshot), "", false); err != nil {
 						return err
 					}
 				}
 			}
 			mode := os.FileMode(0700)
-			if op.Destination == x.roots.Native {
+			if x.roots.nativeDestination(op.Destination) {
 				mode = 0755
 			}
 			start := len(x.created)
 			if err := privilegedParents(op.Destination, &x.created, mode); err != nil {
 				return err
 			}
-			if op.Destination == x.roots.Native {
+			if x.roots.nativeDestination(op.Destination) {
 				for _, path := range x.created[start:] {
 					if err := securePrivilegedNativeParent(path); err != nil {
 						return err
@@ -350,4 +357,11 @@ func (x *privilegedTransaction) apply(ctx context.Context, finish func() error) 
 		return finish()
 	}
 	return nil
+}
+
+func (x *privilegedTransaction) preserveReadAccess(ctx context.Context, native, destination, source string, recursive bool) error {
+	if x.roots.nativeFile(native) {
+		return preservePrivilegedFileReadAccess(ctx, x.scratch, destination, source)
+	}
+	return preservePrivilegedReadAccess(ctx, x.scratch, destination, source, recursive)
 }

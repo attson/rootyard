@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync/atomic"
 	"time"
 )
@@ -53,7 +54,7 @@ func AcquireAdapterTransaction(ctx context.Context, targets []Target) (context.C
 	sort.Slice(native, func(i, j int) bool { return native[i].ConfigPath < native[j].ConfigPath })
 	seen := map[string]bool{}
 	for _, target := range native {
-		if target.Adapter == "git" && !seen[target.ConfigPath] {
+		if target.Adapter == "git" && !strings.HasPrefix(target.ID, "native:") && !seen[target.ConfigPath] {
 			seen[target.ConfigPath] = true
 			unlock, err := lockRestoreGitConfig(ctx, target.ConfigPath)
 			if err != nil {
@@ -134,7 +135,7 @@ func (x *targetExecutor) manifestTargets(ctx context.Context, manifest ArchiveMa
 			targets = append(targets, Target{Adapter: provider, ID: manifest.Target.ID, ConfigPath: path})
 			continue
 		}
-		a := x.s.adapterByName[provider]
+		a := x.s.targetAdapter(manifest.Target, provider)
 		if a == nil {
 			return nil, newError(ErrApplyFailed, "rollback provider unavailable", provider)
 		}

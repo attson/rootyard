@@ -312,7 +312,12 @@ Applicable to `internal/projectenv`, `internal/projectenv/gitadapter`,
     They import supported Settings and validated immutable Skill artifacts. Unregistered native Skill
     folders yield pending candidates; only explicit acceptance registers Targets/imports selected Skills.
     Candidate identity and revision are checked again on acceptance. Automatic scans never imply apply.
-13. `target_user` and `target_system` are permanent Skills-only destinations. Directory Targets may be
+13. `target_user` and `target_system` are permanent native rules for Git, Codex and Skills. Their names
+    and native paths are fixed; Preset bindings and concrete inline settings are editable. Native rules
+    never inherit directory defaults/rules. Inline settings without a Preset leave Skills unmanaged.
+    User paths follow native user environment/home-XDG conventions; system Git/Codex destinations are
+    platform-owned and are not supplied by the frontend, persisted document or user environment.
+    Directory Targets may be
     ordinary folders (Codex + Skills) or repositories (Git + Codex + Skills). Managed Codex targets use
     the exact directory's `.codex/config.toml`, including a non-Git directory or a repository subdirectory;
     the optional `DirectoryTargetIdentifier` is also used by rollback. Legacy repository discovery still
@@ -360,7 +365,10 @@ Applicable to `internal/projectenv`, `internal/projectenv/gitadapter`,
     per-Skill normalized names/resource IDs/content hashes for new publication (including an explicit empty set);
     never a command. Before launch and inside the helper, reject relative/unclean/out-of-root paths,
     duplicate destinations, symlink/reparse parents, missing/wrong-type sources and stale fingerprints.
-    Native destination is exactly the configured system Skill root; storage is confined to Rootyard
+    Native destinations are exactly the platform-owned system Skill root and Git/Codex main files.
+    Files use fixed provider archive slots, held-directory reads, bounded regular-file copies, and
+    preserved administrator ownership and existing reader policy. A joint rollback removes the shared
+    parent only after both settings and Skills have been restored. Storage is confined to Rootyard
     staging/archive/request roots. Only the platform-owned macOS `/etc` alias may be canonicalized.
     An originally absent native parent may be archived only after it becomes empty; unrelated siblings
     cause refusal. The elevated helper creates a private administrator-owned transaction directory on
@@ -435,7 +443,8 @@ Reference implementation: `internal/projectenv`, `internal/projectenv/gitadapter
 - Do not fetch, pull, push, merge, commit, or stash from project-environment code.
 - Do not edit included Git config origins, bypass stale fingerprint checks, or apply a plan other than
   the one shown to the user.
-- Do not read or write global Codex configuration, infer management of arbitrary TOML keys, follow
+- Do not access native Codex configuration outside its explicit native rule preview/application flow,
+  infer management of arbitrary TOML keys, follow
   symlinks for project Codex configuration, or apply the dangerous permissions pair without the
   separate high-risk confirmation.
 

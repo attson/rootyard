@@ -282,3 +282,40 @@ func copyPrivilegedFileSecurity(parent *os.File, source, destination string) err
 	}
 	return setPrivilegedWindowsSecurity(filepath.Join(parent.Name(), destination), false, owner.String())
 }
+
+func securePrivilegedSettingsFile(ctx context.Context, parent *os.File, name string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return setPrivilegedWindowsSecurity(filepath.Join(parent.Name(), name), false, "")
+}
+func preservePrivilegedFileReadAccess(ctx context.Context, parent *os.File, destination, source string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if source == "" {
+		return setPrivilegedWindowsSecurity(filepath.Join(parent.Name(), destination), true, "")
+	}
+	original, err := openSkillChild(parent, source, false)
+	if err != nil {
+		return err
+	}
+	defer original.Close()
+	if err := validatePrivilegedAnchor(original); err != nil {
+		return err
+	}
+	sd, err := windows.GetSecurityInfo(windows.Handle(original.Fd()), windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		return err
+	}
+	acl, _, err := sd.DACL()
+	if err != nil || acl == nil {
+		return fmt.Errorf("native file DACL unavailable: %v", err)
+	}
+	release, err := transactionParent(parent)
+	if err != nil {
+		return err
+	}
+	defer release()
+	return windows.SetNamedSecurityInfo(filepath.Join(parent.Name(), destination), windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, acl, nil)
+}

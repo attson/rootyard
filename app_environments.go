@@ -292,6 +292,10 @@ func (a *App) GetEnvironmentTargets() ([]projectenv.TargetView, error) {
 	return a.envService.ListTargets(a.environmentContext())
 }
 
+func (a *App) InspectEnvironmentTargets(request projectenv.TargetPlanRequest) ([]projectenv.TargetInspection, error) {
+	return a.envService.InspectTargets(a.environmentContext(), request)
+}
+
 func (a *App) AddEnvironmentTarget(request projectenv.AddTargetRequest) (projectenv.Document, error) {
 	return a.envService.AddTarget(a.environmentContext(), request)
 }
@@ -310,6 +314,14 @@ func (a *App) AcceptEnvironmentTargetCandidate(request projectenv.AcceptTargetCa
 
 func (a *App) PlanEnvironmentTargets(request projectenv.TargetPlanRequest) ([]projectenv.TargetPlan, error) {
 	return a.envService.PlanTargets(a.environmentContext(), request)
+}
+
+func (a *App) PlanEnvironmentRule(request projectenv.RulePlanRequest) ([]projectenv.TargetPlan, error) {
+	return a.envService.PlanRuleTargets(a.environmentContext(), request)
+}
+
+func (a *App) ApplyEnvironmentRulePlans(request projectenv.RuleApplyRequest) ([]projectenv.TargetApplyResult, error) {
+	return a.envService.ApplyRulePlans(a.environmentContext(), request)
 }
 
 func (a *App) ApplyEnvironmentTargetPlans(plans []projectenv.TargetPlan) []projectenv.TargetApplyResult {

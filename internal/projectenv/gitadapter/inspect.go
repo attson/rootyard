@@ -59,6 +59,28 @@ func (a *Adapter) Inspect(ctx context.Context, target projectenv.Target) (projec
 	return snapshot, nil
 }
 
+// InspectCurrent reads the effective Git configuration, including global and
+// included values, solely for the repository's current configuration view.
+func (a *Adapter) InspectCurrent(ctx context.Context, target projectenv.Target) (projectenv.Snapshot, error) {
+	snapshot := projectenv.Snapshot{Target: target, Values: map[string][]projectenv.OriginValue{}, Issues: []projectenv.Issue{}}
+	for _, key := range projectenv.SupportedGitKeys {
+		stdout, stderr, err := a.runner.Run(ctx, target.WorktreePath, "config", "--includes", "--show-origin", "--null", "--get-all", key)
+		if err != nil {
+			var exitErr *exec.ExitError
+			if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 && strings.TrimSpace(stdout) == "" {
+				continue
+			}
+			return projectenv.Snapshot{}, &projectenv.Error{Code: projectenv.ErrInvalidGitConfig, Message: "inspect current Git configuration", Detail: strings.TrimSpace(stderr), Cause: err}
+		}
+		values := parsePoolDefaultValues(stdout, target.WorktreePath)
+		for i := range values {
+			values[i].MainConfig = samePath(values[i].Origin, target.ConfigPath)
+		}
+		snapshot.Values[key] = values
+	}
+	return snapshot, nil
+}
+
 func parseOriginValues(output string, target projectenv.Target) []projectenv.OriginValue {
 	lines := strings.Split(strings.TrimSuffix(output, "\n"), "\n")
 	if len(lines) == 1 && lines[0] == "" {

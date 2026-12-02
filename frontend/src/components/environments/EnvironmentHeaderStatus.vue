@@ -29,6 +29,7 @@ const fullSummary = computed(() => [...counts.value.map((item) => item.text), st
 .environment-header-phase.attention::before { background: var(--warning); }
 @keyframes environment-status-pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .environment-header-phase.busy::before { animation: none; } }
-@media (max-width: 1050px) { .count-presets, .count-targets { display: none; } }
+@media (max-width: 1050px) { .count-targets { display: none; } }
+@media (max-width: 860px) { .count-presets { display: none; } }
 @media (max-width: 760px) { .environment-header-count { display: none; } }
 </style>

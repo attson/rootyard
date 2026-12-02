@@ -254,3 +254,62 @@ func copyPrivilegedFileSecurity(parent *os.File, source, destination string) err
 	}
 	return file.Chmod(info.Mode())
 }
+
+func preservePrivilegedFileReadAccess(ctx context.Context, parent *os.File, destination, source string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	file, err := openSkillChild(parent, destination, false)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	if source == "" {
+		info, err := file.Stat()
+		if err != nil {
+			return err
+		}
+		if info.Mode().Perm() != 0644 && info.Mode().Perm() != 0600 {
+			return fmt.Errorf("fresh system file requires mode 0644 or 0600")
+		}
+		return nil
+	}
+	original, err := openSkillChild(parent, source, false)
+	if err != nil {
+		return err
+	}
+	defer original.Close()
+	if err := validatePrivilegedAnchor(original); err != nil {
+		return err
+	}
+	info, err := original.Stat()
+	if err != nil {
+		return err
+	}
+	current, err := file.Stat()
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() || current.Mode() != info.Mode() {
+		return fmt.Errorf("unsafe or changed native file permissions")
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return fmt.Errorf("native file group unavailable")
+	}
+	uid, _ := privilegedOwner()
+	if err := file.Chown(uid, int(stat.Gid)); err != nil {
+		return err
+	}
+	if err := file.Chmod(info.Mode()); err != nil {
+		return err
+	}
+	if err := copyPrivilegedReadACL(original, file); err != nil {
+		return err
+	}
+	return file.Sync()
+}
+
+func securePrivilegedSettingsFile(ctx context.Context, parent *os.File, name string) error {
+	return securePrivilegedTree(ctx, parent, name)
+}

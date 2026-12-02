@@ -10,9 +10,10 @@ import (
 )
 
 type StateDocument struct {
-	Version      int                `json:"version"`
-	RuleScans    []RuleScanState    `json:"ruleScans"`
-	Repositories []RepositoryRecord `json:"repositories"`
+	ApplicationBatches []ApplicationBatch `json:"applicationBatches,omitempty"`
+	Version            int                `json:"version"`
+	RuleScans          []RuleScanState    `json:"ruleScans"`
+	Repositories       []RepositoryRecord `json:"repositories"`
 	// Wails v2's default map-of-slices converter constructs Array(history),
 	// which adds a nesting level. Keep the JSON shape and generate element-wise
 	// result conversion through Wails' supported field tags instead.

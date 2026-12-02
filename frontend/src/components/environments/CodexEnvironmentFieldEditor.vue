@@ -3,6 +3,7 @@ import { useI18n } from 'vue-i18n'
 import { computed, getCurrentInstance } from 'vue'
 import { TriangleAlert } from 'lucide-vue-next'
 import AppIcon from '../ui/AppIcon.vue'
+import EnvironmentFieldObservation from './EnvironmentFieldObservation.vue'
 import {
   codexFieldRows,
   dangerousCodexCombination,
@@ -17,6 +18,7 @@ const props = defineProps({
   modelSuggestions: { type: Array, default: () => [] },
   effectiveFields: { type: Object, default: null },
   inheritedFields: { type: Object, default: () => ({}) },
+  currentFields: { type: Object, default: null },
 })
 const emit = defineEmits(['update:modelValue'])
 const rows = computed(() => codexFieldRows(props.modelValue))
@@ -32,6 +34,7 @@ function suggestions(row) {
 function setMode(key, mode) {
   const next = editFieldMode(props.modelValue, key, mode)
   if (mode === 'set' && !props.modelValue[key]?.value && props.inheritedFields[key]?.intent.mode === 'set') next[key].value = props.inheritedFields[key].intent.value
+  else if (mode === 'set' && !props.modelValue[key]?.value && props.currentFields?.[key]?.status === 'set') next[key].value = props.currentFields[key].value
   emit('update:modelValue', next)
 }
 
@@ -46,7 +49,7 @@ function setValue(key, value) {
       <AppIcon :icon="TriangleAlert" :size="15" />
       <span>{{ t('environments.fields.dangerous') }}</span>
     </div>
-    <div v-for="row in rows" :key="row.key" class="codex-field-row">
+    <div v-for="row in rows" :key="row.key" class="codex-field-row" :class="{ 'with-current': currentFields }">
       <label :for="`codex-mode-${instanceID}-${row.key}`" class="codex-field-key" :title="t(row.descriptionKey)">
         <span>{{ t(row.labelKey) }}</span>
         <code>{{ row.key }}</code>
@@ -65,6 +68,7 @@ function setValue(key, value) {
         <code>{{ inheritedFields[row.key].intent.mode === 'clear' ? t('environments.fields.clear') : inheritedFields[row.key].intent.value }}</code>
         <small>{{ inheritedFields[row.key].source.kind === 'preset' ? t('environments.fields.inheritedFromPreset', { name: inheritedFields[row.key].source.name }) : t('environments.fields.inheritedFromDefaults') }}</small>
       </div>
+      <input v-else-if="row.intent.mode === 'inherit' && currentFields" :readonly="true" :aria-label="t('environments.fields.valueLabel', { field: t(row.labelKey) })" :value="currentFields[row.key]?.status === 'set' ? currentFields[row.key].value : ''" :placeholder="t(currentFields[row.key]?.status === 'unset' ? 'environments.rules.nativeUnset' : 'environments.rules.nativeUnknown')">
       <select
         v-else-if="row.control === 'select'"
         :aria-label="t('environments.fields.valueLabel', { field: t(row.labelKey) })"
@@ -87,6 +91,7 @@ function setValue(key, value) {
           <option v-for="value in suggestions(row)" :key="value" :value="value" />
         </datalist>
       </div>
+      <EnvironmentFieldObservation v-if="currentFields?.[row.key]" :observation="currentFields[row.key]" :show-value="row.intent.mode !== 'inherit' || Boolean(inheritedFields[row.key])" />
     </div>
   </div>
 </template>
@@ -101,11 +106,13 @@ function setValue(key, value) {
 select, input { width: 100%; min-width: 0; height: 30px; box-sizing: border-box; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--input-bg, var(--elevated)); color: var(--text); font: inherit; padding: 0 var(--space-4); }
 select:disabled, input:disabled { opacity: .45; }
 .codex-value-control { min-width: 0; }
+.codex-field-row.with-current { padding-top: var(--space-4); row-gap: var(--space-3); }
+.field-observation { grid-column: 1 / -1; }
 .inherited-value { min-width: 0; display: grid; gap: var(--space-1); padding-block: var(--space-3); }
 .inherited-value code { color: var(--text-secondary); font-size: var(--fs-xs); overflow-wrap: anywhere; }
 .inherited-value small { color: var(--text-muted); font-size: var(--fs-xs); overflow-wrap: anywhere; }
 @media (max-width: 800px) {
   .codex-field-row { grid-template-columns: minmax(0, 1fr) 112px; padding: var(--space-4) 0; }
-  .codex-field-row > :last-child { grid-column: 1 / -1; }
+  .codex-field-row > :nth-child(n+3) { grid-column: 1 / -1; }
 }
 </style>

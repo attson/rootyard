@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"time"
 )
@@ -180,7 +181,7 @@ func (x *targetExecutor) apply(ctx context.Context, plan TargetPlan) TargetApply
 		r.Issues = append(r.Issues, transactionIssue("recheck displayed target plan", err))
 		return x.finish(r)
 	}
-	if len(fresh) != 1 || fresh[0].Revision != plan.Revision || fresh[0].Target != plan.Target || fresh[0].Fingerprint != plan.Fingerprint || targetPlanFingerprint(fresh[0]) != plan.Fingerprint {
+	if len(fresh) != 1 || fresh[0].Revision != plan.Revision || !reflect.DeepEqual(fresh[0].Target, plan.Target) || fresh[0].Fingerprint != plan.Fingerprint || targetPlanFingerprint(fresh[0]) != plan.Fingerprint {
 		r.Status = TargetApplyStale
 		r.Issues = append(r.Issues, Issue{Code: ErrStalePlan, Message: "target resources changed after preview", Blocking: true})
 		return x.finish(r)
@@ -252,7 +253,7 @@ func (x *targetExecutor) apply(ctx context.Context, plan TargetPlan) TargetApply
 		if err := ctx.Err(); err != nil {
 			return fail("publish target provider", err)
 		}
-		provider := x.s.adapterByName[setting.Adapter].Apply(ctx, setting)
+		provider := x.s.targetAdapter(plan.Target, setting.Adapter).Apply(ctx, setting)
 		r.ProviderResults = append(r.ProviderResults, provider)
 		if provider.PublicationStarted {
 			touched = append(touched, setting.Adapter)
@@ -395,6 +396,13 @@ func skillsHaveWrites(plan SkillPlan) bool {
 }
 
 func validateSettingBoundary(target ManagedTarget, setting Target, provider string) error {
+	if target.Kind != TargetDirectory {
+		if (target.Kind != TargetUser && target.Kind != TargetSystem) || setting.Adapter != provider || setting.ID != "native:"+string(target.Kind)+":"+provider || !filepath.IsAbs(setting.ConfigPath) || setting.WorktreePath != filepath.Dir(setting.ConfigPath) {
+			return fmt.Errorf("invalid native settings identity")
+		}
+		return nil
+	}
+
 	if target.Kind != TargetDirectory || normalizePath(setting.WorktreePath) != normalizePath(target.Path) || setting.Adapter != provider {
 		return fmt.Errorf("provider target identity does not match managed target")
 	}
@@ -685,7 +693,7 @@ func (x *targetExecutor) validateManifest(ctx context.Context, target ManagedTar
 			if !has {
 				continue
 			}
-			a := x.s.adapterByName[provider]
+			a := x.s.targetAdapter(target, provider)
 			if a == nil {
 				return fmt.Errorf("rollback provider unavailable: %s", provider)
 			}
@@ -699,17 +707,17 @@ func (x *targetExecutor) validateManifest(ctx context.Context, target ManagedTar
 			root = native.ConfigPath
 		}
 		allowed[provider] = map[string]bool{normalizePath(root): true}
-		// Settings have at most one creatable parent; Skills may need all missing
-		// ancestors for a built-in user root. Never authorize the target root itself.
+		// Native settings and Skills can have missing ancestors (for example CODEX_HOME).
+		// Ancestors are existence markers only, never archived directory contents.
 		for parent := filepath.Dir(root); parent != filepath.Dir(parent); parent = filepath.Dir(parent) {
 			if target.Kind == TargetDirectory && normalizePath(parent) == normalizePath(target.Path) {
 				break
 			}
-			if provider == "git" {
+			if provider == "git" && target.Kind == TargetDirectory {
 				break
 			}
 			allowed[provider][normalizePath(parent)] = true
-			if provider == "codex" {
+			if provider == "codex" && target.Kind == TargetDirectory {
 				break
 			}
 		}
@@ -724,7 +732,7 @@ func (x *targetExecutor) validateManifest(ctx context.Context, target ManagedTar
 				root = filepath.Join(root, ".agents", "skills")
 			}
 		} else {
-			native, err := identifyManagedTarget(ctx, x.s.adapterByName[entry.Provider], target)
+			native, err := identifyManagedTarget(ctx, x.s.targetAdapter(target, entry.Provider), target)
 			if err != nil {
 				return err
 			}

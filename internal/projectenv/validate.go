@@ -487,6 +487,9 @@ func validateTargets(targets []ManagedTarget, presets map[string]Preset) error {
 		if err := validateUTCTimestamp(target.CreatedAt, "target createdAt"); err != nil {
 			return err
 		}
+		if err := ValidateEnvironmentFields(EnvironmentFields{Git: target.Git, Codex: target.Codex}); err != nil {
+			return err
+		}
 		if err := validatePresetReference(target.PresetID, presets); err != nil {
 			return err
 		}

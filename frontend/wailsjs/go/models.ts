@@ -1,15 +1,15 @@
 export namespace docker {
-	
+
 	export class ComposeService {
 	    name: string;
 	    state: string;
 	    image: string;
 	    ports: string[];
-	
+
 	    static createFrom(source: any = {}) {
 	        return new ComposeService(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.name = source["name"];
@@ -28,11 +28,11 @@ export namespace docker {
 	    service: string;
 	    composeWorkingDir: string;
 	    ports: string[];
-	
+
 	    static createFrom(source: any = {}) {
 	        return new ContainerState(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
@@ -50,11 +50,11 @@ export namespace docker {
 	    available: boolean;
 	    version: string;
 	    reason: string;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new Info(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.available = source["available"];
@@ -66,16 +66,16 @@ export namespace docker {
 }
 
 export namespace filetree {
-	
+
 	export class Entry {
 	    name: string;
 	    isDir: boolean;
 	    size: number;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new Entry(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.name = source["name"];
@@ -88,11 +88,11 @@ export namespace filetree {
 	    modTime: number;
 	    isBinary: boolean;
 	    truncatedAt?: number;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new FileBytes(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.data = source["data"];
@@ -106,11 +106,11 @@ export namespace filetree {
 	    size: number;
 	    truncated: boolean;
 	    binary: boolean;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new FileContent(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.content = source["content"];
@@ -124,11 +124,11 @@ export namespace filetree {
 	    modTime: number;
 	    isDir: boolean;
 	    isBinary: boolean;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new FileMetaInfo(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.size = source["size"];
@@ -141,11 +141,11 @@ export namespace filetree {
 	    path: string;
 	    name: string;
 	    isDir: boolean;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new SearchMatch(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.path = source["path"];
@@ -156,17 +156,17 @@ export namespace filetree {
 	export class SearchResults {
 	    matches: SearchMatch[];
 	    truncated: boolean;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new SearchResults(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.matches = this.convertValues(source["matches"], SearchMatch);
 	        this.truncated = source["truncated"];
 	    }
-	
+
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -189,7 +189,7 @@ export namespace filetree {
 }
 
 export namespace git {
-	
+
 	export class Branches {
 	    repo: boolean;
 	    branch: string;
@@ -198,11 +198,11 @@ export namespace git {
 	    head: string;
 	    local: string[];
 	    remote: string[];
-	
+
 	    static createFrom(source: any = {}) {
 	        return new Branches(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.repo = source["repo"];
@@ -218,7 +218,7 @@ export namespace git {
 }
 
 export namespace main {
-	
+
 	export class AppSettings {
 	    language: string;
 	    shell: string;
@@ -227,11 +227,11 @@ export namespace main {
 	    logFontFamily: string;
 	    logFontSize: number;
 	    logLetterSpacing: number;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new AppSettings(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.language = source["language"];
@@ -250,11 +250,11 @@ export namespace main {
 	    cwd: string;
 	    env: Record<string, string>;
 	    isDefault: boolean;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new CommandInput(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
@@ -285,11 +285,11 @@ export namespace main {
 	}
 	export class EnvironmentSkillArtifactRequest {
 	    skillId: string;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new EnvironmentSkillArtifactRequest(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.skillId = source["skillId"];
@@ -298,11 +298,11 @@ export namespace main {
 	export class EnvironmentSkillFileRequest {
 	    skillId: string;
 	    path: string;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new EnvironmentSkillFileRequest(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.skillId = source["skillId"];
@@ -311,11 +311,11 @@ export namespace main {
 	}
 	export class EnvironmentTargetHistoryRequest {
 	    targetId: string;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new EnvironmentTargetHistoryRequest(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.targetId = source["targetId"];
@@ -326,11 +326,11 @@ export namespace main {
 	    commandId: string;
 	    runId: string;
 	    error: string;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new LaunchResult(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.projectId = source["projectId"];
@@ -342,11 +342,11 @@ export namespace main {
 	export class PackageScript {
 	    name: string;
 	    script: string;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new PackageScript(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.name = source["name"];
@@ -367,11 +367,11 @@ export namespace main {
 	    assetUrl: string;
 	    assetSize: number;
 	    canInstall: boolean;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new UpdateState(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.current = source["current"];
@@ -393,17 +393,17 @@ export namespace main {
 }
 
 export namespace projectenv {
-	
+
 	export class AcceptTargetCandidateRequest {
 	    revision: string;
 	    candidateId: string;
 	    name?: string;
 	    skillPaths: string[];
-	
+
 	    static createFrom(source: any = {}) {
 	        return new AcceptTargetCandidateRequest(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.revision = source["revision"];
@@ -419,11 +419,11 @@ export namespace projectenv {
 	    path?: string;
 	    key?: string;
 	    blocking?: boolean;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new Issue(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.code = source["code"];
@@ -441,11 +441,11 @@ export namespace projectenv {
 	    lastApplyAt?: string;
 	    lastApplyResult?: string;
 	    blockers?: Issue[];
-	
+
 	    static createFrom(source: any = {}) {
 	        return new AdapterState(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.targetId = source["targetId"];
@@ -455,7 +455,7 @@ export namespace projectenv {
 	        this.lastApplyResult = source["lastApplyResult"];
 	        this.blockers = this.convertValues(source["blockers"], Issue);
 	    }
-	
+
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -478,11 +478,11 @@ export namespace projectenv {
 	    revision: string;
 	    path: string;
 	    name: string;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new AddTargetRequest(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.revision = source["revision"];
@@ -490,31 +490,15 @@ export namespace projectenv {
 	        this.name = source["name"];
 	    }
 	}
-	export class Source {
-	    kind: string;
-	    id?: string;
-	    name?: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new Source(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.kind = source["kind"];
-	        this.id = source["id"];
-	        this.name = source["name"];
-	    }
-	}
 	export class FieldIntent {
 	    mode: string;
 	    value?: string;
 	    poolItemId?: string;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new FieldIntent(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.mode = source["mode"];
@@ -526,11 +510,11 @@ export namespace projectenv {
 	    value: string;
 	    origin: string;
 	    mainConfig: boolean;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new OriginValue(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.value = source["value"];
@@ -545,11 +529,11 @@ export namespace projectenv {
 	    desired: FieldIntent;
 	    source: Source;
 	    issues?: Issue[];
-	
+
 	    static createFrom(source: any = {}) {
 	        return new Change(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.key = source["key"];
@@ -559,7 +543,7 @@ export namespace projectenv {
 	        this.source = this.convertValues(source["source"], Source);
 	        this.issues = this.convertValues(source["issues"], Issue);
 	    }
-	
+
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -584,11 +568,11 @@ export namespace projectenv {
 	    worktreePath: string;
 	    commonDir: string;
 	    configPath: string;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new Target(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.adapter = source["adapter"];
@@ -606,11 +590,11 @@ export namespace projectenv {
 	    fingerprint?: string;
 	    changes?: Change[];
 	    issues?: Issue[];
-	
+
 	    static createFrom(source: any = {}) {
 	        return new ApplyResult(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.publicationStarted = source["publicationStarted"];
@@ -621,7 +605,7 @@ export namespace projectenv {
 	        this.changes = this.convertValues(source["changes"], Change);
 	        this.issues = this.convertValues(source["issues"], Issue);
 	    }
-	
+
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -640,16 +624,160 @@ export namespace projectenv {
 		    return a;
 		}
 	}
-	
+	export class TargetApplyResult {
+	    applyId: string;
+	    targetId: string;
+	    status: string;
+	    providerResults: ApplyResult[];
+	    issues: Issue[];
+	    rolledBack: boolean;
+	    createdAt: string;
+	    planId: string;
+	    rollbackOf: string;
+	    archive: string;
+
+	    static createFrom(source: any = {}) {
+	        return new TargetApplyResult(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.applyId = source["applyId"];
+	        this.targetId = source["targetId"];
+	        this.status = source["status"];
+	        this.providerResults = this.convertValues(source["providerResults"], ApplyResult);
+	        this.issues = this.convertValues(source["issues"], Issue);
+	        this.rolledBack = source["rolledBack"];
+	        this.createdAt = source["createdAt"];
+	        this.planId = source["planId"];
+	        this.rollbackOf = source["rollbackOf"];
+	        this.archive = source["archive"];
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class ApplicationBatchTarget {
+	    planId: string;
+	    targetId: string;
+	    path: string;
+	    presetId: string;
+	    presetName: string;
+	    applyId: string;
+	    result?: TargetApplyResult;
+
+	    static createFrom(source: any = {}) {
+	        return new ApplicationBatchTarget(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.planId = source["planId"];
+	        this.targetId = source["targetId"];
+	        this.path = source["path"];
+	        this.presetId = source["presetId"];
+	        this.presetName = source["presetName"];
+	        this.applyId = source["applyId"];
+	        this.result = this.convertValues(source["result"], TargetApplyResult);
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class Source {
+	    kind: string;
+	    id?: string;
+	    name?: string;
+
+	    static createFrom(source: any = {}) {
+	        return new Source(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.kind = source["kind"];
+	        this.id = source["id"];
+	        this.name = source["name"];
+	    }
+	}
+	export class ApplicationBatch {
+	    id: string;
+	    createdAt: string;
+	    source: Source;
+	    targets: ApplicationBatchTarget[];
+
+	    static createFrom(source: any = {}) {
+	        return new ApplicationBatch(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.createdAt = source["createdAt"];
+	        this.source = this.convertValues(source["source"], Source);
+	        this.targets = this.convertValues(source["targets"], ApplicationBatchTarget);
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+
+
+
 	export class TextEdit {
 	    start: number;
 	    end: number;
 	    replacement: string;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new TextEdit(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.start = source["start"];
@@ -663,11 +791,11 @@ export namespace projectenv {
 	    fingerprint: string;
 	    issues: Issue[];
 	    exists: boolean;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new Snapshot(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.target = this.convertValues(source["target"], Target);
@@ -676,7 +804,7 @@ export namespace projectenv {
 	        this.issues = this.convertValues(source["issues"], Issue);
 	        this.exists = source["exists"];
 	    }
-	
+
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -698,11 +826,11 @@ export namespace projectenv {
 	export class RepositoryAlias {
 	    path: string;
 	    ruleIds?: string[];
-	
+
 	    static createFrom(source: any = {}) {
 	        return new RepositoryAlias(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.path = source["path"];
@@ -723,11 +851,11 @@ export namespace projectenv {
 	    blockers?: Issue[];
 	    nativeEdits?: TextEdit[];
 	    nativeDiff?: string[];
-	
+
 	    static createFrom(source: any = {}) {
 	        return new ChangePlan(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.adapter = source["adapter"];
@@ -744,7 +872,7 @@ export namespace projectenv {
 	        this.nativeEdits = this.convertValues(source["nativeEdits"], TextEdit);
 	        this.nativeDiff = source["nativeDiff"];
 	    }
-	
+
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -767,11 +895,11 @@ export namespace projectenv {
 	    revision: string;
 	    id: string;
 	    name: string;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new ClonePresetRequest(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.revision = source["revision"];
@@ -785,12 +913,14 @@ export namespace projectenv {
 	    path: string;
 	    name?: string;
 	    presetId?: string;
+	    git?: Record<string, FieldIntent>;
+	    codex?: Record<string, FieldIntent>;
 	    createdAt: string;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new ManagedTarget(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
@@ -798,8 +928,28 @@ export namespace projectenv {
 	        this.path = source["path"];
 	        this.name = source["name"];
 	        this.presetId = source["presetId"];
+	        this.git = this.convertValues(source["git"], FieldIntent, true);
+	        this.codex = this.convertValues(source["codex"], FieldIntent, true);
 	        this.createdAt = source["createdAt"];
 	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 	export class Rule {
 	    id: string;
@@ -810,11 +960,11 @@ export namespace projectenv {
 	    presetId?: string;
 	    git?: Record<string, FieldIntent>;
 	    codex?: Record<string, FieldIntent>;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new Rule(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
@@ -826,7 +976,7 @@ export namespace projectenv {
 	        this.git = this.convertValues(source["git"], FieldIntent, true);
 	        this.codex = this.convertValues(source["codex"], FieldIntent, true);
 	    }
-	
+
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -852,11 +1002,11 @@ export namespace projectenv {
 	    git?: Record<string, FieldIntent>;
 	    codex?: Record<string, FieldIntent>;
 	    skillIds: string[];
-	
+
 	    static createFrom(source: any = {}) {
 	        return new Preset(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
@@ -866,7 +1016,7 @@ export namespace projectenv {
 	        this.codex = this.convertValues(source["codex"], FieldIntent, true);
 	        this.skillIds = source["skillIds"];
 	    }
-	
+
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -889,18 +1039,18 @@ export namespace projectenv {
 	    presetId?: string;
 	    git?: Record<string, FieldIntent>;
 	    codex?: Record<string, FieldIntent>;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new LayerConfig(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.presetId = source["presetId"];
 	        this.git = this.convertValues(source["git"], FieldIntent, true);
 	        this.codex = this.convertValues(source["codex"], FieldIntent, true);
 	    }
-	
+
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -979,11 +1129,11 @@ export namespace projectenv {
 	    artifact: string;
 	    files: string[];
 	    createdAt: string;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new SkillResource(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
@@ -1000,11 +1150,11 @@ export namespace projectenv {
 	    field: string;
 	    value: string;
 	    ignoredAt: string;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new IgnoredPoolItem(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.adapter = source["adapter"];
@@ -1022,11 +1172,11 @@ export namespace projectenv {
 	    description?: string;
 	    createdAt: string;
 	    updatedAt: string;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new PoolItem(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
@@ -1044,11 +1194,11 @@ export namespace projectenv {
 	    ignoredSettings: IgnoredPoolItem[];
 	    skills: SkillResource[];
 	    skillPackages: SkillPackage[];
-	
+
 	    static createFrom(source: any = {}) {
 	        return new Resources(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.settings = this.convertValues(source["settings"], PoolItem);
@@ -1056,7 +1206,7 @@ export namespace projectenv {
 	        this.skills = this.convertValues(source["skills"], SkillResource);
 	        this.skillPackages = this.convertValues(source["skillPackages"], SkillPackage);
 	    }
-	
+
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -1082,11 +1232,11 @@ export namespace projectenv {
 	    presets: Preset[];
 	    rules: Rule[];
 	    targets: ManagedTarget[];
-	
+
 	    static createFrom(source: any = {}) {
 	        return new Config(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.version = source["version"];
@@ -1096,7 +1246,7 @@ export namespace projectenv {
 	        this.rules = this.convertValues(source["rules"], Rule);
 	        this.targets = this.convertValues(source["targets"], ManagedTarget);
 	    }
-	
+
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -1118,11 +1268,11 @@ export namespace projectenv {
 	export class DeletePoolItemRequest {
 	    revision: string;
 	    id: string;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new DeletePoolItemRequest(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.revision = source["revision"];
@@ -1132,11 +1282,11 @@ export namespace projectenv {
 	export class DeletePresetRequest {
 	    revision: string;
 	    id: string;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new DeletePresetRequest(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.revision = source["revision"];
@@ -1146,11 +1296,11 @@ export namespace projectenv {
 	export class DeleteRuleRequest {
 	    revision: string;
 	    id: string;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new DeleteRuleRequest(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.revision = source["revision"];
@@ -1160,11 +1310,11 @@ export namespace projectenv {
 	export class DeleteTargetRequest {
 	    revision: string;
 	    id: string;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new DeleteTargetRequest(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.revision = source["revision"];
@@ -1174,17 +1324,17 @@ export namespace projectenv {
 	export class EnvironmentFields {
 	    git?: Record<string, FieldIntent>;
 	    codex?: Record<string, FieldIntent>;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new EnvironmentFields(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.git = this.convertValues(source["git"], FieldIntent, true);
 	        this.codex = this.convertValues(source["codex"], FieldIntent, true);
 	    }
-	
+
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -1207,18 +1357,18 @@ export namespace projectenv {
 	    repositoryPaths?: string[];
 	    ruleIds?: string[];
 	    session?: EnvironmentFields;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new DoctorRequest(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.repositoryPaths = source["repositoryPaths"];
 	        this.ruleIds = source["ruleIds"];
 	        this.session = this.convertValues(source["session"], EnvironmentFields);
 	    }
-	
+
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -1240,17 +1390,17 @@ export namespace projectenv {
 	export class Document {
 	    config: Config;
 	    revision: string;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new Document(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.config = this.convertValues(source["config"], Config);
 	        this.revision = source["revision"];
 	    }
-	
+
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -1269,43 +1419,65 @@ export namespace projectenv {
 		    return a;
 		}
 	}
-	
-	
+
+
 	export class IgnorePoolItemRequest {
 	    revision: string;
 	    id: string;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new IgnorePoolItemRequest(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.revision = source["revision"];
 	        this.id = source["id"];
 	    }
 	}
-	
-	
-	
-	
-	
+
+	export class InstalledSkill {
+	    name: string;
+	    description: string;
+	    scope: string;
+	    path: string;
+	    linkTarget?: string;
+	    packageId?: string;
+
+	    static createFrom(source: any = {}) {
+	        return new InstalledSkill(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.description = source["description"];
+	        this.scope = source["scope"];
+	        this.path = source["path"];
+	        this.linkTarget = source["linkTarget"];
+	        this.packageId = source["packageId"];
+	    }
+	}
+
+
+
+
 	export class PlanRequest {
 	    repositoryPaths?: string[];
 	    ruleIds?: string[];
 	    session?: EnvironmentFields;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new PlanRequest(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.repositoryPaths = source["repositoryPaths"];
 	        this.ruleIds = source["ruleIds"];
 	        this.session = this.convertValues(source["session"], EnvironmentFields);
 	    }
-	
+
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -1324,8 +1496,8 @@ export namespace projectenv {
 		    return a;
 		}
 	}
-	
-	
+
+
 	export class ReplacePoolItemRequest {
 	    revision: string;
 	    id: string;
@@ -1336,11 +1508,11 @@ export namespace projectenv {
 	    description?: string;
 	    presetIds: string[];
 	    deleteSource: boolean;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new ReplacePoolItemRequest(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.revision = source["revision"];
@@ -1354,7 +1526,7 @@ export namespace projectenv {
 	        this.deleteSource = source["deleteSource"];
 	    }
 	}
-	
+
 	export class RepositoryRecord {
 	    id: string;
 	    aliases: RepositoryAlias[];
@@ -1363,11 +1535,11 @@ export namespace projectenv {
 	    resolvedTargetHash?: string;
 	    status?: string;
 	    adapters: Record<string, AdapterState>;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new RepositoryRecord(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
@@ -1378,7 +1550,7 @@ export namespace projectenv {
 	        this.status = source["status"];
 	        this.adapters = this.convertValues(source["adapters"], AdapterState, true);
 	    }
-	
+
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -1400,17 +1572,17 @@ export namespace projectenv {
 	export class ResolveRequest {
 	    repoPath: string;
 	    session?: EnvironmentFields;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new ResolveRequest(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.repoPath = source["repoPath"];
 	        this.session = this.convertValues(source["session"], EnvironmentFields);
 	    }
-	
+
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -1432,17 +1604,17 @@ export namespace projectenv {
 	export class ResolvedField {
 	    intent: FieldIntent;
 	    source: Source;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new ResolvedField(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.intent = this.convertValues(source["intent"], FieldIntent);
 	        this.source = this.convertValues(source["source"], Source);
 	    }
-	
+
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -1466,11 +1638,11 @@ export namespace projectenv {
 	    matchingRuleIds: string[];
 	    git: Record<string, ResolvedField>;
 	    codex: Record<string, ResolvedField>;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new ResolvedEnvironment(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.repoPath = source["repoPath"];
@@ -1478,7 +1650,7 @@ export namespace projectenv {
 	        this.git = this.convertValues(source["git"], ResolvedField, true);
 	        this.codex = this.convertValues(source["codex"], ResolvedField, true);
 	    }
-	
+
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -1497,7 +1669,7 @@ export namespace projectenv {
 		    return a;
 		}
 	}
-	
+
 	export class ResourceScanRequest {
 	    revision: string;
 	    includeUser: boolean;
@@ -1505,11 +1677,11 @@ export namespace projectenv {
 	    targetIds: string[];
 	    roots: string[];
 	    maxDepth: number;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new ResourceScanRequest(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.revision = source["revision"];
@@ -1520,7 +1692,7 @@ export namespace projectenv {
 	        this.maxDepth = source["maxDepth"];
 	    }
 	}
-	
+
 	export class RestoreIgnoredPoolItemRequest {
 	    revision: string;
 	    adapter: string;
@@ -1528,11 +1700,11 @@ export namespace projectenv {
 	    value: string;
 	    name?: string;
 	    description?: string;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new RestoreIgnoredPoolItemRequest(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.revision = source["revision"];
@@ -1546,28 +1718,184 @@ export namespace projectenv {
 	export class RollbackTargetRequest {
 	    targetId: string;
 	    applyId: string;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new RollbackTargetRequest(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.targetId = source["targetId"];
 	        this.applyId = source["applyId"];
 	    }
 	}
-	
+
+	export class SkillChange {
+	    name: string;
+	    path: string;
+	    resourceId: string;
+	    linkTarget: string;
+	    operation: string;
+
+	    static createFrom(source: any = {}) {
+	        return new SkillChange(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.path = source["path"];
+	        this.resourceId = source["resourceId"];
+	        this.linkTarget = source["linkTarget"];
+	        this.operation = source["operation"];
+	    }
+	}
+	export class SkillPlan {
+	    nativePath: string;
+	    fingerprint: string;
+	    desiredIds: string[];
+	    changes: SkillChange[];
+	    warnings: Issue[];
+	    blockers: Issue[];
+
+	    static createFrom(source: any = {}) {
+	        return new SkillPlan(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.nativePath = source["nativePath"];
+	        this.fingerprint = source["fingerprint"];
+	        this.desiredIds = source["desiredIds"];
+	        this.changes = this.convertValues(source["changes"], SkillChange);
+	        this.warnings = this.convertValues(source["warnings"], Issue);
+	        this.blockers = this.convertValues(source["blockers"], Issue);
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class TargetPlan {
+	    id: string;
+	    revision: string;
+	    fingerprint: string;
+	    target: ManagedTarget;
+	    effectivePresetId: string;
+	    settingPlans: ChangePlan[];
+	    observedSettingFingerprints: Record<string, string>;
+	    skills: SkillPlan;
+	    warnings: Issue[];
+	    blockers: Issue[];
+	    authorizationRequired: boolean;
+
+	    static createFrom(source: any = {}) {
+	        return new TargetPlan(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.revision = source["revision"];
+	        this.fingerprint = source["fingerprint"];
+	        this.target = this.convertValues(source["target"], ManagedTarget);
+	        this.effectivePresetId = source["effectivePresetId"];
+	        this.settingPlans = this.convertValues(source["settingPlans"], ChangePlan);
+	        this.observedSettingFingerprints = source["observedSettingFingerprints"];
+	        this.skills = this.convertValues(source["skills"], SkillPlan);
+	        this.warnings = this.convertValues(source["warnings"], Issue);
+	        this.blockers = this.convertValues(source["blockers"], Issue);
+	        this.authorizationRequired = source["authorizationRequired"];
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class RuleApplyRequest {
+	    ruleId: string;
+	    plans: TargetPlan[];
+
+	    static createFrom(source: any = {}) {
+	        return new RuleApplyRequest(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.ruleId = source["ruleId"];
+	        this.plans = this.convertValues(source["plans"], TargetPlan);
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class RulePlanRequest {
+	    ruleId: string;
+	    targetIds?: string[];
+
+	    static createFrom(source: any = {}) {
+	        return new RulePlanRequest(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.ruleId = source["ruleId"];
+	        this.targetIds = source["targetIds"];
+	    }
+	}
 	export class RuleScanState {
 	    ruleId: string;
 	    scanId?: string;
 	    lastScanAt?: string;
 	    warnings?: Issue[];
-	
+
 	    static createFrom(source: any = {}) {
 	        return new RuleScanState(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.ruleId = source["ruleId"];
@@ -1575,7 +1903,7 @@ export namespace projectenv {
 	        this.lastScanAt = source["lastScanAt"];
 	        this.warnings = this.convertValues(source["warnings"], Issue);
 	    }
-	
+
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -1599,11 +1927,11 @@ export namespace projectenv {
 	    presetId?: string;
 	    git?: Record<string, FieldIntent>;
 	    codex?: Record<string, FieldIntent>;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new SaveDefaultsRequest(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.revision = source["revision"];
@@ -1611,7 +1939,7 @@ export namespace projectenv {
 	        this.git = this.convertValues(source["git"], FieldIntent, true);
 	        this.codex = this.convertValues(source["codex"], FieldIntent, true);
 	    }
-	
+
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -1638,11 +1966,11 @@ export namespace projectenv {
 	    value?: string;
 	    name?: string;
 	    description?: string;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new SavePoolItemRequest(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.revision = source["revision"];
@@ -1662,11 +1990,11 @@ export namespace projectenv {
 	    git?: Record<string, FieldIntent>;
 	    codex?: Record<string, FieldIntent>;
 	    skillIds?: string[];
-	
+
 	    static createFrom(source: any = {}) {
 	        return new SavePresetRequest(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.revision = source["revision"];
@@ -1677,7 +2005,7 @@ export namespace projectenv {
 	        this.codex = this.convertValues(source["codex"], FieldIntent, true);
 	        this.skillIds = source["skillIds"];
 	    }
-	
+
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -1706,11 +2034,11 @@ export namespace projectenv {
 	    presetId?: string;
 	    git?: Record<string, FieldIntent>;
 	    codex?: Record<string, FieldIntent>;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new SaveRuleRequest(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.revision = source["revision"];
@@ -1723,7 +2051,7 @@ export namespace projectenv {
 	        this.git = this.convertValues(source["git"], FieldIntent, true);
 	        this.codex = this.convertValues(source["codex"], FieldIntent, true);
 	    }
-	
+
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -1742,87 +2070,33 @@ export namespace projectenv {
 		    return a;
 		}
 	}
-	export class SkillChange {
-	    name: string;
-	    path: string;
-	    resourceId: string;
-	    linkTarget: string;
-	    operation: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new SkillChange(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.name = source["name"];
-	        this.path = source["path"];
-	        this.resourceId = source["resourceId"];
-	        this.linkTarget = source["linkTarget"];
-	        this.operation = source["operation"];
-	    }
-	}
-	export class SkillPlan {
-	    nativePath: string;
-	    fingerprint: string;
-	    desiredIds: string[];
-	    changes: SkillChange[];
-	    warnings: Issue[];
-	    blockers: Issue[];
-	
-	    static createFrom(source: any = {}) {
-	        return new SkillPlan(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.nativePath = source["nativePath"];
-	        this.fingerprint = source["fingerprint"];
-	        this.desiredIds = source["desiredIds"];
-	        this.changes = this.convertValues(source["changes"], SkillChange);
-	        this.warnings = this.convertValues(source["warnings"], Issue);
-	        this.blockers = this.convertValues(source["blockers"], Issue);
-	    }
-	
-		convertValues(a: any, classs: any, asMap: boolean = false): any {
-		    if (!a) {
-		        return a;
-		    }
-		    if (a.slice && a.map) {
-		        return (a as any[]).map(elem => this.convertValues(elem, classs));
-		    } else if ("object" === typeof a) {
-		        if (asMap) {
-		            for (const key of Object.keys(a)) {
-		                a[key] = new classs(a[key]);
-		            }
-		            return a;
-		        }
-		        return new classs(a);
-		    }
-		    return a;
-		}
-	}
-	
-	
-	
+
+
+
+
+
+
+
 	export class StateDocument {
+	    applicationBatches?: ApplicationBatch[];
 	    version: number;
 	    ruleScans: RuleScanState[];
 	    repositories: RepositoryRecord[];
 	    targetHistory: Record<string, Array<TargetApplyResult>>;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new StateDocument(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.applicationBatches = this.convertValues(source["applicationBatches"], ApplicationBatch);
 	        this.version = source["version"];
 	        this.ruleScans = this.convertValues(source["ruleScans"], RuleScanState);
 	        this.repositories = this.convertValues(source["repositories"], RepositoryRecord);
 	        this.targetHistory = Object.fromEntries(Object.entries(source["targetHistory"] ?? {}).map(([id, history]) => [id, ((history ?? []) as any[]).map(result => new TargetApplyResult(result))]));
 	    }
-	
+
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -1841,65 +2115,18 @@ export namespace projectenv {
 		    return a;
 		}
 	}
-	
-	export class TargetApplyResult {
-	    applyId: string;
-	    targetId: string;
-	    status: string;
-	    providerResults: ApplyResult[];
-	    issues: Issue[];
-	    rolledBack: boolean;
-	    createdAt: string;
-	    planId: string;
-	    rollbackOf: string;
-	    archive: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new TargetApplyResult(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.applyId = source["applyId"];
-	        this.targetId = source["targetId"];
-	        this.status = source["status"];
-	        this.providerResults = this.convertValues(source["providerResults"], ApplyResult);
-	        this.issues = this.convertValues(source["issues"], Issue);
-	        this.rolledBack = source["rolledBack"];
-	        this.createdAt = source["createdAt"];
-	        this.planId = source["planId"];
-	        this.rollbackOf = source["rollbackOf"];
-	        this.archive = source["archive"];
-	    }
-	
-		convertValues(a: any, classs: any, asMap: boolean = false): any {
-		    if (!a) {
-		        return a;
-		    }
-		    if (a.slice && a.map) {
-		        return (a as any[]).map(elem => this.convertValues(elem, classs));
-		    } else if ("object" === typeof a) {
-		        if (asMap) {
-		            for (const key of Object.keys(a)) {
-		                a[key] = new classs(a[key]);
-		            }
-		            return a;
-		        }
-		        return new classs(a);
-		    }
-		    return a;
-		}
-	}
+
+
 	export class TargetCapabilities {
 	    git: boolean;
 	    codex: boolean;
 	    skills: boolean;
 	    available: boolean;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new TargetCapabilities(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.git = source["git"];
@@ -1908,8 +2135,47 @@ export namespace projectenv {
 	        this.available = source["available"];
 	    }
 	}
+	export class TargetInspection {
+	    targetId: string;
+	    settings: Snapshot[];
+	    skills: InstalledSkill[];
+	    skillPackages: SkillPackage[];
+	    issues: Issue[];
+
+	    static createFrom(source: any = {}) {
+	        return new TargetInspection(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.targetId = source["targetId"];
+	        this.settings = this.convertValues(source["settings"], Snapshot);
+	        this.skills = this.convertValues(source["skills"], InstalledSkill);
+	        this.skillPackages = this.convertValues(source["skillPackages"], SkillPackage);
+	        this.issues = this.convertValues(source["issues"], Issue);
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class TargetLocation {
 	    path: string;
+	    provider?: string;
 	    role: string;
 
 	    static createFrom(source: any = {}) {
@@ -1919,66 +2185,18 @@ export namespace projectenv {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.path = source["path"];
+	        this.provider = source["provider"];
 	        this.role = source["role"];
 	    }
 	}
-	export class TargetPlan {
-	    id: string;
-	    revision: string;
-	    fingerprint: string;
-	    target: ManagedTarget;
-	    effectivePresetId: string;
-	    settingPlans: ChangePlan[];
-	    observedSettingFingerprints: Record<string, string>;
-	    skills: SkillPlan;
-	    warnings: Issue[];
-	    blockers: Issue[];
-	    authorizationRequired: boolean;
-	
-	    static createFrom(source: any = {}) {
-	        return new TargetPlan(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.id = source["id"];
-	        this.revision = source["revision"];
-	        this.fingerprint = source["fingerprint"];
-	        this.target = this.convertValues(source["target"], ManagedTarget);
-	        this.effectivePresetId = source["effectivePresetId"];
-	        this.settingPlans = this.convertValues(source["settingPlans"], ChangePlan);
-	        this.observedSettingFingerprints = source["observedSettingFingerprints"];
-	        this.skills = this.convertValues(source["skills"], SkillPlan);
-	        this.warnings = this.convertValues(source["warnings"], Issue);
-	        this.blockers = this.convertValues(source["blockers"], Issue);
-	        this.authorizationRequired = source["authorizationRequired"];
-	    }
-	
-		convertValues(a: any, classs: any, asMap: boolean = false): any {
-		    if (!a) {
-		        return a;
-		    }
-		    if (a.slice && a.map) {
-		        return (a as any[]).map(elem => this.convertValues(elem, classs));
-		    } else if ("object" === typeof a) {
-		        if (asMap) {
-		            for (const key of Object.keys(a)) {
-		                a[key] = new classs(a[key]);
-		            }
-		            return a;
-		        }
-		        return new classs(a);
-		    }
-		    return a;
-		}
-	}
+
 	export class TargetPlanRequest {
 	    targetIds: string[];
-	
+
 	    static createFrom(source: any = {}) {
 	        return new TargetPlanRequest(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.targetIds = source["targetIds"];
@@ -1990,11 +2208,11 @@ export namespace projectenv {
 	    locations: TargetLocation[];
 	    effectivePresetId: string;
 	    effectiveSource: Source;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new TargetView(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.target = this.convertValues(source["target"], ManagedTarget);
@@ -2003,7 +2221,7 @@ export namespace projectenv {
 	        this.effectivePresetId = source["effectivePresetId"];
 	        this.effectiveSource = this.convertValues(source["effectiveSource"], Source);
 	    }
-	
+
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -2022,39 +2240,61 @@ export namespace projectenv {
 		    return a;
 		}
 	}
-	
+
 	export class UpdateTargetRequest {
 	    revision: string;
 	    id: string;
 	    name?: string;
 	    presetId?: string;
-	
+	    git?: Record<string, FieldIntent>;
+	    codex?: Record<string, FieldIntent>;
+
 	    static createFrom(source: any = {}) {
 	        return new UpdateTargetRequest(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.revision = source["revision"];
 	        this.id = source["id"];
 	        this.name = source["name"];
 	        this.presetId = source["presetId"];
+	        this.git = this.convertValues(source["git"], FieldIntent, true);
+	        this.codex = this.convertValues(source["codex"], FieldIntent, true);
 	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 
 }
 
 export namespace runner {
-	
+
 	export class Status {
 	    State: string;
 	    PID: number;
 	    ExitCode: number;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new Status(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.State = source["State"];
@@ -2066,16 +2306,16 @@ export namespace runner {
 }
 
 export namespace store {
-	
+
 	export class DetectionOption {
 	    type: string;
 	    command: string;
 	    args: string[];
-	
+
 	    static createFrom(source: any = {}) {
 	        return new DetectionOption(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.type = source["type"];
@@ -2086,11 +2326,11 @@ export namespace store {
 	export class GroupItem {
 	    projectId: string;
 	    commandId: string;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new GroupItem(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.projectId = source["projectId"];
@@ -2105,11 +2345,11 @@ export namespace store {
 	    cwd: string;
 	    env: Record<string, string>;
 	    isDefault: boolean;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new LaunchCommand(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
@@ -2125,18 +2365,18 @@ export namespace store {
 	    id: string;
 	    name: string;
 	    items: GroupItem[];
-	
+
 	    static createFrom(source: any = {}) {
 	        return new LaunchGroup(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
 	        this.name = source["name"];
 	        this.items = this.convertValues(source["items"], GroupItem);
 	    }
-	
+
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -2169,11 +2409,11 @@ export namespace store {
 	    composeFile?: string;
 	    detectionOptions?: DetectionOption[];
 	    pinnedOrder?: number;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new Project(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
@@ -2190,7 +2430,7 @@ export namespace store {
 	        this.detectionOptions = this.convertValues(source["detectionOptions"], DetectionOption);
 	        this.pinnedOrder = source["pinnedOrder"];
 	    }
-	
+
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;

@@ -506,3 +506,39 @@ test('mock apply keeps valid displayed plans independent of invalid batch entrie
   assert.deepEqual(await mock.GetEnvironmentTargetHistory({ targetId: firstId }), [results[1]])
   assert.deepEqual(await mock.GetEnvironmentTargetHistory({ targetId: secondId }), [results[3]])
 })
+
+test('mock rule flow discovers a destination, restricts selection and retains immutable application provenance', async () => {
+  let document = await mock.GetEnvironmentDocument()
+  const preset = document.config.presets[0]
+  document = await mock.SaveEnvironmentRule({ revision: document.revision, name: 'Rule flow', path: '/Users/demo/rule-flow', recursive: true, presetId: preset.id, git: {}, codex: {} })
+  const ruleId = document.config.rules.at(-1).id
+  const plans = await mock.PlanEnvironmentRule({ ruleId })
+  assert.equal(plans.length, 1)
+  assert.equal(plans[0].target.path, '/Users/demo/rule-flow')
+  assert.deepEqual(await mock.PlanEnvironmentRule({ ruleId, targetIds: [] }), [])
+  await assert.rejects(mock.PlanEnvironmentRule({ ruleId, targetIds: ['target_user'] }))
+  await assert.rejects(mock.ApplyEnvironmentRulePlans({ ruleId, plans: [plans[0], plans[0]] }))
+  const forged = structuredClone(plans[0]); forged.fingerprint = 'tampered'
+  const [rejected] = await mock.ApplyEnvironmentRulePlans({ ruleId, plans: [forged] })
+  assert.equal(rejected.status, 'blocked')
+  assert.deepEqual(await mock.GetEnvironmentTargetHistory({ targetId: plans[0].target.id }), [])
+  const results = await mock.ApplyEnvironmentRulePlans({ ruleId, plans })
+  const batch = (await mock.GetEnvironmentState()).applicationBatches.at(-1)
+  assert.equal(batch.source.name, 'Rule flow')
+  assert.equal(batch.targets[0].applyId, results[0].applyId)
+  assert.equal(batch.targets[0].presetName, preset.name)
+  document = await mock.GetEnvironmentDocument()
+  await mock.SaveEnvironmentRule({ ...document.config.rules.find((rule) => rule.id === ruleId), revision: document.revision, name: 'Renamed flow' })
+  assert.deepEqual((await mock.GetEnvironmentState()).applicationBatches.at(-1), batch)
+})
+
+test('mock native rules preview Git and Codex overrides through the same rule workflow', async () => {
+ let document=await mock.GetEnvironmentDocument()
+ for(const id of ['target_user','target_system']){
+  document=await mock.UpdateEnvironmentTarget({revision:document.revision,id,git:{'user.name':{mode:'set',value:'Native demo'}},codex:{model:{mode:'set',value:'demo-model'}}})
+  const plans=await mock.PlanEnvironmentRule({ruleId:id})
+  assert.deepEqual(plans[0].settingPlans.map(plan=>plan.adapter),['git','codex'])
+  assert.equal(plans[0].settingPlans[0].desired['user.name'].value,'Native demo')
+  assert.equal(plans[0].settingPlans[1].desired.model.value,'demo-model')
+ }
+})

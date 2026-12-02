@@ -58,7 +58,7 @@ func (s *Service) PlanTargets(ctx context.Context, request TargetPlanRequest) ([
 		}
 		plan := TargetPlan{ID: id, Revision: doc.Revision, Target: target, EffectivePresetID: preset.ID, SettingPlans: []ChangePlan{}, ObservedSettingFingerprints: map[string]string{}, Warnings: []Issue{}, Blockers: []Issue{}}
 		resolved := ResolvedEnvironment{RepoPath: target.Path, Git: map[string]ResolvedField{}, Codex: map[string]ResolvedField{}}
-		if managed && target.Kind == TargetDirectory {
+		if managed {
 			if target.PresetID != "" {
 				// An explicit binding selects exactly one Preset; no Defaults or
 				// Directory Rule settings are allowed to leak into it.
@@ -74,10 +74,26 @@ func (s *Service) PlanTargets(ctx context.Context, request TargetPlanRequest) ([
 						resolved.Codex[key] = ResolvedField{Intent: intent, Source: source}
 					}
 				}
-			} else {
+			} else if target.Kind == TargetDirectory {
 				resolved, err = Resolve(doc.Config, target.Path, EnvironmentFields{})
 				if err != nil {
 					return nil, err
+				}
+			}
+		}
+		settingsManaged := managed
+		if target.Kind != TargetDirectory {
+			source := Source{Kind: SourceTarget, ID: target.ID}
+			for key, intent := range target.Git {
+				if intent.Mode != ModeInherit {
+					resolved.Git[key] = ResolvedField{Intent: intent, Source: source}
+					settingsManaged = true
+				}
+			}
+			for key, intent := range target.Codex {
+				if intent.Mode != ModeInherit {
+					resolved.Codex[key] = ResolvedField{Intent: intent, Source: source}
+					settingsManaged = true
 				}
 			}
 		}
@@ -85,26 +101,34 @@ func (s *Service) PlanTargets(ctx context.Context, request TargetPlanRequest) ([
 		if err != nil {
 			return nil, err
 		}
-		capabilities := targetCapabilities(target)
-		if capabilities.Available && target.Kind == TargetDirectory && !hasIssueCode(plan.Skills.Blockers, ErrTargetUnavailable) {
+		capabilities := s.managedTargetCapabilities(target)
+		if capabilities.Available && !hasIssueCode(plan.Skills.Blockers, ErrTargetUnavailable) {
 			// Provider order is part of the transaction contract, independent
 			// of adapter registration order or map iteration.
 			for _, name := range []string{"git", "codex"} {
 				if (name == "git" && !capabilities.Git) || (name == "codex" && !capabilities.Codex) {
 					continue
 				}
-				adapter := s.adapterByName[name]
+				adapter := s.targetAdapter(target, name)
 				if adapter == nil {
 					continue
 				}
-				setting, err := planTargetSetting(ctx, adapter, target, resolved, managed)
+				setting, err := planTargetSetting(ctx, adapter, target, resolved, settingsManaged)
 				if err != nil {
 					return nil, err
 				}
-				if managed {
+				if settingsManaged {
 					plan.SettingPlans = append(plan.SettingPlans, setting)
 				}
 				plan.ObservedSettingFingerprints[name] = setting.Snapshot.Fingerprint
+				if target.Kind == TargetSystem {
+					security, err := systemSecurityFingerprint(ctx, setting.Target.ConfigPath)
+					if err != nil {
+						plan.Blockers = append(plan.Blockers, transactionIssue("inspect system settings security", err))
+					} else {
+						plan.ObservedSettingFingerprints[name+"-security"] = security
+					}
+				}
 				plan.Warnings = append(plan.Warnings, setting.Warnings...)
 				plan.Blockers = append(plan.Blockers, setting.Blockers...)
 			}
@@ -112,6 +136,11 @@ func (s *Service) PlanTargets(ctx context.Context, request TargetPlanRequest) ([
 		plan.Warnings = append(plan.Warnings, plan.Skills.Warnings...)
 		plan.Blockers = append(plan.Blockers, plan.Skills.Blockers...)
 		if target.Kind == TargetSystem {
+			for _, setting := range plan.SettingPlans {
+				if settingHasWrites(setting) {
+					plan.AuthorizationRequired = true
+				}
+			}
 			for _, change := range plan.Skills.Changes {
 				if change.Operation != SkillUnchanged {
 					plan.AuthorizationRequired = true
