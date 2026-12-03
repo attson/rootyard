@@ -146,8 +146,15 @@ Applicable to live tree refresh.
 4. `UnwatchProjectDir` is called for each handle when no longer needed.
 5. The project root is watched as well as expanded subdirectories. Without it, anything created at the
    outermost level never shows up.
-6. Refreshing a directory merges the new listing with existing nodes by path, reusing node objects so
+6. The exposed manual refresh merges the root and visible expanded directories rather than resetting
+   the tree. Refreshing a directory merges the new listing with existing nodes by path, reusing node objects so
    expanded subtrees stay expanded. Paths that disappeared release their watchers and pending state.
+
+The shared tree also supports a remote directory bridge for absolute container paths. It has no
+project watchers and exposes mutations only when the bridge supplies all required operations. The
+project and container sidebars reuse `FileTreeHeader` and `FileSearchResults`, keeping the tree mounted
+through search and collapse. Remote clipboard state and backend operations stay isolated from local
+projects. See `CONTAINER_FILES.md`.
 
 ### 3.6 Tree Action Pattern
 

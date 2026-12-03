@@ -62,8 +62,16 @@ export function ComposeUp(arg1, arg2) {
   return window['go']['main']['App']['ComposeUp'](arg1, arg2);
 }
 
+export function CopyContainerPath(arg1, arg2, arg3) {
+  return window['go']['main']['App']['CopyContainerPath'](arg1, arg2, arg3);
+}
+
 export function CopyProjectPath(arg1, arg2, arg3, arg4) {
   return window['go']['main']['App']['CopyProjectPath'](arg1, arg2, arg3, arg4);
+}
+
+export function CreateContainerFile(arg1, arg2) {
+  return window['go']['main']['App']['CreateContainerFile'](arg1, arg2);
 }
 
 export function CreateProjectBranch(arg1, arg2, arg3) {
@@ -202,8 +210,16 @@ export function ListProjects() {
   return window['go']['main']['App']['ListProjects']();
 }
 
+export function MkdirContainer(arg1, arg2) {
+  return window['go']['main']['App']['MkdirContainer'](arg1, arg2);
+}
+
 export function MkdirProject(arg1, arg2) {
   return window['go']['main']['App']['MkdirProject'](arg1, arg2);
+}
+
+export function MoveContainerPath(arg1, arg2, arg3) {
+  return window['go']['main']['App']['MoveContainerPath'](arg1, arg2, arg3);
 }
 
 export function MoveProjectPath(arg1, arg2, arg3, arg4) {
@@ -274,6 +290,10 @@ export function RemoveContainer(arg1, arg2) {
   return window['go']['main']['App']['RemoveContainer'](arg1, arg2);
 }
 
+export function RemoveContainerPath(arg1, arg2, arg3) {
+  return window['go']['main']['App']['RemoveContainerPath'](arg1, arg2, arg3);
+}
+
 export function RemoveGroup(arg1) {
   return window['go']['main']['App']['RemoveGroup'](arg1);
 }
@@ -284,6 +304,10 @@ export function RemoveProject(arg1) {
 
 export function RemoveProjectPath(arg1, arg2, arg3) {
   return window['go']['main']['App']['RemoveProjectPath'](arg1, arg2, arg3);
+}
+
+export function RenameContainerPath(arg1, arg2, arg3) {
+  return window['go']['main']['App']['RenameContainerPath'](arg1, arg2, arg3);
 }
 
 export function RenameProject(arg1, arg2, arg3) {
@@ -352,6 +376,10 @@ export function SaveGroup(arg1) {
 
 export function ScanWorkspaces(arg1) {
   return window['go']['main']['App']['ScanWorkspaces'](arg1);
+}
+
+export function SearchContainerFiles(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['SearchContainerFiles'](arg1, arg2, arg3, arg4);
 }
 
 export function SearchProjectFiles(arg1, arg2, arg3) {

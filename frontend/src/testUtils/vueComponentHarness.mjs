@@ -42,6 +42,7 @@ export function mountVueComponent(component, { props, i18n, beforeMount = () => 
     const element = Object.assign(new EventTarget(), {
       type, text, props: {}, style: {}, children: [], parent: null, focus() {}, select() {},
       getRootNode: () => globalThis.document,
+      getBoundingClientRect: () => ({ x: 0, y: 0, width: 0, height: 0 }),
     })
     Object.defineProperties(element, {
       options: { get: () => element.children.flatMap((child) => child.type === 'option' ? [child] : child.options) },

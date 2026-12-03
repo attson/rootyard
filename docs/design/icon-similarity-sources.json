@@ -1,0 +1,72 @@
+{
+  "retrievedOn": "2026-12-02",
+  "scope": "Targeted comparison of official website and Apple App Store icons; not a reverse-image or trademark database search.",
+  "references": [
+    {
+      "candidate": "rivetgg",
+      "sourcePage": "https://rivet.dev/",
+      "imageUrl": "https://assets.rivet.dev/website/public/icons/apple-touch-icon.png?20240925",
+      "imageSha256": "b24e52948b05323fdc9cb6572f5d9d308199e17192316e01047359dfd7d92761"
+    },
+    {
+      "candidate": "revolut-0",
+      "sourcePage": "https://apps.apple.com/us/app/revolut-send-spend-and-save/id932493382?uo=4",
+      "imageUrl": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/d5/0f/5c/d50f5c86-c0cd-4350-fa99-8a540f8dcf99/AppIcon-Production-0-0-1x_U007epad-0-1-85-220.png/512x512bb.jpg",
+      "imageSha256": "32b64c962cbd94e8726cbf00b57a4145bfb8a2d324aeaeff5e4ae09f23f6f393"
+    },
+    {
+      "candidate": "resend",
+      "sourcePage": "https://resend.com/",
+      "imageUrl": "https://resend.com/static/favicons/favicon-marketing@180x180.png?v=1",
+      "imageSha256": "71ab800939b1c3db40136b2c66f5d76eb840e72f77728e55f3cb1092ef91948a"
+    },
+    {
+      "candidate": "readwise-reader-0",
+      "sourcePage": "https://apps.apple.com/us/app/readwise-reader/id1567599761?uo=4",
+      "imageUrl": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/85/70/05/8570053f-d29a-a9d6-c89a-50403a47d45a/AppIcon-0-0-1x_U007epad-0-1-85-220.png/512x512bb.jpg",
+      "imageSha256": "1d2987cb70f8173c5a90e3f698811f23a48e3fae15b922451fc1c78f53222d00"
+    },
+    {
+      "candidate": "rize",
+      "sourcePage": "https://rize.io/",
+      "imageUrl": "https://rize.io/favicon.ico?favicon.1ca4wwrcrk1-w.ico",
+      "imageSha256": "be0660a1024b86371f4163dbd5a08210fc6bfcb6c971b8adabbcb661b268564f"
+    },
+    {
+      "candidate": "radmin",
+      "sourcePage": "https://www.radmin.com/",
+      "imageUrl": "https://www.radmin.com/favicon.svg",
+      "imageSha256": "5f9cde5475bff03ec0ed0e078dccea7f0b951a26b8edd68895235d8610c8a50b"
+    },
+    {
+      "candidate": "rivetai",
+      "sourcePage": "https://rivet.ironcladapp.com/",
+      "imageUrl": "https://rivet.ironcladapp.com/img/favicon.png",
+      "imageSha256": "64e23600844ac0c3601f7a3ffd2192c15d6a39bd2ae4989563295e320cfb28b3"
+    },
+    {
+      "candidate": "reclaim",
+      "sourcePage": "https://reclaim.ai/",
+      "imageUrl": "https://cdn.prod.website-files.com/67859049c02d67b2cfcceebf/6ae219ab88a8420e79c73962_reclaim%20dbx%20glyph.png",
+      "imageSha256": "e35cc94c40f333c096026a00dc4e76bb206ea04db3824e8e4f7938354f6dfd08"
+    },
+    {
+      "candidate": "routinery",
+      "sourcePage": "https://apps.apple.com/us/app/routine-planner-habit-tracker/id1450486923?uo=4",
+      "imageUrl": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/84/86/a1/8486a1d8-b9d5-713f-f60c-784c716f72b0/Default-0-0-1x_U007emarketing-0-11-0-85-220.png/512x512bb.jpg",
+      "imageSha256": "d10d697bd84f345c19617a0a74b6e6ba73f4d1af15233c5264ce3a464bc2255e"
+    },
+    {
+      "candidate": "revolut-1",
+      "sourcePage": "https://apps.apple.com/us/app/revolut-teen-finance/id1499857038?uo=4",
+      "imageUrl": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/ab/c7/ed/abc7ed57-bafe-d472-e23a-1f169bb89a0d/AppIcon-0-0-1x_U007ephone-0-1-0-85-220.png/512x512bb.jpg",
+      "imageSha256": "a9820f77c193e1f4d8ddc2fe14dace8567988dc921a988c7fbaa877636150add"
+    },
+    {
+      "candidate": "rive",
+      "sourcePage": "https://rive.app/",
+      "imageUrl": "https://framerusercontent.com/images/FSsYG2seqqLjyfBuDVWltK1xYs.png",
+      "imageSha256": "ba623ba34f7e0ad22e591d2acf4429872c7d7b804fb103e5b02e4c5c82c97399"
+    }
+  ]
+}

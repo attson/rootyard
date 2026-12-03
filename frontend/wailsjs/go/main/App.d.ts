@@ -38,7 +38,11 @@ export function ComposeStop(arg1:string,arg2:string):Promise<void>;
 
 export function ComposeUp(arg1:string,arg2:string):Promise<void>;
 
+export function CopyContainerPath(arg1:string,arg2:string,arg3:string):Promise<string>;
+
 export function CopyProjectPath(arg1:string,arg2:string,arg3:string,arg4:string):Promise<string>;
+
+export function CreateContainerFile(arg1:string,arg2:string):Promise<void>;
 
 export function CreateProjectBranch(arg1:string,arg2:string,arg3:string):Promise<git.Branches>;
 
@@ -108,7 +112,11 @@ export function ListProjectDir(arg1:string,arg2:string):Promise<Array<filetree.E
 
 export function ListProjects():Promise<Array<store.Project>>;
 
+export function MkdirContainer(arg1:string,arg2:string):Promise<void>;
+
 export function MkdirProject(arg1:string,arg2:string):Promise<void>;
+
+export function MoveContainerPath(arg1:string,arg2:string,arg3:string):Promise<string>;
 
 export function MoveProjectPath(arg1:string,arg2:string,arg3:string,arg4:string):Promise<string>;
 
@@ -144,11 +152,15 @@ export function ReadProjectFileBytes(arg1:string,arg2:string,arg3:number):Promis
 
 export function RemoveContainer(arg1:string,arg2:boolean):Promise<void>;
 
+export function RemoveContainerPath(arg1:string,arg2:string,arg3:boolean):Promise<void>;
+
 export function RemoveGroup(arg1:string):Promise<void>;
 
 export function RemoveProject(arg1:string):Promise<void>;
 
 export function RemoveProjectPath(arg1:string,arg2:string,arg3:boolean):Promise<void>;
+
+export function RenameContainerPath(arg1:string,arg2:string,arg3:string):Promise<void>;
 
 export function RenameProject(arg1:string,arg2:string,arg3:string):Promise<void>;
 
@@ -183,6 +195,8 @@ export function SaveEnvironmentRule(arg1:projectenv.SaveRuleRequest):Promise<pro
 export function SaveGroup(arg1:store.LaunchGroup):Promise<store.LaunchGroup>;
 
 export function ScanWorkspaces(arg1:Array<string>):Promise<Array<store.Project>>;
+
+export function SearchContainerFiles(arg1:string,arg2:string,arg3:string,arg4:number):Promise<docker.FileSearchResults>;
 
 export function SearchProjectFiles(arg1:string,arg2:string,arg3:number):Promise<filetree.SearchResults>;
 

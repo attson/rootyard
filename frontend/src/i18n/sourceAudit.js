@@ -62,6 +62,8 @@ export const AUDITED_UI_FILES = [
   'components/fileExplorer/EditorToolbar.vue',
   'components/fileExplorer/FileConfirmDialog.vue',
   'components/fileExplorer/FileEditor.vue',
+  'components/fileExplorer/FileSearchResults.vue',
+  'components/fileExplorer/FileTreeHeader.vue',
   'components/fileExplorer/FileTree.vue',
   'components/fileExplorer/FileTreeNode.vue',
   'components/fileExplorer/ImagePreview.vue',

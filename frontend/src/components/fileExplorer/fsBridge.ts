@@ -28,6 +28,7 @@ export interface DirEntry {
   name: string
   isDir: boolean
   size?: number
+  disabled?: boolean
 }
 
 export interface FileContent {
@@ -64,6 +65,7 @@ export interface SearchResults {
 }
 
 export interface FileSystemBridge {
+  readonly browseOnly?: false
   readonly identity: string
   /** 所属项目 ID。跨项目复制/移动要把它写进剪贴板,所以 bridge 必须自报家门。 */
   readonly projectId: string
@@ -95,6 +97,16 @@ export interface FileSystemBridge {
   unwatchDir(id: number): Promise<void>
   onDirChanged(handler: (relDir: string) => void): () => void
 }
+
+// Browsing a remote filesystem must not require local project mutation APIs.
+export type FileTreeOperations = Pick<FileSystemBridge, 'createFile' | 'mkdir' | 'rename' | 'remove' | 'copyFrom' | 'moveFrom'>
+
+export interface BrowseOnlyTreeBridge extends Partial<FileTreeOperations> {
+  readonly identity: string
+  readonly browseOnly: true
+  listDir(path: string): Promise<DirEntry[]>
+}
+export type TreeFileSystemBridge = FileSystemBridge | BrowseOnlyTreeBridge
 
 export type EditorFileSystem = Pick<FileSystemBridge, 'fileMeta' | 'readBytes' | 'writeBytes' | 'onDirChanged'>
 

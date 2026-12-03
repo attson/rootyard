@@ -1,9 +1,10 @@
 <script setup>
 import { useI18n } from 'vue-i18n'
 import { ref, reactive, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
-import { File, FilePlus2, Folder, FolderPlus, RefreshCw, Search, X } from 'lucide-vue-next'
 import { useTheme } from '../composables/useTheme'
 import FileTree from './fileExplorer/FileTree.vue'
+import FileTreeHeader from './fileExplorer/FileTreeHeader.vue'
+import FileSearchResults from './fileExplorer/FileSearchResults.vue'
 import FileEditor from './fileExplorer/FileEditor.vue'
 import EditorTabs from './fileExplorer/EditorTabs.vue'
 import EditorToolbar from './fileExplorer/EditorToolbar.vue'
@@ -349,67 +350,11 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="file-browser fe-scope" :class="{ 'tree-collapsed': treeCollapsed }">
-    <!-- 收起态:窄条,点击展开树 -->
-    <button v-if="treeCollapsed" class="tree-expand-strip" :title="t('files.expandTree')" @click="toggleTree">›</button>
-    <div v-show="!treeCollapsed" class="tree-col">
-      <div class="tree-head">
-        <div class="tree-title-row">
-          <span class="tree-title">{{ t('files.title') }}</span>
-          <span class="tree-tools">
-            <!-- 最外层新建的固定入口:不依赖右键选中了哪一行。 -->
-            <button class="icon-btn" data-test="tree-new-file" :title="t('files.newFileAtRoot')" @click="treeRef?.newFile()">
-              <FilePlus2 :size="14" :stroke-width="1.8" />
-            </button>
-            <button class="icon-btn" data-test="tree-new-folder" :title="t('files.newFolderAtRoot')" @click="treeRef?.newFolder()">
-              <FolderPlus :size="14" :stroke-width="1.8" />
-            </button>
-            <button class="icon-btn" data-test="tree-refresh" :title="t('files.refresh')" @click="treeRef?.refresh()">
-              <RefreshCw :size="14" :stroke-width="1.8" />
-            </button>
-            <button class="icon-btn" :title="t('files.collapseTree')" @click="toggleTree">‹</button>
-          </span>
-        </div>
-        <label class="search-box">
-          <Search :size="13" :stroke-width="1.8" />
-          <input
-            v-model="searchQuery"
-            data-test="file-search-input"
-            type="search"
-            :placeholder="t('files.searchHint')"
-            autocomplete="off"
-            spellcheck="false"
-          >
-          <button v-if="searchQuery" class="search-clear" :title="t('files.clearSearch')" type="button" @click="clearSearch">
-            <X :size="13" :stroke-width="1.8" />
-          </button>
-        </label>
-      </div>
-      <div v-if="searching" class="search-results" data-test="file-search-results">
-        <div v-if="searchLoading" class="search-state">{{ t('files.searching') }}</div>
-        <div v-else-if="searchError" class="search-state search-error">{{ searchErrorText }}</div>
-        <div v-else-if="!searchResults.length" class="search-state">
-          {{ t(searchTruncated ? 'files.searchLimit' : 'files.noMatches') }}
-        </div>
-        <template v-else>
-          <button
-            v-for="result in searchResults"
-            :key="result.path"
-            class="search-result"
-            :class="{ selected: activePath === result.path, disabled: result.isDir }"
-            type="button"
-            :title="result.path"
-            @click="onSearchResultClick(result)"
-          >
-            <Folder v-if="result.isDir" :size="14" :stroke-width="1.6" />
-            <File v-else :size="14" :stroke-width="1.6" />
-            <span class="result-name">{{ result.name }}</span>
-            <span class="result-path">{{ result.path }}</span>
-          </button>
-          <div v-if="searchTruncated" class="search-state">{{ t('files.searchTruncated', { count: 100 }) }}</div>
-        </template>
-      </div>
+    <div class="tree-col">
+      <FileTreeHeader v-model:query="searchQuery" :collapsed="treeCollapsed" @toggle-tree="toggleTree" @new-file="clearSearch(); treeRef?.newFile()" @new-folder="clearSearch(); treeRef?.newFolder()" @refresh="treeRef?.refresh(); scheduleSearch()" />
+      <FileSearchResults v-if="searching && !treeCollapsed" :results="searchResults" :loading="searchLoading" :error="searchErrorText" :truncated="searchTruncated" :active-path="activePath" @select="onSearchResultClick" />
       <FileTree
-        v-else
+        v-show="!treeCollapsed && !searching"
         ref="treeRef"
         class="tree-mount"
         :fs="fs"
@@ -501,30 +446,6 @@ onBeforeUnmount(() => {
 .file-browser.tree-collapsed { grid-template-columns: 24px 1fr; }
 .tree-col { overflow: hidden; border-right: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0; }
 .tree-mount { flex: 1; min-height: 0; overflow: auto; }
-.tree-head { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-1) var(--space-2) var(--space-2); border-bottom: 1px solid var(--border); }
-.tree-title-row { display: flex; align-items: center; justify-content: space-between; min-height: 22px; gap: var(--space-2); }
-.tree-title { font-size: var(--fs-sm); color: var(--text-muted); }
-.tree-tools { display: inline-flex; align-items: center; gap: 2px; }
-.icon-btn { display: inline-flex; align-items: center; justify-content: center; border: none; background: transparent; color: var(--text-muted); cursor: pointer; font-size: 16px; line-height: 1; padding: 2px 4px; border-radius: 3px; }
-.icon-btn:hover { background: var(--surface-hover, rgba(127,127,127,.15)); color: var(--text); }
-.search-box { display: flex; align-items: center; gap: var(--space-2); min-height: 26px; padding: 0 var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--elevated); color: var(--text-muted); }
-.search-box input { flex: 1; min-width: 0; border: 0; outline: 0; padding: 0; background: transparent; color: var(--text); font: inherit; font-size: var(--fs-sm); }
-.search-box input::placeholder { color: var(--text-subtle); }
-.search-clear { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 3px; background: transparent; color: var(--text-muted); cursor: pointer; }
-.search-clear:hover { background: var(--surface-hover, rgba(127,127,127,.15)); color: var(--text); }
-.search-results { flex: 1; min-height: 0; overflow: auto; padding: var(--space-1); }
-.search-state { padding: var(--space-2); color: var(--text-muted); font-size: var(--fs-sm); }
-.search-error { color: var(--danger); }
-.search-result { display: grid; grid-template-columns: 18px minmax(0, 1fr); grid-template-areas: "icon name" "icon path"; align-items: center; column-gap: var(--space-2); width: 100%; min-height: 34px; padding: var(--space-1) var(--space-2); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); cursor: pointer; text-align: left; }
-.search-result svg { grid-area: icon; color: var(--text-muted); }
-.search-result:hover { background: var(--surface-hover, rgba(127,127,127,.15)); }
-.search-result.selected { background: var(--success-soft); }
-.search-result.disabled { cursor: default; }
-.search-result.disabled:hover { background: transparent; }
-.result-name { grid-area: name; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); }
-.result-path { grid-area: path; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font-size: var(--fs-xs); }
-.tree-expand-strip { border: none; border-right: 1px solid var(--border); background: transparent; color: var(--text-muted); cursor: pointer; font-size: 16px; writing-mode: vertical-rl; padding: var(--space-2) 0; }
-.tree-expand-strip:hover { background: var(--surface-hover, rgba(127,127,127,.15)); color: var(--text); }
 .preview-col { display: flex; flex-direction: column; overflow: hidden; min-width: 0; min-height: 0; }
 .editor-stack { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
 .editor-host { position: absolute; inset: 0; min-width: 0; min-height: 0; overflow: hidden; }

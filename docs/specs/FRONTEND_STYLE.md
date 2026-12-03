@@ -46,7 +46,9 @@ summarizeApplyResults(results)
 
 ### Layout Constraints
 
-- Container Files uses the existing CodeMirror editor with a narrow container byte bridge, not the
+- Container Files reuses the project directory tree, header, search results and capability-based
+  file actions, with the same row spacing, hierarchy, file icons and theme bridge. Search and sidebar
+  collapse keep the tree mounted. Remote operations use a separate container clipboard. It uses the existing CodeMirror editor with a narrow container byte bridge, not the
   project filetree bridge. Logs/files switches retain the live editor with `v-show`. File/container
   and top-level navigation guard unsaved changes with save/discard/cancel; a failed save stays open.
 

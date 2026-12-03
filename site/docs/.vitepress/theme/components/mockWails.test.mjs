@@ -100,6 +100,124 @@ test('container demo native transfers cancel without changing synthetic files', 
   assert.deepEqual(await mock.ListContainerFiles(container.id, '/app'), before)
 })
 
+test('container demo creates empty files and directories without overwriting existing paths', async () => {
+  const id = 'ctr-api'
+  await mock.MkdirContainer(id, '/app/mock-create')
+  await mock.CreateContainerFile(id, '/app/mock-create/new.json')
+  const empty = await mock.ReadContainerFile(id, '/app/mock-create/new.json', 1024)
+  assert.deepEqual(empty.data, [])
+  assert.equal(empty.size, 0)
+  await assert.rejects(mock.CreateContainerFile(id, '/app/config.json'), /destination_exists/)
+  await assert.rejects(mock.MkdirContainer(id, '/app/mock-create'), /destination_exists/)
+  await assert.rejects(mock.CreateContainerFile(id, '/missing/file'), /not_found/)
+  await assert.rejects(mock.MkdirContainer(id, '/app/config.json/child'), /not_a_directory/)
+  await assert.rejects(mock.CreateContainerFile('ctr-postgres', '/app/mock-create/file'), /not_found/)
+})
+
+test('container demo renames entire directories and refuses destination replacement', async () => {
+  const id = 'ctr-api'
+  await mock.MkdirContainer(id, '/app/mock-rename')
+  await mock.CreateContainerFile(id, '/app/mock-rename/file.txt')
+  await mock.RenameContainerPath(id, '/app/mock-rename', '/app/mock-renamed')
+  assert.deepEqual((await mock.ListContainerFiles(id, '/app/mock-renamed')).map((entry) => entry.path), ['/app/mock-renamed/file.txt'])
+  await assert.rejects(mock.ListContainerFiles(id, '/app/mock-rename'), /not_found/)
+  await assert.rejects(mock.RenameContainerPath(id, '/app/mock-renamed/file.txt', '/app/config.json'), /destination_exists/)
+  assert.deepEqual((await mock.ReadContainerFile(id, '/app/mock-renamed/file.txt', 1024)).data, [])
+})
+
+test('container demo removes nonempty directories only when recursive is requested', async () => {
+  const id = 'ctr-api'
+  await mock.MkdirContainer(id, '/app/mock-remove')
+  await mock.CreateContainerFile(id, '/app/mock-remove/file.txt')
+  await assert.rejects(mock.RemoveContainerPath(id, '/app/mock-remove', false), /directory_not_empty/)
+  await mock.RemoveContainerPath(id, '/app/mock-remove/file.txt', false)
+  await mock.RemoveContainerPath(id, '/app/mock-remove', false)
+  await mock.MkdirContainer(id, '/app/mock-remove-recursive')
+  await mock.CreateContainerFile(id, '/app/mock-remove-recursive/file.txt')
+  await mock.RemoveContainerPath(id, '/app/mock-remove-recursive', true)
+  await assert.rejects(mock.ReadContainerFile(id, '/app/mock-remove-recursive/file.txt', 1024), /not_found/)
+  await assert.rejects(mock.RemoveContainerPath(id, '/', true), /root/)
+})
+
+test('container demo copies bytes independently and uses extension-aware collision names', async () => {
+  const id = 'ctr-api'
+  const source = await mock.ReadContainerFile(id, '/app/config.json', 2048)
+  assert.equal(await mock.CopyContainerPath(id, '/app/config.json', '/app/config.json'), '/app/config copy.json')
+  assert.equal(await mock.CopyContainerPath(id, '/app/config.json', '/app/config.json'), '/app/config copy 2.json')
+  const copied = await mock.ReadContainerFile(id, '/app/config copy.json', 2048)
+  assert.equal(copied.version, source.version)
+  assert.deepEqual(copied.data, source.data)
+  await mock.WriteContainerFile(id, '/app/config copy.json', [65], copied.version)
+  assert.deepEqual((await mock.ReadContainerFile(id, '/app/config.json', 2048)).data, source.data)
+  await assert.rejects(mock.ReadContainerFile('ctr-postgres', '/app/config copy.json', 2048), /not_found/)
+})
+
+test('container demo copies nested directories and moves with actual collision-safe destinations', async () => {
+  const id = 'ctr-api'
+  await mock.MkdirContainer(id, '/app/mock-tree')
+  await mock.MkdirContainer(id, '/app/mock-tree/nested')
+  await mock.CreateContainerFile(id, '/app/mock-tree/nested/.env')
+  assert.equal(await mock.CopyContainerPath(id, '/app/mock-tree', '/app/mock-tree'), '/app/mock-tree copy')
+  assert.deepEqual((await mock.ReadContainerFile(id, '/app/mock-tree copy/nested/.env', 1024)).data, [])
+  assert.equal(await mock.MoveContainerPath(id, '/app/mock-tree', '/app/mock-tree copy'), '/app/mock-tree copy copy')
+  assert.deepEqual((await mock.ListContainerFiles(id, '/app/mock-tree copy copy/nested')).map((entry) => entry.name), ['.env'])
+  await assert.rejects(mock.ListContainerFiles(id, '/app/mock-tree'), /not_found/)
+  assert.equal(await mock.CopyContainerPath(id, '/app/mock-tree copy/nested/.env', '/app/mock-tree copy/nested/.env'), '/app/mock-tree copy/nested/.env copy')
+})
+
+test('container demo search matches literal relative paths, prunes generated directories and clones matches', async () => {
+  const id = 'ctr-api'
+  await mock.MkdirContainer(id, '/app/mock-search')
+  await mock.MkdirContainer(id, '/app/mock-search/Settings')
+  await mock.CreateContainerFile(id, '/app/mock-search/Settings/Service[1].JSON')
+  await mock.MkdirContainer(id, '/app/mock-search/node_modules')
+  await mock.CreateContainerFile(id, '/app/mock-search/node_modules/Service[1].JSON')
+  const result = await mock.SearchContainerFiles(id, '/app/mock-search', 'settings/service[1].json', 10)
+  assert.deepEqual(result, { matches: [{ name: 'Service[1].JSON', path: '/app/mock-search/Settings/Service[1].JSON', isDir: false, isSymlink: false, isSpecial: false }], truncated: false })
+  result.matches[0].name = 'mutated'
+  assert.equal((await mock.SearchContainerFiles(id, '/app/mock-search', 'SERVICE[1]', 10)).matches[0].name, 'Service[1].JSON')
+  assert.deepEqual(await mock.SearchContainerFiles(id, '/app/mock-search', '.*', 10), { matches: [], truncated: false })
+  assert.deepEqual(await mock.SearchContainerFiles(id, '/app/mock-search', ' ', 10), { matches: [], truncated: false })
+  await mock.CreateContainerFile(id, '/app/mock-search/Settings/Service[2].JSON')
+  const limited = await mock.SearchContainerFiles(id, '/app/mock-search', 'Service', 1)
+  assert.equal(limited.matches.length, 1)
+  assert.equal(limited.truncated, true)
+  await assert.rejects(mock.SearchContainerFiles(id, '/app/mock-search', '\0', 10), /invalid.*search/)
+})
+
+test('container demo mutation APIs reject traversal, root changes and directory self-descendants', async () => {
+  const id = 'ctr-api'
+  for (const path of ['app/file', '/app/../file', '/app/\0file']) {
+    await assert.rejects(mock.CreateContainerFile(id, path), /invalid_container_path/)
+    await assert.rejects(mock.MkdirContainer(id, path), /invalid_container_path/)
+    await assert.rejects(mock.RemoveContainerPath(id, path, true), /invalid_container_path/)
+    await assert.rejects(mock.SearchContainerFiles(id, path, 'file', 10), /invalid_container_path/)
+    for (const operation of [mock.RenameContainerPath, mock.CopyContainerPath, mock.MoveContainerPath]) {
+      await assert.rejects(operation(id, path, '/app/valid'), /invalid_container_path/)
+      await assert.rejects(operation(id, '/app/config.json', path), /invalid_container_path/)
+    }
+  }
+  for (const operation of [mock.RenameContainerPath, mock.CopyContainerPath, mock.MoveContainerPath]) {
+    await assert.rejects(operation(id, '/', '/app/root'), /root/)
+    await assert.rejects(operation(id, '/app', '/app/child'), /copy_into_self/)
+  }
+  await assert.rejects(mock.CreateContainerFile('ctr-redis', '/app/new'), /container_not_running/)
+})
+
+test('container demo lists unsupported files but never reads or mutates them', async () => {
+  const id = 'ctr-api'
+  const entries = await mock.ListContainerFiles(id, '/app')
+  assert.equal(entries.find((entry) => entry.path === '/app/config-link.json')?.isSymlink, true)
+  assert.equal(entries.find((entry) => entry.path === '/app/service.sock')?.isSpecial, true)
+  for (const path of ['/app/config-link.json', '/app/service.sock']) {
+    await assert.rejects(mock.ReadContainerFile(id, path, 1024), /not_a_regular_file/)
+    await assert.rejects(mock.RemoveContainerPath(id, path, true), /unsupported_type/)
+    for (const operation of [mock.RenameContainerPath, mock.CopyContainerPath, mock.MoveContainerPath]) {
+      await assert.rejects(operation(id, path, '/app/unsupported-copy'), /unsupported_type/)
+    }
+  }
+})
+
 test('mock environment reads and edits remain cloned in-memory documents', async () => {
   let document = await mock.GetEnvironmentDocument()
   assert.equal(document.config.version, 3)

@@ -62,3 +62,62 @@ export function createContainerEditorBridge(api, containerId) {
     onDirChanged() { return () => {} },
   }
 }
+
+// A validated navigation can seed the next root read without caching later refreshes.
+export function createContainerTreeBridge(api, containerId) {
+  let snapshot = null
+  return {
+    identity: `container:${containerId}`,
+    browseOnly: true,
+    createFile: path => api.CreateContainerFile(containerId, path),
+    mkdir: path => api.MkdirContainer(containerId, path),
+    rename: (from, to) => api.RenameContainerPath(containerId, from, to),
+    remove: (path, recursive) => api.RemoveContainerPath(containerId, path, recursive),
+    copyFrom: (sourceId, from, to) => {
+      if (sourceId !== `container:${containerId}`) throw new Error('invalid_container_source')
+      return api.CopyContainerPath(containerId, from, to)
+    },
+    moveFrom: (sourceId, from, to) => {
+      if (sourceId !== `container:${containerId}`) throw new Error('invalid_container_source')
+      return api.MoveContainerPath(containerId, from, to)
+    },
+    prime(path, entries) { snapshot = { path, entries } },
+    async listDir(path) {
+      let entries
+      if (snapshot?.path === path) {
+        entries = snapshot.entries
+        snapshot = null
+      } else {
+        entries = await api.ListContainerFiles(containerId, path)
+      }
+      return (entries || []).map(entry => ({ ...entry, disabled: !!(entry.isSymlink || entry.isSpecial) }))
+    },
+  }
+}
+
+export function createContainerFileSearch(api, containerId, state) {
+  let generation = 0
+  let disposed = false
+  function clear() {
+    generation++
+    Object.assign(state, { matches: [], error: '', truncated: false, loading: false })
+  }
+  return {
+    clear,
+    async load(root, query) {
+      if (disposed) return
+      const request = ++generation
+      Object.assign(state, { loading: true, error: '', matches: [], truncated: false })
+      try {
+        const result = await api.SearchContainerFiles(containerId, root, query, 100)
+        if (disposed || request !== generation) return
+        Object.assign(state, { matches: (result.matches || []).map(entry => ({ ...entry, disabled: !!(entry.isSymlink || entry.isSpecial) })), truncated: !!result.truncated })
+      } catch (error) {
+        if (!disposed && request === generation) state.error = nativeFileError(error) || 'file_operation_failed'
+      } finally {
+        if (!disposed && request === generation) state.loading = false
+      }
+    },
+    dispose() { disposed = true; generation++ },
+  }
+}
