@@ -10,7 +10,7 @@ export function joinPath(parent, name) {
 
 export function parentDir(p) {
   const i = p.lastIndexOf('/')
-  return i < 0 ? '' : p.slice(0, i)
+  return i < 0 ? '' : i === 0 ? '/' : p.slice(0, i)
 }
 
 export function baseName(p) {
@@ -23,6 +23,7 @@ export function baseName(p) {
 export function isDescendant(path, parent) {
   if (path === parent) return false
   if (parent === '') return path !== ''
+  if (parent === '/') return path.startsWith('/')
   return path.startsWith(parent + '/')
 }
 

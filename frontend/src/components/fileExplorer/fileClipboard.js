@@ -49,6 +49,8 @@ export function createFileClipboard() {
 }
 
 export const fileClipboard = createFileClipboard()
+// Container paths must never enter the local project clipboard.
+export const containerFileClipboard = createFileClipboard()
 
 // planPaste 把一次粘贴展开成后端调用列表。返回 { ops, error }:
 // error 非空表示整次粘贴不合法,不执行任何一条 op(要么全做要么不做)。

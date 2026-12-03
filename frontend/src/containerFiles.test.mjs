@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import * as containerFiles from './containerFiles.js'
 import { createDirectoryNavigator, createContainerEditorBridge, containerParentPath } from './containerFiles.js'
 
 test('directory navigation ignores late requests and retains the last successful listing on failure', async () => {
@@ -54,4 +55,45 @@ test('container editor bridge reuses byte metadata and forwards full content ver
   const saved = await fs.writeBytes('/etc/config', new Uint8Array([107, 61, 50]), 7, false, initial.version)
   assert.deepEqual(saved, { modTime: 9, version: 'b'.repeat(64) })
   assert.deepEqual(calls[1], ['write', 'abc', '/etc/config', [107, 61, 50], initial.version])
+})
+
+
+test('container tree bridge consumes navigation snapshots once and disables links and special files', async () => {
+  const calls = []
+  assert.equal(typeof containerFiles.createContainerTreeBridge, 'function')
+  const fs = containerFiles.createContainerTreeBridge({ ListContainerFiles: async (...args) => { calls.push(args); return [{ name: 'fresh', path: '/etc/fresh' }] } }, 'abc')
+  fs.prime('/etc', [{ name: 'link', isSymlink: true }, { name: 'socket', isSpecial: true }, { name: 'config' }])
+  assert.equal(fs.browseOnly, true)
+  assert.deepEqual((await fs.listDir('/etc')).map(e => [e.name, e.disabled]), [['link', true], ['socket', true], ['config', false]])
+  assert.deepEqual(calls, [])
+  assert.equal((await fs.listDir('/etc'))[0].name, 'fresh')
+  assert.deepEqual(calls, [['abc', '/etc']])
+  assert.equal(fs.projectId, undefined)
+  assert.equal(fs.watchDir, undefined)
+})
+
+test('container filename search ignores stale queries, root changes and cleared searches', async () => {
+  assert.equal(typeof containerFiles.createContainerFileSearch, 'function')
+  const pending = new Map()
+  const state = { matches: [], loading: false, error: '', truncated: false }
+  const search = containerFiles.createContainerFileSearch({ SearchContainerFiles: (_id,root,query) => new Promise((resolve,reject)=>pending.set(root+query,{resolve,reject})) },'abc',state)
+  const first=search.load('/app','conf')
+  const second=search.load('/etc','conf')
+  pending.get('/etcconf').resolve({matches:[{path:'/etc/config'}],truncated:true})
+  await second
+  pending.get('/appconf').resolve({matches:[{path:'/app/old'}]})
+  await first
+  assert.deepEqual(state.matches,[{path:'/etc/config',disabled:false}])
+  assert.equal(state.truncated,true)
+  const last=search.load('/etc','later')
+  search.clear()
+  pending.get('/etclater').resolve({matches:[{path:'/etc/late'}]})
+  await last
+  assert.deepEqual(state.matches,[])
+  assert.equal(state.loading,false)
+  const error=search.load('/denied','a')
+  pending.get('/denieda').reject(new Error('permission denied'))
+  await error
+  assert.equal(state.error,'permission denied')
+  search.dispose()
 })

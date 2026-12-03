@@ -62,3 +62,11 @@ test('rewritePrefix 跟随重命名改写自身与子孙', () => {
   assert.equal(rewritePrefix('oldish/a.txt', 'old', 'new'), 'oldish/a.txt')
   assert.equal(rewritePrefix('other', 'old', 'new'), 'other')
 })
+
+test('absolute container paths retain the POSIX root in parent and descendant operations', () => {
+  assert.equal(parentDir('/config'), '/')
+  assert.equal(parentDir('/etc/config'), '/etc')
+  assert.equal(isDescendant('/etc/config', '/'), true)
+  assert.equal(isDescendant('/', '/'), false)
+  assert.equal(targetDirFor({ path:'/config', isDir:false }), '/')
+})

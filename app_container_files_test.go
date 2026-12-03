@@ -60,3 +60,31 @@ func TestContainerFileBindingHasTimeoutAndUsesAppCancellation(t *testing.T) {
 		t.Fatalf("err=%v", err)
 	}
 }
+
+func TestContainerMutationBindingsUseAppCancellationAndBoundedTimeout(t *testing.T) {
+	app := newTestApp(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	app.ctx = ctx
+	app.docker = docker.NewWithExecForTest(func(ctx context.Context, _ string, args ...string) docker.ExecResult {
+		deadline, ok := ctx.Deadline()
+		if !ok || time.Until(deadline) > 2*time.Minute || time.Until(deadline) <= 0 {
+			t.Errorf("missing bounded mutation deadline: %v", deadline)
+		}
+		if len(args) < 9 || args[0] != "exec" || args[1] != "abc" {
+			t.Fatalf("mutation command=%q", args)
+		}
+		return docker.ExecResult{Err: ctx.Err()}
+	})
+	cancel()
+	operations := []func() error{
+		func() error { return app.RenameContainerPath("abc", "/source", "/dest") },
+		func() error { return app.RemoveContainerPath("abc", "/source", true) },
+		func() error { _, err := app.CopyContainerPath("abc", "/source", "/dest"); return err },
+		func() error { _, err := app.MoveContainerPath("abc", "/source", "/dest"); return err },
+	}
+	for i, operation := range operations {
+		if err := operation(); !errors.Is(err, context.Canceled) {
+			t.Errorf("mutation %d: %v", i, err)
+		}
+	}
+}

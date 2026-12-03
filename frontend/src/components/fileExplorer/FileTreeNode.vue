@@ -16,6 +16,7 @@ import {
   FileText,
   Braces,
   Image,
+  LoaderCircle,
 } from "lucide-vue-next";
 import InlineEditRow from "./InlineEditRow.vue";
 
@@ -23,6 +24,8 @@ interface TreeNode {
   path: string;
   name: string;
   isDir: boolean;
+  disabled?: boolean;
+  loading?: boolean;
   expanded: boolean;
   children: TreeNode[] | null;
 }
@@ -33,6 +36,8 @@ type InlineIntent =
   | { kind: "rename"; node: TreeNode; level: number };
 
 const props = defineProps<{
+  canDrag?: boolean;
+  disabledTitle?: string;
   node: TreeNode;
   level: number;
   selectedPaths: Set<string>;
@@ -143,19 +148,23 @@ const fileIcon = computed(() => fileIconFor(props.node.name));
         selected: isSelected,
         focused: isFocused,
         cut: isCut,
+        disabled: node.disabled,
         'drop-target': isDropTarget,
         'is-dir': node.isDir,
         'is-file': !node.isDir,
       }"
       :data-type="node.isDir ? 'dir' : 'file'"
       :data-path="node.path"
-      draggable="true"
+      :draggable="canDrag !== false && !node.disabled"
+      :aria-disabled="!!node.disabled"
+      :aria-expanded="node.isDir ? node.expanded : undefined"
+      :aria-busy="!!node.loading"
       :style="{
         paddingLeft: `${level * INDENT_PX}px`,
         height: `${ROW_HEIGHT}px`,
         lineHeight: `${ROW_HEIGHT}px`,
       }"
-      :title="node.path"
+      :title="node.disabled && disabledTitle ? `${node.path} — ${disabledTitle}` : node.path"
       @click="(ev) => emit('row-click', ev, node)"
       @dblclick="(ev) => emit('row-dblclick', ev, node)"
       @contextmenu="(ev) => emit('context', ev, node, level)"
@@ -167,7 +176,8 @@ const fileIcon = computed(() => fileIconFor(props.node.name));
       <span class="twisty">
         <component
           v-if="node.isDir"
-          :is="dirChevron"
+          :is="node.loading ? LoaderCircle : dirChevron"
+          :class="{ spinning: node.loading }"
           :size="14"
           :color="chevronColor"
           :stroke-width="2"
@@ -207,6 +217,8 @@ const fileIcon = computed(() => fileIconFor(props.node.name));
       <li v-for="c in node.children" :key="c.path">
         <FileTreeNode
           :node="c"
+          :can-drag="canDrag"
+          :disabled-title="disabledTitle"
           :level="level + 1"
           :selected-paths="selectedPaths"
           :focused-path="focusedPath"
@@ -261,6 +273,9 @@ const fileIcon = computed(() => fileIconFor(props.node.name));
 .node.selected { background: var(--ed-row-selected, #37373d); }
 /* 焦点行画描边而不是换底色:多选时选中底色仍要看得见。 */
 .node.focused { box-shadow: inset 0 0 0 1px var(--ed-tab-active-bar, #539bf5); }
+.node.disabled { opacity: 0.5; cursor: default; }
+.spinning { animation: tree-spin 1s linear infinite; }
+@keyframes tree-spin { to { transform: rotate(360deg); } }
 .node.cut { opacity: 0.5; }
 .node.drop-target { background: var(--ed-row-selected, #37373d); outline: 1px dashed var(--ed-tab-active-bar, #539bf5); outline-offset: -1px; }
 .twisty {

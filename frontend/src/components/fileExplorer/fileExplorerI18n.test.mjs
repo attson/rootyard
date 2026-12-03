@@ -17,6 +17,7 @@ import * as cmSearch from '@codemirror/search'
 import * as codeMirrorI18n from './codeMirrorI18n.js'
 import en from '../../i18n/messages/en.js'
 import zhCN from '../../i18n/messages/zh-CN.js'
+import { compileFileTreeHeader, compileFileSearchResults } from '../../testUtils/fileTreeHarness.mjs'
 import { compileComponent, mountVueComponent } from '../../testUtils/vueComponentHarness.mjs'
 
 const read = (file) => readFileSync(new URL(file, import.meta.url), 'utf8')
@@ -50,7 +51,9 @@ function mountFileComponent(file, { props = {}, bridge = {}, dependencies: extra
     './fileExplorer/editorTabs.js': tabs, './fileExplorer/editorPrefs.js': prefs, './editorPrefs.js': prefs,
     './fileExplorer/pathOps.js': paths, './pathOps.js': paths,
     './fileClipboard.js': clipboard, './treeKeyboard.js': keyboard, './menuPlacement.js': menuPlacement,
-    './fileExplorer/FileTree.vue': noopComponent, './fileExplorer/FileEditor.vue': editor,
+    './fileExplorer/FileTree.vue': noopComponent,
+    './fileExplorer/FileTreeHeader.vue': compileFileTreeHeader(),
+    './fileExplorer/FileSearchResults.vue': compileFileSearchResults(), './fileExplorer/FileEditor.vue': editor,
     './FileTreeNode.vue': noopComponent,
     './previewKind': { previewKind: () => 'code' },
     '@codemirror/state': cmState, '@codemirror/view': cmView,

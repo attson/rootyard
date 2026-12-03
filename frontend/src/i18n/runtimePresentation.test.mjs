@@ -6,6 +6,7 @@ import { createI18n, useI18n } from 'vue-i18n'
 import * as icons from 'lucide-vue-next'
 import * as dockerState from '../dockerState.js'
 import * as containerFiles from '../containerFiles.js'
+import * as paths from '../components/fileExplorer/pathOps.js'
 import * as updateSchedule from '../updateSchedule.js'
 import * as appSettings from '../appSettings.js'
 import * as logBatches from '../logBatches.js'
@@ -13,6 +14,7 @@ import * as projectDetection from '../projectDetection.js'
 import * as shellPresentation from './shellPresentation.js'
 import en from './messages/en.js'
 import zhCN from './messages/zh-CN.js'
+import { compileFileTree, compileFileTreeHeader, compileFileSearchResults } from '../testUtils/fileTreeHarness.mjs'
 import { compileComponent, mountVueComponent } from '../testUtils/vueComponentHarness.mjs'
 
 const read = (file) => readFileSync(new URL(`../components/${file}`, import.meta.url), 'utf8')
@@ -55,6 +57,7 @@ function mountRuntime(file, { props = {}, native = {}, runtime = {} } = {}) {
     'lucide-vue-next': icons,
     '../dockerState.js': dockerState, '../updateSchedule': updateSchedule,
     '../containerFiles.js': containerFiles,
+    './fileExplorer/pathOps.js': paths,
     '../appSettings.js': appSettings, '../logBatches.js': logBatches,
     '../projectDetection.js': projectDetection,
     '../i18n/shellPresentation.js': shellPresentation,
@@ -90,6 +93,9 @@ function mountRuntime(file, { props = {}, native = {}, runtime = {} } = {}) {
     },
   }
   dependencies['./fileExplorer/FileConfirmDialog.vue'] = compileComponent(read('fileExplorer/FileConfirmDialog.vue'), dependencies)
+  dependencies['./fileExplorer/FileTree.vue'] = compileFileTree()
+  dependencies['./fileExplorer/FileTreeHeader.vue'] = compileFileTreeHeader()
+  dependencies['./fileExplorer/FileSearchResults.vue'] = compileFileSearchResults()
   dependencies['./ContainerFiles.vue'] = compileComponent(read('ContainerFiles.vue'), dependencies)
   dependencies['./FileBrowser.vue'] = { render: () => null }
   dependencies['./DetectionSwitch.vue'] = compileComponent(read('DetectionSwitch.vue'), dependencies)
@@ -241,7 +247,7 @@ test('dirty container file guards remain visible from Logs and Docker outages re
     await host.state.select(container)
     host.state.detailTab = 'files'
     await flush()
-    await host.find((element) => element.type === 'button' && element.props.class?.includes('file-row')).props.onClick()
+    await host.find((element) => element.props['data-path'] === '/config').props.onClick({})
     await flush()
     host.dirtyContainerFile()
     await vue.nextTick()

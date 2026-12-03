@@ -816,13 +816,17 @@ function containerTree(id) {
       ['/app', { isDir: true }],
       ['/app/config.json', { data: Array.from(new TextEncoder().encode('{\n  "port": 8080,\n  "logLevel": "info"\n}\n')), mode: 420 }],
       ['/app/README.md', { data: Array.from(new TextEncoder().encode('# Demo service\n\nSynthetic container files for the Rootyard demo.\n')), mode: 420 }],
+      ['/app/config', { isDir: true }],
+      ['/app/config/service.json', { data: Array.from(new TextEncoder().encode('{\n  "name": "demo-api",\n  "healthPath": "/health"\n}\n')), mode: 420 }],
+      ['/app/config-link.json', { isSymlink: true }],
+      ['/app/service.sock', { isSpecial: true }],
     ]))
   }
   return containerFiles.get(id)
 }
 function containerPath(path) {
-  if (!path?.startsWith('/') || path.includes('\0') || path.split('/').includes('..')) throw new Error('invalid_container_path')
-  return path.replace(/\/+/g, '/').replace(/\/$/, '') || '/'
+  if (typeof path !== 'string' || !path.startsWith('/') || path.includes('\0') || path.split('/').includes('..')) throw new Error('invalid_container_path')
+  return '/' + path.split('/').filter((part) => part && part !== '.').join('/')
 }
 function containerEntry(id, path) {
   const entry = containerTree(id).get(containerPath(path))
@@ -841,13 +845,13 @@ export async function ListContainerFiles(id, path) {
   const prefix = directory === '/' ? '/' : `${directory}/`
   return Array.from(containerTree(id), ([entryPath, entry]) => ({
     name: entryPath.slice(prefix.length), path: entryPath, isDir: !!entry.isDir,
-    isSymlink: false, isSpecial: false, size: entry.data?.length || 0, modTime: entry.modTime || 1796256000000,
+    isSymlink: !!entry.isSymlink, isSpecial: !!entry.isSpecial, size: entry.data?.length || 0, modTime: entry.modTime || 1796256000000,
   })).filter((entry) => entry.path.startsWith(prefix) && entry.name && !entry.name.includes('/'))
     .sort((left, right) => Number(right.isDir) - Number(left.isDir) || left.name.localeCompare(right.name))
 }
 export async function ReadContainerFile(id, path, maxBytes) {
   const entry = containerEntry(id, path)
-  if (entry.isDir) throw new Error('not_a_regular_file')
+  if (entry.isDir || entry.isSymlink || entry.isSpecial) throw new Error('not_a_regular_file')
   if (entry.data.length > Math.min(maxBytes > 0 ? maxBytes : 2 * 1024 * 1024, 2 * 1024 * 1024)) throw new Error('file_too_large')
   return containerSnapshot(entry)
 }
@@ -859,6 +863,98 @@ export async function WriteContainerFile(id, path, data, expectedVersion) {
   entry.data = Array.from(data)
   entry.modTime = Date.now()
   return containerSnapshot(entry)
+}
+function containerParent(path) { return path.slice(0, path.lastIndexOf('/')) || '/' }
+function containerDestination(id, path) {
+  const directory = containerEntry(id, containerParent(path))
+  if (!directory.isDir || directory.isSymlink) throw new Error('not_a_directory')
+}
+function createContainerPath(id, path, entry) {
+  const clean = containerPath(path)
+  const tree = containerTree(id)
+  if (tree.has(clean)) throw new Error('destination_exists')
+  containerDestination(id, clean)
+  tree.set(clean, entry)
+}
+export async function CreateContainerFile(id, path) {
+  createContainerPath(id, path, { data: [], mode: 420, modTime: Date.now() })
+}
+export async function MkdirContainer(id, path) {
+  createContainerPath(id, path, { isDir: true, modTime: Date.now() })
+}
+function mutateContainerPath(id, from, to, action, recursive = false) {
+  const source = containerPath(from)
+  if (source === '/') throw new Error('container root cannot be changed')
+  let destination = action === 'remove' ? '' : containerPath(to)
+  if (destination === '/') throw new Error('container root cannot be changed')
+  const tree = containerTree(id)
+  const entry = containerEntry(id, source)
+  if (entry.isSymlink || entry.isSpecial) throw new Error('unsupported_type')
+  const descendants = Array.from(tree).filter(([path]) => path === source || path.startsWith(`${source}/`))
+  if (action === 'remove') {
+    if (entry.isDir && descendants.length > 1 && !recursive) throw new Error('directory_not_empty')
+  } else {
+    containerDestination(id, destination)
+    if (entry.isDir && (destination.startsWith(`${source}/`) || (destination === source && action === 'rename'))) throw new Error('copy_into_self')
+    if (action === 'rename' && tree.has(destination)) throw new Error('destination_exists')
+    const parent = containerParent(destination)
+    const name = destination.slice(destination.lastIndexOf('/') + 1)
+    const dot = entry.isDir ? -1 : name.lastIndexOf('.')
+    const stem = dot > 0 ? name.slice(0, dot) : name
+    const extension = dot > 0 ? name.slice(dot) : ''
+    let attempt = 0
+    while (tree.has(destination)) {
+      if (++attempt > 10000) throw new Error('destination_limit')
+      destination = `${parent === '/' ? '' : parent}/${stem} copy${attempt > 1 ? ` ${attempt}` : ''}${extension}`
+    }
+  }
+  if (descendants.some(([, child]) => child.isSpecial)) throw new Error('unsupported_type')
+  if (action !== 'remove') {
+    for (const [path, child] of descendants) tree.set(destination + path.slice(source.length), clone(child))
+  }
+  if (action !== 'copy') {
+    for (const [path] of descendants) tree.delete(path)
+  }
+  return destination
+}
+export async function RenameContainerPath(id, from, to) { mutateContainerPath(id, from, to, 'rename') }
+export async function RemoveContainerPath(id, path, recursive) { mutateContainerPath(id, path, '', 'remove', recursive) }
+export async function CopyContainerPath(id, from, to) { return mutateContainerPath(id, from, to, 'copy') }
+export async function MoveContainerPath(id, from, to) { return mutateContainerPath(id, from, to, 'move') }
+
+const containerSearchSkipDirs = new Set(['.git', 'node_modules', 'vendor', 'dist', 'build', 'target', '.next', '.nuxt', '.vite', '.scannerwork', '.review-tmp', '.review-reports'])
+export async function SearchContainerFiles(id, root, query, limit) {
+  const directory = containerPath(root)
+  const tree = containerTree(id)
+  const needle = String(query ?? '').trim().toLowerCase()
+  if (needle.includes('\0') || new TextEncoder().encode(needle).length > 512) throw new Error('invalid_container_search')
+  const result = { matches: [], truncated: false }
+  if (!needle) return result
+  if (!containerEntry(id, directory).isDir) throw new Error('not_a_directory')
+  const maxMatches = limit > 0 ? Math.min(limit, 500) : 100
+  const prefix = directory === '/' ? '/' : `${directory}/`
+  let visited = 0
+  let bytes = 0
+  function walk(path, depth) {
+    const children = Array.from(tree).filter(([child]) => child !== path && containerParent(child) === path)
+      .sort(([left], [right]) => left.localeCompare(right))
+    for (const [child, entry] of children) {
+      bytes += new TextEncoder().encode(child).length + 16
+      if (++visited > 2000 || bytes > 8 * 1024 * 1024) { result.truncated = true; return }
+      const name = child.slice(child.lastIndexOf('/') + 1)
+      if (child.slice(prefix.length).toLowerCase().includes(needle)) {
+        if (result.matches.length >= maxMatches) result.truncated = true
+        else result.matches.push({ name, path: child, isDir: !!entry.isDir, isSymlink: !!entry.isSymlink, isSpecial: !!entry.isSpecial })
+      }
+      if (entry.isDir && !entry.isSymlink && !containerSearchSkipDirs.has(name) && !['/proc', '/sys', '/dev'].includes(child)) {
+        if (depth >= 32) result.truncated = true
+        else walk(child, depth + 1)
+      }
+      if (visited > 2000 || bytes > 8 * 1024 * 1024) return
+    }
+  }
+  walk(directory, 0)
+  return result
 }
 export async function UploadContainerFile() { return { cancelled: true, path: '' } }
 export async function DownloadContainerFile() { return { cancelled: true, path: '' } }

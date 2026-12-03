@@ -82,3 +82,43 @@ func (a *App) DownloadContainerFile(id, p string) (ContainerFileTransfer, error)
 	defer cancel()
 	return ContainerFileTransfer{Path: dest}, a.docker.DownloadFile(ctx, id, p, dest)
 }
+
+func (a *App) CreateContainerFile(id, p string) error {
+	ctx, cancel := a.containerFileContext(30 * time.Second)
+	defer cancel()
+	return a.docker.CreateFile(ctx, id, p)
+}
+func (a *App) MkdirContainer(id, p string) error {
+	ctx, cancel := a.containerFileContext(30 * time.Second)
+	defer cancel()
+	return a.docker.Mkdir(ctx, id, p)
+}
+func (a *App) SearchContainerFiles(id, root, query string, limit int) (docker.FileSearchResults, error) {
+	ctx, cancel := a.containerFileContext(30 * time.Second)
+	defer cancel()
+	return a.docker.SearchFiles(ctx, id, root, query, limit)
+}
+
+func (a *App) RenameContainerPath(id, from, to string) error {
+	ctx, cancel := a.containerFileContext(2 * time.Minute)
+	defer cancel()
+	return a.docker.RenamePath(ctx, id, from, to)
+}
+
+func (a *App) RemoveContainerPath(id, p string, recursive bool) error {
+	ctx, cancel := a.containerFileContext(2 * time.Minute)
+	defer cancel()
+	return a.docker.RemovePath(ctx, id, p, recursive)
+}
+
+func (a *App) CopyContainerPath(id, from, to string) (string, error) {
+	ctx, cancel := a.containerFileContext(2 * time.Minute)
+	defer cancel()
+	return a.docker.CopyPath(ctx, id, from, to)
+}
+
+func (a *App) MoveContainerPath(id, from, to string) (string, error) {
+	ctx, cancel := a.containerFileContext(2 * time.Minute)
+	defer cancel()
+	return a.docker.MovePath(ctx, id, from, to)
+}

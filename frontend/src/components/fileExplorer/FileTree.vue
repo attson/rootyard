@@ -4,9 +4,9 @@ import { computed, nextTick, ref, watch, onMounted, onBeforeUnmount } from "vue"
 import FileTreeNode from "./FileTreeNode.vue";
 import ConfirmDialog from "./FileConfirmDialog.vue";
 import InlineEditRow from "./InlineEditRow.vue";
-import type { FileSystemBridge } from "./fsBridge";
+import type { FileSystemBridge, TreeFileSystemBridge, FileTreeOperations } from "./fsBridge";
 import { baseName, isDescendant, joinPath, parentDir, targetDirFor } from "./pathOps.js";
-import { fileClipboard, planDrop, planPaste } from "./fileClipboard.js";
+import { fileClipboard, containerFileClipboard, planDrop, planPaste } from "./fileClipboard.js";
 import { placeMenu } from "./menuPlacement.js";
 import {
   findRow,
@@ -24,21 +24,46 @@ interface DirEntry {
   isDir: boolean;
   size?: number;
   modTime?: number;
+  disabled?: boolean;
 }
 
 interface TreeNode {
   path: string;
   name: string;
   isDir: boolean;
+  disabled?: boolean;
+  loading?: boolean;
   expanded: boolean;
   children: TreeNode[] | null;
 }
 
 const props = defineProps<{
-  fs: FileSystemBridge;
+  fs: TreeFileSystemBridge;
   root: string;
   showHidden: boolean;
+  disabledTitle?: string;
+  emptyText?: string;
+  afterMutation?: () => void;
+  beforeMutation?: (paths: string[], kind: "rename" | "remove" | "move") => Promise<boolean>;
 }>();
+
+const browseOnly = computed(() => props.fs.browseOnly === true);
+const canMutate = computed(() => !browseOnly.value ||
+  ["createFile", "mkdir", "rename", "remove", "copyFrom", "moveFrom"].every(key => typeof props.fs[key as keyof typeof props.fs] === "function"));
+function operationsFS(): FileTreeOperations {
+  if (!canMutate.value) throw new Error("File operations are unavailable");
+  return props.fs as FileTreeOperations;
+}
+function projectFS(): FileSystemBridge {
+  if (props.fs.browseOnly) throw new Error("Project operations are unavailable");
+  return props.fs;
+}
+function sourceId() { return props.fs.browseOnly ? props.fs.identity : props.fs.projectId; }
+const clipboard = computed(() => props.fs.browseOnly ? containerFileClipboard : fileClipboard);
+function nodeTargetDir(node: TreeNode | null) { return targetDirFor(node) || props.root; }
+async function allowMutation(paths: string[], kind: "rename" | "remove" | "move") {
+  return !props.beforeMutation || await props.beforeMutation(paths, kind);
+}
 
 const emit = defineEmits<{
   (e: "file-clicked", path: string): void;
@@ -94,6 +119,7 @@ type DeleteConfirmSpec = { nodes: TreeNode[]; mode: "trash" | "hard" };
 const deleteConfirm = ref<DeleteConfirmSpec | null>(null);
 
 const rootNodes = ref<TreeNode[]>([]);
+const loading = ref(false);
 const selectedPaths = ref<Set<string>>(new Set());
 const focusedPath = ref<string>("");
 const selectionAnchor = ref<string>("");
@@ -104,12 +130,17 @@ type TreeError = string | { code: string; name?: string };
 const treeError = ref<TreeError>("");
 const treeErrorText = computed(() => typeof treeError.value === "string"
   ? treeError.value : t(`files.errors.${treeError.value.code}`, { name: treeError.value.name }));
-const clipboardEntry = ref(fileClipboard.read());
+const clipboardEntry = ref(clipboard.value.read());
+const canPaste = computed(() => !!clipboardEntry.value && (!browseOnly.value || clipboardEntry.value.projectId === sourceId()));
 const wrapRef = ref<HTMLDivElement | null>(null);
 
 let dragItems: Array<{ path: string; isDir: boolean }> = [];
 let errorTimer: ReturnType<typeof setTimeout> | null = null;
 let offClipboard: () => void = () => {};
+
+function errorMessage(err: unknown): TreeError {
+  return (typeof err === "string" ? err : (err as Error)?.message) || { code: "operationFailed" };
+}
 
 function showError(message: TreeError) {
   treeError.value = message;
@@ -130,14 +161,15 @@ async function runFsOp<T>(action: () => Promise<T>): Promise<T | null> {
 
 /* ---------------------------------------------------------------- 树数据 */
 
-async function loadDir(fs: FileSystemBridge, path: string, showHidden: boolean): Promise<TreeNode[]> {
-  const entries = (await fs.listDir(path)) as DirEntry[];
+async function loadDir(fs: TreeFileSystemBridge, path: string, showHidden: boolean): Promise<TreeNode[]> {
+  const entries = (await fs.listDir(path) ?? []) as DirEntry[];
   return entries
     .filter((e) => showHidden || !e.name.startsWith("."))
     .map((e) => ({
       path: joinPath(path, e.name),
       name: e.name,
       isDir: e.isDir,
+      disabled: !!e.disabled,
       expanded: false,
       children: null,
     }))
@@ -151,7 +183,7 @@ function mergeNodes(prev: TreeNode[], next: TreeNode[]): { nodes: TreeNode[]; re
   const byPath = new Map(prev.map((n) => [n.path, n]));
   const nodes = next.map((n) => {
     const old = byPath.get(n.path);
-    if (old && old.isDir === n.isDir) {
+    if (old && old.isDir === n.isDir && old.disabled === n.disabled) {
       byPath.delete(n.path);
       return old;
     }
@@ -161,7 +193,7 @@ function mergeNodes(prev: TreeNode[], next: TreeNode[]): { nodes: TreeNode[]; re
   return { nodes, removed: [...byPath.keys()] };
 }
 
-const watchHandles = new Map<string, { fs: FileSystemBridge; id: number | string }>();
+const watchHandles = new Map<string, { fs: TreeFileSystemBridge; id: number | string }>();
 const pendingExpands = new Map<string, number>();
 const watchGenerations = new Map<string, number>();
 const refreshGenerations = new Map<string, number>();
@@ -169,7 +201,7 @@ let disposed = false;
 let generation = 0;
 let offDirChanged: () => void = () => {};
 
-function isCurrent(fs: FileSystemBridge, root: string, showHidden: boolean, request: number): boolean {
+function isCurrent(fs: TreeFileSystemBridge, root: string, showHidden: boolean, request: number): boolean {
   return !disposed
     && generation === request
     && props.fs === fs
@@ -177,7 +209,8 @@ function isCurrent(fs: FileSystemBridge, root: string, showHidden: boolean, requ
     && props.showHidden === showHidden;
 }
 
-async function unwatch(fs: FileSystemBridge, id: number | string): Promise<void> {
+async function unwatch(fs: TreeFileSystemBridge, id: number | string): Promise<void> {
+  if (fs.browseOnly) return;
   try { await fs.unwatchDir(id as number); } catch { /* ignore */ }
 }
 
@@ -234,7 +267,7 @@ function stopCurrentGeneration() {
   releaseWatches();
 }
 
-async function refreshRoot(fs: FileSystemBridge, root: string, showHidden: boolean, request: number) {
+async function refreshRoot(fs: TreeFileSystemBridge, root: string, showHidden: boolean, request: number) {
   const refreshRequest = advanceRefreshGeneration(root);
   const nodes = await loadDir(fs, root, showHidden);
   if (!isCurrent(fs, root, showHidden, request) || refreshGenerations.get(root) !== refreshRequest) return;
@@ -244,7 +277,7 @@ async function refreshRoot(fs: FileSystemBridge, root: string, showHidden: boole
 }
 
 async function refreshChanged(
-  fs: FileSystemBridge,
+  fs: TreeFileSystemBridge,
   root: string,
   showHidden: boolean,
   request: number,
@@ -271,8 +304,8 @@ async function refreshChanged(
 }
 
 // watchDirOnce 给某个目录挂 watcher(重复调用只保留一个句柄)。
-async function watchDirOnce(fs: FileSystemBridge, path: string, request: number) {
-  if (watchHandles.has(path)) return;
+async function watchDirOnce(fs: TreeFileSystemBridge, path: string, request: number) {
+  if (fs.browseOnly || watchHandles.has(path)) return;
   try {
     const id = await fs.watchDir(path);
     if (disposed || generation !== request || props.fs !== fs) {
@@ -291,6 +324,9 @@ async function watchDirOnce(fs: FileSystemBridge, path: string, request: number)
 
 function startGeneration() {
   stopCurrentGeneration();
+  offClipboard();
+  clipboardEntry.value = clipboard.value.read();
+  offClipboard = clipboard.value.subscribe((entry) => { clipboardEntry.value = entry; });
   const fs = props.fs;
   const root = props.root;
   const showHidden = props.showHidden;
@@ -300,20 +336,25 @@ function startGeneration() {
   focusedPath.value = "";
   selectionAnchor.value = "";
   dropTarget.value = "";
-  offDirChanged = fs.onDirChanged((dir) => {
-    void refreshChanged(fs, root, showHidden, request, dir).catch(() => {});
+  loading.value = true;
+  treeError.value = "";
+  offDirChanged = fs.browseOnly ? () => {} : fs.onDirChanged((dir) => {
+    void refreshChanged(fs, root, showHidden, request, dir).catch((err) => {
+      if (isCurrent(fs, root, showHidden, request)) showError(errorMessage(err));
+    });
   });
   void refreshRoot(fs, root, showHidden, request)
     // 根目录也要 watch,否则在最外层新建/粘贴出来的文件不会自动出现。
     .then(() => watchDirOnce(fs, root, request))
-    .catch(() => {});
+    .catch((err) => { if (isCurrent(fs, root, showHidden, request)) showError(errorMessage(err)); })
+    .finally(() => { if (isCurrent(fs, root, showHidden, request)) loading.value = false; });
 }
 
 watch(() => [props.root, props.fs, props.showHidden], startGeneration);
 
 onMounted(() => {
   startGeneration();
-  offClipboard = fileClipboard.subscribe((entry) => { clipboardEntry.value = entry; });
+
 });
 
 onBeforeUnmount(() => {
@@ -335,7 +376,7 @@ function findNode(nodes: TreeNode[], path: string): TreeNode | null {
 }
 
 function isCurrentNode(
-  fs: FileSystemBridge,
+  fs: TreeFileSystemBridge,
   root: string,
   showHidden: boolean,
   request: number,
@@ -345,7 +386,7 @@ function isCurrentNode(
 }
 
 async function toggle(n: TreeNode) {
-  if (!n.isDir) return;
+  if (!n.isDir || n.disabled) return;
   const fs = props.fs;
   const root = props.root;
   const showHidden = props.showHidden;
@@ -356,12 +397,14 @@ async function toggle(n: TreeNode) {
       advanceWatchGeneration(n.path);
       advanceRefreshGeneration(n.path);
       pendingExpands.delete(n.path);
+      n.loading = false;
       return;
     }
+    n.loading = true;
     const watchRequest = advanceWatchGeneration(n.path);
     pendingExpands.set(n.path, watchRequest);
     try {
-      if (n.children === null) {
+      if (n.children === null || fs.browseOnly) {
         const refreshRequest = advanceRefreshGeneration(n.path);
         const children = await loadDir(fs, n.path, showHidden);
         if (
@@ -373,6 +416,8 @@ async function toggle(n: TreeNode) {
       }
       if (!isCurrentNode(fs, root, showHidden, request, n) || watchGenerations.get(n.path) !== watchRequest) return;
       n.expanded = true;
+      emit("dir-toggled", n.path, true);
+      if (fs.browseOnly) return;
       const id = await fs.watchDir(n.path);
       if (
         !isCurrentNode(fs, root, showHidden, request, n)
@@ -394,10 +439,14 @@ async function toggle(n: TreeNode) {
       watchHandles.set(n.path, { fs, id });
     } catch (err) {
       if (isCurrentNode(fs, root, showHidden, request, n)) {
-        console.warn("plugin-fs: watcher unavailable or cap reached for", n.path, err);
+        if (!n.expanded) showError(errorMessage(err));
+        else console.warn("plugin-fs: watcher unavailable or cap reached for", n.path, err);
       }
     } finally {
-      if (pendingExpands.get(n.path) === watchRequest) pendingExpands.delete(n.path);
+      if (pendingExpands.get(n.path) === watchRequest) {
+        pendingExpands.delete(n.path);
+        n.loading = false;
+      }
     }
   } else {
     advanceWatchGeneration(n.path);
@@ -406,7 +455,7 @@ async function toggle(n: TreeNode) {
     collapseDescendants(n);
     n.expanded = false;
   }
-  if (isCurrentNode(fs, root, showHidden, request, n)) emit("dir-toggled", n.path, n.expanded);
+  if (isCurrentNode(fs, root, showHidden, request, n) && !n.expanded) emit("dir-toggled", n.path, false);
 }
 
 // expandDir 确保目录处于展开态(键盘 → 与拖拽悬停都用)。
@@ -430,7 +479,7 @@ function nodesFor(paths: Iterable<string>): TreeNode[] {
 // selectionItems 返回当前选中项的 { path, isDir },没有选中就退回焦点行。
 function selectionItems(): Array<{ path: string; isDir: boolean }> {
   const paths = selectedPaths.value.size ? selectedPaths.value : new Set(focusedPath.value ? [focusedPath.value] : []);
-  return nodesFor(paths).map((n) => ({ path: n.path, isDir: n.isDir }));
+  return nodesFor(paths).filter(n => !n.disabled).map((n) => ({ path: n.path, isDir: n.isDir }));
 }
 
 function selectOnly(path: string) {
@@ -444,6 +493,7 @@ function focusTree() {
 }
 
 function onRowClick(ev: MouseEvent, node: TreeNode) {
+  if (node.disabled) return;
   focusTree();
   if (ev.shiftKey && selectionAnchor.value) {
     selectedPaths.value = new Set(rangePaths(visibleRows.value, selectionAnchor.value, node.path));
@@ -462,7 +512,7 @@ function onRowClick(ev: MouseEvent, node: TreeNode) {
 }
 
 function onRowDblClick(_ev: MouseEvent, node: TreeNode) {
-  if (!node.isDir) emit("file-double-clicked", node.path);
+  if (!node.isDir && !node.disabled) emit("file-double-clicked", node.path);
 }
 
 // 内联新建/重命名的输入框就在树里,它的按键会冒泡上来。不挡住的话,
@@ -480,6 +530,9 @@ function onTreeKeydown(ev: KeyboardEvent) {
   const row = findRow(flat, focusedPath.value);
   const action = treeKeyAction(ev, row);
   if (!action) return;
+  if (!canMutate.value && ["rename", "delete", "copy", "cut", "paste", "duplicate"].includes(action.type)) return;
+  const node = findNode(rootNodes.value, focusedPath.value);
+  if (node?.disabled && ["open", "expand", "toggle", "rename"].includes(action.type)) return;
   ev.preventDefault();
   switch (action.type) {
     case "move": {
@@ -495,6 +548,7 @@ function onTreeKeydown(ev: KeyboardEvent) {
       return;
     }
     case "focus":
+      if (!findRow(flat, action.path)) return;
       selectOnly(action.path);
       scrollFocusIntoView();
       return;
@@ -535,7 +589,7 @@ function onTreeKeydown(ev: KeyboardEvent) {
       doCut();
       return;
     case "paste":
-      void doPaste(targetDirFor(findNode(rootNodes.value, focusedPath.value)));
+      void doPaste(nodeTargetDir(findNode(rootNodes.value, focusedPath.value)));
       return;
     case "duplicate":
       void doDuplicate();
@@ -553,8 +607,10 @@ function scrollFocusIntoView() {
 /* ------------------------------------------------------------ 右键菜单 */
 
 function openMenuFromNode(ev: MouseEvent, node: TreeNode, level: number) {
+  if (!canMutate.value) { ev.preventDefault(); return; }
   ev.preventDefault();
   ev.stopPropagation();
+  if (node.disabled) return;
   if (!selectedPaths.value.has(node.path)) selectOnly(node.path);
   menu.value = { x: ev.clientX, y: ev.clientY, node, level, shift: ev.shiftKey };
 }
@@ -562,6 +618,7 @@ function openMenuFromNode(ev: MouseEvent, node: TreeNode, level: number) {
 // 空白区右键 = 以项目根为目标。最外层新建文件的主入口就是这里
 // (以及树头部的两个按钮)。
 function openMenuFromBlank(ev: MouseEvent) {
+  if (!canMutate.value) { ev.preventDefault(); return; }
   ev.preventDefault();
   selectedPaths.value = new Set();
   focusedPath.value = "";
@@ -585,30 +642,31 @@ const menuItems = computed<Array<MenuItem | "sep">>(() => {
       { id: "cut", label: t("files.actions.cut"), test: "menu-cut" },
     );
   }
-  items.push({ id: "paste", label: t("files.actions.paste"), test: "menu-paste", disabled: !clipboardEntry.value });
+  items.push({ id: "paste", label: t("files.actions.paste"), test: "menu-paste", disabled: !canPaste.value });
   if (node) {
     items.push(
       { id: "duplicate", label: t("files.actions.duplicate"), test: "menu-duplicate" },
       "sep",
       { id: "rename", label: t("files.actions.rename"), test: "menu-rename" },
-      { id: "copyRelPath", label: t("files.actions.copyRelPath"), test: "menu-copy-rel-path" },
+      ...(!browseOnly.value ? [{ id: "copyRelPath", label: t("files.actions.copyRelPath"), test: "menu-copy-rel-path" }] : []),
       { id: "copyAbsPath", label: t("files.actions.copyAbsPath"), test: "menu-copy-abs-path" },
-      { id: "reveal", label: t("files.actions.reveal"), test: "menu-reveal" },
+      ...(!browseOnly.value ? [{ id: "reveal", label: t("files.actions.reveal"), test: "menu-reveal" }] : []),
       "sep",
       { id: "delete", label: t("files.actions.delete"), test: "menu-delete", danger: true },
     );
-  } else {
+  } else if (!browseOnly.value) {
     items.push("sep", { id: "reveal", label: t("files.actions.reveal"), test: "menu-reveal" });
   }
   return items;
 });
 
 async function onMenuAction(id: string) {
+  if (!canMutate.value) return;
   const anchor = menu.value;
   menu.value = null;
   if (!anchor) return;
   const node = anchor.node;
-  const dir = targetDirFor(node);
+  const dir = nodeTargetDir(node);
 
   switch (id) {
     case "newFile":
@@ -639,12 +697,14 @@ async function onMenuAction(id: string) {
       await copyText(node ? node.path : props.root);
       return;
     case "copyAbsPath": {
-      const abs = await runFsOp(() => props.fs.absPath(node ? node.path : props.root));
+      const abs = browseOnly.value ? (node ? node.path : props.root)
+        : await runFsOp(() => projectFS().absPath(node ? node.path : props.root));
       if (abs !== null) await copyText(abs);
       return;
     }
     case "reveal":
-      await runFsOp(() => props.fs.reveal(node ? node.path : props.root));
+      if (browseOnly.value) return;
+      await runFsOp(() => projectFS().reveal(node ? node.path : props.root));
       return;
     case "delete":
       requestDelete(nodesFor(selectedPaths.value.size ? selectedPaths.value : node ? [node.path] : []), anchor.shift);
@@ -663,59 +723,76 @@ async function copyText(text: string) {
 /* --------------------------------------------------------- 文件操作动作 */
 
 function doCopy() {
+  if (!canMutate.value) return;
   const items = selectionItems();
   if (!items.length) return;
-  fileClipboard.copy(props.fs.projectId, items);
+  clipboard.value.copy(sourceId(), items);
   cutPaths.value = new Set();
 }
 
 function doCut() {
+  if (!canMutate.value) return;
   const items = selectionItems();
   if (!items.length) return;
-  fileClipboard.cut(props.fs.projectId, items);
+  clipboard.value.cut(sourceId(), items);
   cutPaths.value = new Set(items.map((it) => it.path));
 }
 
 // applyOps 顺序执行一批拷贝/移动。后端返回实际写入的目标路径(同名会自动改名),
 // 同项目内的移动要把编辑器标签一起改过去。
 async function applyOps(ops: ReturnType<typeof planPaste>["ops"]): Promise<boolean> {
-  let ok = true;
-  for (const op of ops) {
-    const written = await runFsOp(() =>
-      op.mode === "cut"
-        ? props.fs.moveFrom(op.srcProjectId, op.srcPath, op.dstPath)
-        : props.fs.copyFrom(op.srcProjectId, op.srcPath, op.dstPath),
-    );
-    if (written === null) { ok = false; continue; }
-    if (op.mode === "cut" && op.srcProjectId === props.fs.projectId) {
-      emit("path-renamed", op.srcPath, written);
+  if (!canMutate.value) return false;
+  const bridge = operationsFS(), request = generation;
+  const remote = browseOnly.value, identity = sourceId();
+  const after = props.afterMutation;
+  const moving = ops.filter(op => op.mode === "cut").map(op => op.srcPath);
+  if (moving.length && !await allowMutation(moving, "move")) return false;
+  try {
+    let ok = true;
+    for (const op of ops) {
+      if (request !== generation || props.fs !== bridge) return false;
+      const written = await runFsOp(() =>
+        op.mode === "cut"
+          ? bridge.moveFrom(op.srcProjectId, op.srcPath, op.dstPath)
+          : bridge.copyFrom(op.srcProjectId, op.srcPath, op.dstPath),
+      );
+      if (written === null) { ok = false; continue; }
+      if (request !== generation || props.fs !== bridge) return false;
+      if (remote) {
+        await refreshDirectory(parentDir(written));
+        if (op.mode === "cut") await refreshDirectory(parentDir(op.srcPath));
+      }
+      if (request !== generation || props.fs !== bridge) return false;
+      if (op.mode === "cut" && op.srcProjectId === identity) emit("path-renamed", op.srcPath, written);
     }
-  }
-  return ok;
+    return ok;
+  } finally { if (moving.length) after?.(); }
 }
 
 async function doPaste(targetDir: string) {
-  const entry = fileClipboard.read();
-  if (!entry) return;
-  const { ops, error } = planPaste(entry, props.fs.projectId, targetDir);
+  if (!canMutate.value) return;
+  const entry = clipboard.value.read();
+  if (!entry || !canPaste.value) return;
+  const { ops, error } = planPaste(entry, sourceId(), targetDir);
   if (error) { showError(error); return; }
   if (!ops.length) return;
-  await applyOps(ops);
-  if (entry.mode === "cut") {
-    fileClipboard.clear();
+  const applied = await applyOps(ops);
+  if (applied && entry.mode === "cut") {
+    clipboard.value.clear();
     cutPaths.value = new Set();
   }
 }
 
 // doDuplicate 是「复制到原目录」,后端 UniqueName 负责生成「x copy」。
 async function doDuplicate() {
+  if (!canMutate.value) return;
   const items = selectionItems();
   if (!items.length) return;
   await applyOps(items.map((it) => ({
     mode: "copy" as const,
-    srcProjectId: props.fs.projectId,
+    srcProjectId: sourceId(),
     srcPath: it.path,
-    dstProjectId: props.fs.projectId,
+    dstProjectId: sourceId(),
     dstPath: it.path,
   })));
 }
@@ -723,27 +800,40 @@ async function doDuplicate() {
 /* ------------------------------------------------------------ 内联新建 */
 
 async function submitInline(name: string) {
+  if (!canMutate.value) return;
   const intent = inlineIntent.value;
   inlineIntent.value = null;
   if (!intent) return;
+  const bridge = operationsFS(), request = generation, remote = browseOnly.value;
+  const current = () => request === generation && props.fs === bridge;
   if (intent.kind === "newFile") {
     const path = joinPath(intent.parentPath, name);
-    const created = await runFsOp(() => props.fs.createFile(path));
-    if (created !== null) emit("file-clicked", path); // 新建后直接打开
+    const created = await runFsOp(() => bridge.createFile(path));
+    if (created !== null && current()) {
+      if (remote) await refreshDirectory(intent.parentPath);
+      if (current()) emit("file-clicked", path);
+    }
     return;
   }
   if (intent.kind === "newFolder") {
-    await runFsOp(() => props.fs.mkdir(joinPath(intent.parentPath, name)));
+    const created = await runFsOp(() => bridge.mkdir(joinPath(intent.parentPath, name)));
+    if (created !== null && current() && remote) await refreshDirectory(intent.parentPath);
     return;
   }
   const from = intent.node.path;
   const to = joinPath(parentDir(from), name);
-  if (from === to) return;
-  const renamed = await runFsOp(() => props.fs.rename(from, to));
-  if (renamed !== null) {
-    emit("path-renamed", from, to);
-    selectOnly(to);
-  }
+  const after = props.afterMutation;
+  if (from === to || !await allowMutation([from], "rename")) return;
+  try {
+    if (!current()) return;
+    const renamed = await runFsOp(() => bridge.rename(from, to));
+    if (renamed !== null && current()) {
+      if (remote) await refreshDirectory(parentDir(from));
+      if (!current()) return;
+      emit("path-renamed", from, to);
+      selectOnly(to);
+    }
+  } finally { after?.(); }
 }
 
 function cancelInline() { inlineIntent.value = null; }
@@ -751,35 +841,47 @@ function cancelInline() { inlineIntent.value = null; }
 /* ---------------------------------------------------------------- 删除 */
 
 function requestDelete(nodes: TreeNode[], hard: boolean) {
+  if (!canMutate.value) return;
+  nodes = nodes.filter(node => !node.disabled);
   if (!nodes.length) return;
-  deleteConfirm.value = { nodes, mode: hard ? "hard" : "trash" };
+  deleteConfirm.value = { nodes, mode: hard || browseOnly.value ? "hard" : "trash" };
 }
 
 async function resolveDeleteConfirm(id: string) {
+  if (!canMutate.value) return;
   const conf = deleteConfirm.value;
   deleteConfirm.value = null;
-  if (!conf || id === "cancel") return;
-  const failedToTrash: TreeNode[] = [];
-  for (const node of conf.nodes) {
-    if (id === "hard") {
-      const done = await runFsOp(() => props.fs.remove(node.path, node.isDir));
-      if (done !== null) emit("path-removed", node.path);
-      continue;
-    }
-    try {
-      await props.fs.trash(node.path);
-      emit("path-removed", node.path);
-    } catch (err) {
-      const msg = (typeof err === "string" ? err : (err as Error)?.message) ?? "";
-      if (msg.includes("no platform trash command available") || msg.includes("trash unavailable")) {
-        failedToTrash.push(node);
-      } else {
-        showError(msg || { code: "deleteFailed" });
+  const bridge = operationsFS(), request = generation, remote = browseOnly.value;
+  const after = props.afterMutation;
+  if (!conf || id === "cancel" || !await allowMutation(conf.nodes.map(n => n.path), "remove")) return;
+  const current = () => request === generation && props.fs === bridge;
+  try {
+    const failedToTrash: TreeNode[] = [];
+    for (const node of conf.nodes) {
+      if (!current()) return;
+      if (id === "hard") {
+        const done = await runFsOp(() => bridge.remove(node.path, node.isDir));
+        if (done !== null && current()) {
+          if (remote) await refreshDirectory(parentDir(node.path));
+          if (current()) emit("path-removed", node.path);
+        }
+        continue;
+      }
+      try {
+        await (bridge as FileSystemBridge).trash(node.path);
+        if (current()) emit("path-removed", node.path);
+      } catch (err) {
+        if (!current()) return;
+        const msg = (typeof err === "string" ? err : (err as Error)?.message) ?? "";
+        if (msg.includes("no platform trash command available") || msg.includes("trash unavailable")) {
+          failedToTrash.push(node);
+        } else {
+          showError(msg || { code: "deleteFailed" });
+        }
       }
     }
-  }
-  // 平台没有废纸篓时,用硬删确认再问一次。
-  if (failedToTrash.length) deleteConfirm.value = { nodes: failedToTrash, mode: "hard" };
+    if (failedToTrash.length && current()) deleteConfirm.value = { nodes: failedToTrash, mode: "hard" };
+  } finally { after?.(); }
 }
 
 const deleteTitle = computed(() => {
@@ -804,6 +906,7 @@ function deleteButtons(mode: "trash" | "hard") {
 /* ---------------------------------------------------------------- 拖拽 */
 
 function onDragStart(ev: DragEvent, node: TreeNode) {
+  if (!canMutate.value || node.disabled) { ev.preventDefault(); return; }
   if (!selectedPaths.value.has(node.path)) selectOnly(node.path);
   dragItems = selectionItems();
   ev.dataTransfer?.setData("text/plain", node.path);
@@ -813,20 +916,22 @@ function onDragStart(ev: DragEvent, node: TreeNode) {
 // 落点始终是一个目录:目录行落到自身,文件行落到它的父目录。
 // 父目录是根时不高亮具体某一行,改用根的虚线框。
 function onDragOverNode(ev: DragEvent, node: TreeNode) {
+  if (!canMutate.value) return;
   if (!dragItems.length) return;
   ev.preventDefault();
   ev.stopPropagation();
   if (ev.dataTransfer) ev.dataTransfer.dropEffect = "move";
-  const dir = targetDirFor(node);
+  const dir = nodeTargetDir(node);
   dropTarget.value = dir;
   rootDropActive.value = dir === props.root;
 }
 
 function onDragLeaveNode(_ev: DragEvent, node: TreeNode) {
-  if (dropTarget.value === targetDirFor(node)) dropTarget.value = "";
+  if (dropTarget.value === nodeTargetDir(node)) dropTarget.value = "";
 }
 
 function onDragOverRoot(ev: DragEvent) {
+  if (!canMutate.value) return;
   if (!dragItems.length) return;
   ev.preventDefault();
   if (ev.dataTransfer) ev.dataTransfer.dropEffect = "move";
@@ -839,7 +944,7 @@ function onDragLeaveRoot() { rootDropActive.value = false; }
 async function onDropOnNode(ev: DragEvent, node: TreeNode) {
   ev.preventDefault();
   ev.stopPropagation();
-  await performDrop(targetDirFor(node));
+  await performDrop(nodeTargetDir(node));
 }
 
 async function onDropOnRoot(ev: DragEvent) {
@@ -848,12 +953,13 @@ async function onDropOnRoot(ev: DragEvent) {
 }
 
 async function performDrop(targetDir: string) {
+  if (!canMutate.value) return;
   const items = dragItems;
   dragItems = [];
   dropTarget.value = "";
   rootDropActive.value = false;
   if (!items.length) return;
-  const { ops, error } = planDrop(items, props.fs.projectId, targetDir);
+  const { ops, error } = planDrop(items, sourceId(), targetDir);
   if (error) { showError(error); return; }
   if (!ops.length) return;
   await applyOps(ops);
@@ -869,6 +975,7 @@ function onDragEnd() {
 
 // 树头部的「新建」按钮走这里:目标固定是项目根,不依赖右键选中了什么。
 function startNewAtRoot(kind: "newFile" | "newFolder") {
+  if (!canMutate.value) return;
   inlineIntent.value = { kind, parentPath: props.root, parentLevel: 0 };
 }
 
@@ -879,12 +986,46 @@ const rootInlineIntent = computed(() => {
   return intent.parentPath === props.root ? intent : null;
 });
 
+async function refreshDirectory(path: string) {
+  const fs = props.fs, root = props.root, showHidden = props.showHidden, request = generation;
+  try {
+    await refreshChanged(fs, root, showHidden, request, path);
+  } catch (err) {
+    if (isCurrent(fs, root, showHidden, request)) showError(errorMessage(err));
+  }
+}
+
+async function refresh() {
+  const fs = props.fs, root = props.root, showHidden = props.showHidden, request = generation;
+  loading.value = true;
+  treeError.value = "";
+  try {
+    await refreshRoot(fs, root, showHidden, request);
+    // Parents refresh first so removed subtrees never start new reads.
+    async function refreshExpanded(nodes: TreeNode[]) {
+      for (const node of nodes) {
+        if (!isCurrent(fs, root, showHidden, request)) return;
+        if (!node.expanded) continue;
+        await refreshChanged(fs, root, showHidden, request, node.path);
+        await refreshExpanded(node.children ?? []);
+      }
+    }
+    if (isCurrent(fs, root, showHidden, request)) await refreshExpanded(rootNodes.value);
+  } catch (err) {
+    if (isCurrent(fs, root, showHidden, request)) showError(errorMessage(err));
+  } finally {
+    if (isCurrent(fs, root, showHidden, request)) loading.value = false;
+  }
+}
+
 defineExpose({
-  refresh: startGeneration,
+  refresh,
+  refreshDirectory,
+  selectPath: selectOnly,
   newFile: () => startNewAtRoot("newFile"),
   newFolder: () => startNewAtRoot("newFolder"),
   paste: () => doPaste(props.root),
-  hasClipboard: () => !!clipboardEntry.value,
+  hasClipboard: () => canMutate.value && canPaste.value,
 });
 </script>
 
@@ -894,6 +1035,7 @@ defineExpose({
     class="tree-wrap"
     tabindex="0"
     data-test="file-tree"
+    :aria-busy="loading"
     @click="closeMenu"
     @keydown="onTreeKeydown"
     @contextmenu.self="openMenuFromBlank"
@@ -902,6 +1044,8 @@ defineExpose({
     @drop="onDropOnRoot"
     @dragend="onDragEnd"
   >
+    <div v-if="loading" class="tree-status" role="status">{{ t("files.loading") }}</div>
+    <div v-if="!loading && !treeError && !rootNodes.length && emptyText" class="tree-status">{{ emptyText }}</div>
     <ul class="tree-root" :class="{ 'root-drop': rootDropActive }">
       <!-- 根级内联新建行。少了它,「在最外层新建文件」点了没有任何反应。 -->
       <li v-if="rootInlineIntent">
@@ -915,6 +1059,8 @@ defineExpose({
       <li v-for="n in rootNodes" :key="n.path">
         <FileTreeNode
           :node="n"
+          :can-drag="canMutate"
+          :disabled-title="disabledTitle"
           :level="0"
           :selected-paths="selectedPaths"
           :focused-path="focusedPath"
@@ -972,6 +1118,7 @@ defineExpose({
 </template>
 
 <style scoped>
+.tree-status { padding: 4px 10px; color: var(--ed-row-fg); font-size: var(--fs-sm); }
 .tree-wrap { position: relative; height: 100%; display: flex; flex-direction: column; outline: none; }
 .tree-root {
   list-style: none;
