@@ -1,39 +1,23 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>Rootyard</title>
+  <desc>A pale project folder with an integrated green run arrow on a forest-green rounded square.</desc>
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#101519"/>
-      <stop offset="1" stop-color="#06080b"/>
+    <linearGradient id="tile" x1="256" y1="0" x2="768" y2="1024" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#173C31"/>
+      <stop offset="1" stop-color="#091E19"/>
     </linearGradient>
-    <linearGradient id="live" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#4ade80"/>
-      <stop offset="1" stop-color="#10b981"/>
+    <linearGradient id="run" x1="608" y1="544" x2="816" y2="792" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#97F0BC"/>
+      <stop offset="1" stop-color="#42D392"/>
     </linearGradient>
-    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
-      <stop offset="0" stop-color="#34d399" stop-opacity=".75"/>
-      <stop offset="1" stop-color="#34d399" stop-opacity="0"/>
-    </radialGradient>
   </defs>
 
-  <!-- Rounded-square background (macOS ~22% corner) -->
-  <rect width="1024" height="1024" rx="224" fill="url(#bg)"/>
-  <rect x="8" y="8" width="1008" height="1008" rx="220" fill="none" stroke="rgba(255,255,255,.05)" stroke-width="8"/>
+  <rect width="1024" height="1024" rx="224" fill="url(#tile)"/>
+  <rect x="4" y="4" width="1016" height="1016" rx="220" fill="none" stroke="#FFFFFF" stroke-opacity=".08" stroke-width="8"/>
 
-  <!-- 3×3 grid of dots. Coordinates x8 from the 128px preview.
-       Position triplets: 272, 512, 752. Dot radius: 64. -->
-  <g fill="#3a4050">
-    <circle cx="272" cy="272" r="64"/>
-    <circle cx="512" cy="272" r="64"/>
-    <circle cx="272" cy="512" r="64"/>
-    <circle cx="752" cy="512" r="64"/>
-    <circle cx="272" cy="752" r="64"/>
-    <circle cx="512" cy="752" r="64"/>
-    <circle cx="752" cy="752" r="64"/>
-  </g>
-  <!-- Slightly brighter center dot (secondary state) -->
-  <circle cx="512" cy="512" r="64" fill="#4a5063"/>
+  <!-- The raised tab makes the local project directory recognizable. -->
+  <path fill="#EAF2E3" d="M272 248H416Q440 248 456 272L504 320H752Q808 320 808 376V512H712V416H312V680H552V776H272Q216 776 216 720V304Q216 248 272 248Z"/>
 
-  <!-- Live dot (top-right) with radial halo. -->
-  <circle cx="752" cy="272" r="176" fill="url(#glow)"/>
-  <circle cx="752" cy="272" r="64" fill="url(#live)"/>
-  <circle cx="752" cy="272" r="64" fill="none" stroke="rgba(255,255,255,.2)" stroke-width="4"/>
+  <!-- A run arrow occupies the open corner instead of a separate badge. -->
+  <path fill="url(#run)" d="M608 552Q608 540 620 547L816 660Q828 668 816 676L620 789Q608 796 608 784Z"/>
 </svg>

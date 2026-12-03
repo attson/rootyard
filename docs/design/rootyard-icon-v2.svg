@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>Rootyard</title>
+  <desc>A pale open courtyard with a green entrance path on a forest-green rounded square.</desc>
+  <defs>
+    <linearGradient id="tile" x1="256" y1="0" x2="768" y2="1024" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#173C31"/>
+      <stop offset="1" stop-color="#091E19"/>
+    </linearGradient>
+    <linearGradient id="entrance" x1="512" y1="512" x2="776" y2="776" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#97F0BC"/>
+      <stop offset="1" stop-color="#42D392"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1024" height="1024" rx="224" fill="url(#tile)"/>
+  <rect x="4" y="4" width="1016" height="1016" rx="220" fill="none" stroke="#FFFFFF" stroke-opacity=".08" stroke-width="8"/>
+
+  <!-- A broad, open enclosure leaves a clear courtyard at the center. -->
+  <path fill="#EAF2E3" d="M320 248H704Q776 248 776 320V464H648V376H376V648H464V776H320Q248 776 248 704V320Q248 248 320 248Z"/>
+
+  <!-- An orthogonal entrance connects the courtyard to the outer corner. -->
+  <path fill="url(#entrance)" d="M512 512H640V648H776V704Q776 776 704 776H512Z"/>
+</svg>

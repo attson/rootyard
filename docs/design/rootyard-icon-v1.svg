@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>Rootyard</title>
+  <desc>A pale geometric R with a green branching leg on a forest-green rounded square.</desc>
+  <defs>
+    <linearGradient id="tile" x1="256" y1="0" x2="768" y2="1024" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#173C31"/>
+      <stop offset="1" stop-color="#091E19"/>
+    </linearGradient>
+    <linearGradient id="branch" x1="510" y1="640" x2="758" y2="776" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#97F0BC"/>
+      <stop offset="1" stop-color="#42D392"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1024" height="1024" rx="224" fill="url(#tile)"/>
+  <rect x="4" y="4" width="1016" height="1016" rx="220" fill="none" stroke="#FFFFFF" stroke-opacity=".08" stroke-width="8"/>
+
+  <!-- One sturdy stem and an open counter keep the mark legible at small sizes. -->
+  <path fill="#EAF2E3" fill-rule="evenodd" d="M268 248H514C652 248 732 318 732 432C732 548 652 616 514 616H388V764Q388 776 376 776H256Q244 776 244 764V272Q244 248 268 248ZM388 376V488H508C562 488 588 469 588 432C588 395 562 376 508 376H388Z"/>
+
+  <!-- The separate diagonal turns the stem into an R and suggests a new branch. -->
+  <path fill="url(#branch)" d="M494 640H662L782 776H606Z"/>
+</svg>

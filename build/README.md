@@ -8,6 +8,20 @@ The structure is:
 * darwin - macOS specific files
 * windows - Windows specific files
 
+## Application icon
+
+`appicon.svg` is the editable Rootyard icon source. A pale project folder and green run arrow
+sit on a forest-green tile. Preserve the raised folder tab, 96-unit-wide frame, and the open
+corner around the arrow so the project-and-launch silhouette stays clear at small sizes.
+
+When changing it, update all exported assets together:
+
+- `appicon.png`: 1024 × 1024 RGBA PNG, used by Wails, Linux packages, and the tray.
+- `windows/icon.ico`: 16, 24, 32, 48, 64, 128, and 256 px frames for Windows and its installer.
+- `../site/docs/public/rootyard-icon.svg`: an identical copy of the SVG for the website favicon.
+
+The size and light/dark background reference is `../docs/design/rootyard-icon-preview.png`.
+
 ## Mac
 
 The `darwin` directory holds files specific to Mac builds.
