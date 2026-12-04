@@ -230,7 +230,13 @@ Applicable to `EnvironmentWorkspace.vue`, `components/environments/*`, and
    complete relationship lists and item actions; the drawer overlays rather than permanently consuming
    list width. Replacement requires explicit preset selection, and source deletion remains disabled
    until every referencing preset is selected. Settings, Skills and MCP expose the same Scan Resources action
-   and full-scope dialog. One confirmed action runs the Settings import first, refreshes the document
+   and full-scope dialog. Advanced options show the fixed `.agents/skills` and `.claude/skills` project
+   discovery paths as read-only Built-in rows, followed by ordered custom project-relative path inputs.
+   Add focuses the new input; remove is an icon action with a localized accessible name. Empty, absolute,
+   volume/UNC, dot/parent/empty-segment, globbed and duplicate drafts show a localized inline error and
+   disable scanning. Confirming saves scan roots, then persists the complete custom path list through the
+   revision-checked environment binding before starting either scan phase; a save error keeps the dialog
+   and draft open. One confirmed action then runs the Settings import first, refreshes the document
    revision, then runs Skill/MCP discovery; each phase retains its own result/error and a Settings failure
    does not suppress the native resource phase. After confirmation, the dialog remains open and transitions to an
    indeterminate progress view with Settings, Skills and MCP statuses, current path and processed/warning counts; completion
@@ -374,7 +380,8 @@ Applicable to `EnvironmentWorkspace.vue`, `components/environments/*`, and
     are hidden from normal rows; same-name content variants show a focusable warning with a tooltip and
     exact-version radios identified by version number (full hashes remain in tooltips/accessible labels).
     Presets select an exact Skill set; adding/removing choices is a config-only save. Scan dialogs automatically
-    include native and registered sources, offer extra folders and bounded depth under advanced options, then
+    include native and registered sources, offer extra folders, bounded depth and project Skill discovery
+    path editing under advanced options, then
     show results with candidate registration/Skill selection. Dialog, Skill, and Application Scope drawers trap keyboard focus, close with Escape,
     and restore focus to the activating control. Controls have translated accessible names.
     The Application Scope drawer overlays the full viewport independently of the target-list/diff grid;

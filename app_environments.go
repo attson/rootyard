@@ -127,6 +127,14 @@ func (a *App) GetEnvironmentDocument() (projectenv.Document, error) {
 	return a.envService.SyncProjectScopes(a.environmentContext(), scopes)
 }
 
+func (a *App) GetEnvironmentSkillDiscoveryPaths() (projectenv.SkillDiscoveryPathsView, error) {
+	return a.envService.GetSkillDiscoveryPaths(a.environmentContext())
+}
+
+func (a *App) SaveEnvironmentSkillDiscoveryPaths(request projectenv.SaveSkillDiscoveryPathsRequest) (projectenv.Document, error) {
+	return a.envService.SaveSkillDiscoveryPaths(a.environmentContext(), request)
+}
+
 func (a *App) SaveEnvironmentDefaults(request projectenv.SaveDefaultsRequest) (projectenv.Document, error) {
 	return a.envService.SaveDefaults(a.environmentContext(), request)
 }

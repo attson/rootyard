@@ -1502,6 +1502,7 @@ export namespace projectenv {
 	export class Config {
 	    settingFields?: SettingField[];
 	    launchEnvPresets?: LaunchEnvPreset[];
+	    skillDiscoveryPaths?: string[];
 	    version: number;
 	    resources: Resources;
 	    defaults: LayerConfig;
@@ -1517,6 +1518,7 @@ export namespace projectenv {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.settingFields = this.convertValues(source["settingFields"], SettingField);
 	        this.launchEnvPresets = this.convertValues(source["launchEnvPresets"], LaunchEnvPreset);
+	        this.skillDiscoveryPaths = source["skillDiscoveryPaths"];
 	        this.version = source["version"];
 	        this.resources = this.convertValues(source["resources"], Resources);
 	        this.defaults = this.convertValues(source["defaults"], LayerConfig);
@@ -2470,8 +2472,38 @@ export namespace projectenv {
 		    return a;
 		}
 	}
+	export class SaveSkillDiscoveryPathsRequest {
+	    revision: string;
+	    paths: string[];
+
+	    static createFrom(source: any = {}) {
+	        return new SaveSkillDiscoveryPathsRequest(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.revision = source["revision"];
+	        this.paths = source["paths"];
+	    }
+	}
 
 
+	export class SkillDiscoveryPathsView {
+	    revision: string;
+	    builtInPaths: string[];
+	    customPaths: string[];
+
+	    static createFrom(source: any = {}) {
+	        return new SkillDiscoveryPathsView(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.revision = source["revision"];
+	        this.builtInPaths = source["builtInPaths"];
+	        this.customPaths = source["customPaths"];
+	    }
+	}
 
 
 

@@ -447,6 +447,31 @@ test('mock pool scan roots persist selections and protect workspace records', as
   }
 })
 
+test('mock Skill discovery paths expose built-ins and persist custom paths by revision', async () => {
+  const initial = await mock.GetEnvironmentSkillDiscoveryPaths()
+  const originalPaths = structuredClone(initial.customPaths)
+  assert.deepEqual(initial.builtInPaths, ['.agents/skills', '.claude/skills'])
+
+  try {
+    const saved = await mock.SaveEnvironmentSkillDiscoveryPaths({
+      revision: initial.revision,
+      paths: ['tools/agent-skills'],
+    })
+    assert.deepEqual(await mock.GetEnvironmentSkillDiscoveryPaths(), {
+      revision: saved.revision,
+      builtInPaths: ['.agents/skills', '.claude/skills'],
+      customPaths: ['tools/agent-skills'],
+    })
+    await assert.rejects(
+      mock.SaveEnvironmentSkillDiscoveryPaths({ revision: initial.revision, paths: [] }),
+      /environment_stale/,
+    )
+  } finally {
+    const current = await mock.GetEnvironmentDocument()
+    await mock.SaveEnvironmentSkillDiscoveryPaths({ revision: current.revision, paths: originalPaths })
+  }
+})
+
 test('mock environment scans complete asynchronously and support cancellation', async () => {
   let finish
   const completion = new Promise((resolve) => { finish = resolve })

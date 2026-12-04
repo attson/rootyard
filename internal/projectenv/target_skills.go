@@ -12,17 +12,18 @@ import (
 // Repository status observes native skill metadata without importing artifacts,
 // resolving presets, or inspecting script bodies. Common roots are read once per batch.
 type availableSkillReader struct {
-	paths       TargetPaths
-	codexSource string
-	cache       map[string]availableSkillResult
+	paths        TargetPaths
+	codexSource  string
+	projectPaths []string
+	cache        map[string]availableSkillResult
 }
 type availableSkillResult struct {
 	skills []InstalledSkill
 	issues []Issue
 }
 
-func newAvailableSkillReader(paths TargetPaths, codexSource string) *availableSkillReader {
-	return &availableSkillReader{paths: paths, codexSource: codexSource, cache: map[string]availableSkillResult{}}
+func newAvailableSkillReader(paths TargetPaths, codexSource string, projectPaths []string) *availableSkillReader {
+	return &availableSkillReader{paths: paths, codexSource: codexSource, projectPaths: append([]string{}, projectPaths...), cache: map[string]availableSkillResult{}}
 }
 
 func (r *availableSkillReader) inspect(ctx context.Context, target ManagedTarget) ([]InstalledSkill, []Issue) {
@@ -42,8 +43,15 @@ func (r *availableSkillReader) inspect(ctx context.Context, target ManagedTarget
 		if !targetCapabilities(target).Available {
 			issues = append(issues, Issue{Code: ErrTargetUnavailable, Message: "managed directory is unavailable", Path: target.Path})
 		} else {
-			for _, root := range projectSkillRoots(target.Path) {
-				appendRoot(root, "project")
+			for _, source := range projectSkillSources(target.Path, r.projectPaths) {
+				found := r.readProject(ctx, source)
+				for _, skill := range found.skills {
+					if !seen[skill.Path] {
+						skills = append(skills, skill)
+						seen[skill.Path] = true
+					}
+				}
+				issues = append(issues, found.issues...)
 			}
 		}
 	}
@@ -60,7 +68,7 @@ func (r *availableSkillReader) inspect(ctx context.Context, target ManagedTarget
 
 // Nested working directories inherit project Skills up to their nearest repository
 // root. Plain registered directories do not inherit from unrelated parent folders.
-func projectSkillRoots(path string) []string {
+func projectSkillSources(path string, relativePaths []string) []projectSkillSource {
 	boundary := path
 	for current := path; ; current = filepath.Dir(current) {
 		if info, err := os.Lstat(filepath.Join(current, ".git")); err == nil && (info.IsDir() || info.Mode().IsRegular()) {
@@ -71,13 +79,27 @@ func projectSkillRoots(path string) []string {
 			break
 		}
 	}
-	roots := []string{}
+	sources := []projectSkillSource{}
 	for current := path; ; current = filepath.Dir(current) {
-		roots = append(roots, filepath.Join(current, ".agents", "skills"))
+		for _, relative := range relativePaths {
+			sources = append(sources, projectSkillSource{Root: current, Relative: relative})
+		}
 		if current == boundary {
-			return roots
+			return sources
 		}
 	}
+}
+
+func (r *availableSkillReader) readProject(ctx context.Context, source projectSkillSource) availableSkillResult {
+	location, err := resolveProjectSkillLocation(source.Root, source.Relative)
+	if errors.Is(err, os.ErrNotExist) {
+		return availableSkillResult{}
+	}
+	if err != nil {
+		path := filepath.Join(source.Root, filepath.FromSlash(source.Relative))
+		return availableSkillResult{issues: []Issue{skillScanIssue(path, err)}}
+	}
+	return r.read(ctx, location, "project")
 }
 
 func (r *availableSkillReader) read(ctx context.Context, location, scope string) availableSkillResult {

@@ -10,6 +10,9 @@ import (
 )
 
 func ValidateConfig(cfg Config) error {
+	if err := validateSkillDiscoveryPaths(cfg.SkillDiscoveryPaths); err != nil {
+		return err
+	}
 	if err := validateSettingFields(cfg); err != nil {
 		return newError(ErrInvalidEnvironment, "invalid setting fields", err.Error())
 	}

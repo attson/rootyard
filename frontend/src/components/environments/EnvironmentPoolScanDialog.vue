@@ -1,9 +1,10 @@
 <script setup>
-import { onBeforeUnmount, computed, ref, watch } from 'vue'
-import { CircleCheck, CircleDashed, CircleX, FolderPlus, LoaderCircle, Radar, SlidersHorizontal, Trash2, TriangleAlert, X } from 'lucide-vue-next'
+import { onBeforeUnmount, computed, nextTick, ref, watch } from 'vue'
+import { CircleCheck, CircleDashed, CircleX, FolderPlus, LoaderCircle, Plus, Radar, SlidersHorizontal, Trash2, TriangleAlert, X } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
 import { poolDisplayValue } from '../../toolPoolUi.js'
 import { activateDialogFocus } from '../../projectEnvironmentUi.js'
+import { validateSkillDiscoveryPaths } from '../../skillDiscoveryPathsUi.js'
 import AppButton from '../ui/AppButton.vue'
 import AppIcon from '../ui/AppIcon.vue'
 
@@ -27,6 +28,8 @@ const props = defineProps({
   saveRoots: { type: Function, required: true },
   deleteRoot: { type: Function, required: true },
   pickDirectory: { type: Function, required: true },
+  loadSkillDiscoveryPaths: { type: Function, default: async () => ({ builtInPaths: [], customPaths: [] }) },
+  saveSkillDiscoveryPaths: { type: Function, default: async () => undefined },
 })
 const emit = defineEmits(['scan', 'close'])
 const dialogRef = ref(null)
@@ -35,6 +38,10 @@ const phaseIcons = { pending: CircleDashed, running: LoaderCircle, complete: Cir
 const roots = ref([])
 const maxDepth = ref(3)
 const advancedOpen = ref(false)
+const builtInSkillPaths = ref([])
+const customSkillPaths = ref([])
+const customPathInputs = ref([])
+const skillPathValidation = computed(() => validateSkillDiscoveryPaths(customSkillPaths.value, builtInSkillPaths.value))
 const directoryTargets = computed(() => props.targets.filter((target) => target.kind === 'directory'))
 const selectedRoots = ref(new Set())
 const loading = ref(false)
@@ -42,7 +49,7 @@ const submitting = ref(false)
 const error = ref('')
 const canScan = computed(() => !loading.value && !submitting.value && !props.scanning && (
   props.resourceMode || roots.value.some((root) => root.available && selectedRoots.value.has(root.path))
-))
+) && (!props.resourceMode || skillPathValidation.value.valid))
 const dialogTitle = computed(() => props.runStarted
   ? t(props.scanning ? 'environments.resources.scanRun.progressTitle' : 'environments.resources.scanRun.resultTitle')
   : t('environments.pool.scanDialog.title'))
@@ -120,16 +127,34 @@ async function load() {
   maxDepth.value = 3
   advancedOpen.value = false
   try {
-    const loaded = normalizedRoots(await props.loadRoots())
+    const [loadedRoots, discoveryPaths] = await Promise.all([
+      props.loadRoots(),
+      props.resourceMode ? props.loadSkillDiscoveryPaths() : Promise.resolve(null),
+    ])
+    const loaded = normalizedRoots(loadedRoots)
     roots.value = loaded
     selectedRoots.value = new Set(loaded.filter((root) => root.selected).map((root) => root.path))
+    builtInSkillPaths.value = discoveryPaths?.builtInPaths ?? discoveryPaths?.BuiltInPaths ?? []
+    customSkillPaths.value = [...(discoveryPaths?.customPaths ?? discoveryPaths?.CustomPaths ?? [])]
   } catch (cause) {
     roots.value = []
     selectedRoots.value = new Set()
+    builtInSkillPaths.value = []
+    customSkillPaths.value = []
     error.value = String(cause?.message || cause || '')
   } finally {
     loading.value = false
   }
+}
+
+async function addSkillDiscoveryPath() {
+  customSkillPaths.value = [...customSkillPaths.value, '']
+  await nextTick()
+  customPathInputs.value.at(-1)?.focus()
+}
+
+function removeSkillDiscoveryPath(index) {
+  customSkillPaths.value = customSkillPaths.value.filter((_, candidate) => candidate !== index)
 }
 
 function toggleRoot(root) {
@@ -172,6 +197,7 @@ async function submit() {
   error.value = ''
   try {
     await props.saveRoots(roots.value.filter((root) => !root.oneTime).map((root) => ({ path: root.path, selected: selectedRoots.value.has(root.path) })))
+    if (props.resourceMode) await props.saveSkillDiscoveryPaths(skillPathValidation.value.paths)
     const selectedPaths = roots.value.filter((root) => root.available && selectedRoots.value.has(root.path)).map((root) => root.path)
     if (props.resourceMode) {
       const depth = Number(maxDepth.value)
@@ -213,7 +239,29 @@ onBeforeUnmount(() => releaseFocus())
           <template #icon><AppIcon :icon="SlidersHorizontal" :size="14" /></template>
           {{ t('environments.pool.scanDialog.advanced') }}
         </AppButton>
-        <label v-if="advancedOpen" class="pool-scan-depth">{{ t('environments.pool.scanDialog.depth') }}<input v-model.number="maxDepth" type="number" min="1" max="6" :disabled="scanning || submitting" :aria-label="t('environments.pool.scanDialog.depth')"></label>
+        <template v-if="advancedOpen">
+          <label class="pool-scan-depth">{{ t('environments.pool.scanDialog.depth') }}<input v-model.number="maxDepth" type="number" min="1" max="6" :disabled="scanning || submitting" :aria-label="t('environments.pool.scanDialog.depth')"></label>
+          <section class="skill-discovery-paths" :aria-label="t('environments.pool.scanDialog.skillPaths')">
+            <header>
+              <h3>{{ t('environments.pool.scanDialog.skillPaths') }}</h3>
+              <AppButton size="sm" :disabled="scanning || submitting" @click="addSkillDiscoveryPath">
+                <template #icon><AppIcon :icon="Plus" :size="14" /></template>
+                {{ t('environments.pool.scanDialog.addSkillPath') }}
+              </AppButton>
+            </header>
+            <div v-for="path in builtInSkillPaths" :key="`built-in-${path}`" class="skill-discovery-row built-in">
+              <code :title="path">{{ path }}</code>
+              <span>{{ t('environments.pool.scanDialog.builtIn') }}</span>
+            </div>
+            <div v-for="(path, index) in customSkillPaths" :key="index" class="skill-discovery-row">
+              <input ref="customPathInputs" v-model="customSkillPaths[index]" type="text" :disabled="scanning || submitting" :placeholder="t('environments.pool.scanDialog.skillPathPlaceholder')" :aria-label="t('environments.pool.scanDialog.customSkillPath', { number: index + 1 })">
+              <AppButton icon-only size="sm" :disabled="scanning || submitting" :title="t('environments.pool.scanDialog.removeSkillPath', { path })" :aria-label="t('environments.pool.scanDialog.removeSkillPath', { path })" @click="removeSkillDiscoveryPath(index)">
+                <template #icon><AppIcon :icon="Trash2" :size="14" /></template>
+              </AppButton>
+            </div>
+            <p v-if="skillPathValidation.error" class="pool-scan-error" role="alert">{{ t(`environments.pool.scanDialog.skillPathErrors.${skillPathValidation.error.code}`) }}</p>
+          </section>
+        </template>
       </div>
 
       <div class="pool-scan-roots" role="group" :aria-label="t('environments.pool.scanDialog.folders')">
@@ -346,6 +394,14 @@ onBeforeUnmount(() => releaseFocus())
 .pool-scan-advanced { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); font-size: var(--fs-sm); }
 .pool-scan-depth { min-width: 0; display: flex; align-items: center; gap: var(--space-3); }
 .pool-scan-depth input { width: 60px; min-width: 0; padding: var(--space-2); color: var(--text); background: var(--bg); border: 1px solid var(--border); }
+.skill-discovery-paths { width: 100%; min-width: 0; display: grid; gap: var(--space-3); padding-top: var(--space-4); border-top: 1px solid var(--border); }
+.skill-discovery-paths header { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.skill-discovery-paths h3 { margin: 0; font-size: var(--fs-sm); letter-spacing: 0; }
+.skill-discovery-row { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) 32px; align-items: center; gap: var(--space-3); }
+.skill-discovery-row.built-in { grid-template-columns: minmax(0, 1fr) auto; min-height: 32px; padding-inline: var(--space-3); background: var(--elevated); }
+.skill-discovery-row code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.skill-discovery-row span { color: var(--text-muted); font-size: var(--fs-xs); }
+.skill-discovery-row input { width: 100%; min-width: 0; height: 32px; padding: 0 var(--space-3); color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-sm); box-sizing: border-box; font: inherit; font-size: var(--fs-sm); }
 .pool-scan-backdrop { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; padding: var(--space-8); background: rgba(0, 0, 0, .48); }
 .pool-scan-dialog { width: min(620px, 100%); max-height: calc(100vh - 64px); overflow: auto; display: grid; gap: var(--space-6); padding: var(--space-8); border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow-lg); box-sizing: border-box; }
 .pool-scan-run-dialog { width: min(840px, 100%); }

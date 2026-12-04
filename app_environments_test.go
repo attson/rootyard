@@ -40,6 +40,38 @@ func TestEnvironmentAppDelegatesDocumentCRUD(t *testing.T) {
 	}
 }
 
+func TestEnvironmentAppPersistsSkillDiscoveryPaths(t *testing.T) {
+	app := newTestApp(t)
+	view, err := app.GetEnvironmentSkillDiscoveryPaths()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(view.BuiltInPaths, []string{".agents/skills", ".claude/skills"}) || len(view.CustomPaths) != 0 {
+		t.Fatalf("initial view = %+v", view)
+	}
+
+	doc, err := app.SaveEnvironmentSkillDiscoveryPaths(projectenv.SaveSkillDiscoveryPathsRequest{
+		Revision: view.Revision,
+		Paths:    []string{"tools\\agent-skills"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(doc.Config.SkillDiscoveryPaths, []string{"tools/agent-skills"}) || doc.Revision == view.Revision {
+		t.Fatalf("saved document = %+v", doc)
+	}
+	view, err = app.GetEnvironmentSkillDiscoveryPaths()
+	if err != nil || view.Revision != doc.Revision || !reflect.DeepEqual(view.CustomPaths, []string{"tools/agent-skills"}) {
+		t.Fatalf("persisted view = %+v, %v", view, err)
+	}
+	if _, err := app.SaveEnvironmentSkillDiscoveryPaths(projectenv.SaveSkillDiscoveryPathsRequest{
+		Revision: view.Revision + "-stale",
+		Paths:    []string{"another/path"},
+	}); !projectenv.IsCode(err, projectenv.ErrEnvironmentStale) {
+		t.Fatalf("stale save error = %v", err)
+	}
+}
+
 // Break: returning the pre-sync document makes the first user edit stale and hides registered projects.
 func TestAppEnvironmentDocumentSyncsProjects(t *testing.T) {
 	app := newTestApp(t)

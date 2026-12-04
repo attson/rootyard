@@ -30,6 +30,7 @@ import {
   EstimateEnvironmentTokens,
   GetEnvironmentDocument,
   GetEnvironmentPoolScanRoots,
+  GetEnvironmentSkillDiscoveryPaths,
   GetEnvironmentState,
   IgnoreEnvironmentPoolItem,
   OpenEnvironmentSkillArtifact,
@@ -41,6 +42,7 @@ import {
   SaveEnvironmentSettingFields,
   SaveEnvironmentPoolItem,
   SaveEnvironmentPoolScanRoots,
+  SaveEnvironmentSkillDiscoveryPaths,
   SaveEnvironmentPreset,
   SaveEnvironmentRule,
   StartEnvironmentPoolScan,
@@ -402,6 +404,14 @@ function savePoolScanRoots(roots) {
   return SaveEnvironmentPoolScanRoots(roots)
 }
 
+function loadSkillDiscoveryPaths() {
+  return GetEnvironmentSkillDiscoveryPaths()
+}
+
+function saveSkillDiscoveryPaths(paths) {
+  return acceptDocumentMutation(() => SaveEnvironmentSkillDiscoveryPaths({ revision: document.value.revision, paths }))
+}
+
 function deletePoolScanRoot(path) {
   return DeleteEnvironmentPoolScanRoot(path)
 }
@@ -646,6 +656,8 @@ onUnmounted(() => {
         :skill-scan-error="skillScanErrorMessage"
         :load-scan-roots="loadPoolScanRoots"
         :save-scan-roots="savePoolScanRoots"
+        :load-skill-discovery-paths="loadSkillDiscoveryPaths"
+        :save-skill-discovery-paths="saveSkillDiscoveryPaths"
         :delete-scan-root="deletePoolScanRoot"
         :pick-scan-root="pickPoolScanRoot"
         :scan-summary="poolScanSummary"

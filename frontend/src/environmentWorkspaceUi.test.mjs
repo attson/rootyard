@@ -101,6 +101,7 @@ async function mountResourceWorkspace(overrides = {}, { realResourcePool = false
   const skillFileBrowser = await import('./skillFileBrowser.js')
   const toolPresetUi = await import('./toolPresetUi.js')
   const toolPoolUi = await import('./toolPoolUi.js')
+  const skillDiscoveryPathsUi = await import('./skillDiscoveryPathsUi.js')
   const { compileComponent, mountVueComponent } = await import('./testUtils/vueComponentHarness.mjs')
   const en = (await import('./i18n/messages/en.js')).default
   const zhCN = (await import('./i18n/messages/zh-CN.js')).default
@@ -111,8 +112,10 @@ async function mountResourceWorkspace(overrides = {}, { realResourcePool = false
     CancelEnvironmentScan: () => true,
     GetEnvironmentPoolScanRoots: async () => [{ path: '/retry-root', available: true, selected: true }],
     SaveEnvironmentPoolScanRoots: async () => {},
+    GetEnvironmentSkillDiscoveryPaths: async () => ({ revision: 'rev-1', builtInPaths: ['.agents/skills', '.claude/skills'], customPaths: [] }),
     ...overrides,
   }
+  if (!overrides.SaveEnvironmentSkillDiscoveryPaths) wails.SaveEnvironmentSkillDiscoveryPaths = async () => wails.GetEnvironmentDocument()
   const child = vue.defineComponent({ props: ['document'], setup: (props) => () => vue.h('div', {}, props.document?.config.resources.skills.map((skill) => skill.name).join(',')) })
   const deps = { vue, 'vue-i18n': { useI18n }, 'lucide-vue-next': icons,
     '../../../wailsjs/go/main/App': wails, '../../../wailsjs/runtime/runtime': { EventsOn: (key, fn) => events.set(key, fn), EventsOff: (key) => events.delete(key) },
@@ -123,7 +126,7 @@ async function mountResourceWorkspace(overrides = {}, { realResourcePool = false
     async function compileActual(url) {
       if (cache.has(url.href)) return cache.get(url.href)
       const source = await readFile(url, 'utf8')
-      const dependencies = { vue, 'vue-i18n': { useI18n }, 'lucide-vue-next': icons, '../../settingFields.js': settingFields, '../../dialogFocus.js': dialogFocus, '../../tokenEstimateUi.js': tokenEstimateUi, '../../projectEnvironmentUi.js': ui, '../../skillFileBrowser.js': skillFileBrowser, '../../toolPresetUi.js': toolPresetUi, '../../toolPoolUi.js': toolPoolUi, '../../../wailsjs/go/main/App': wails, '../../../wailsjs/runtime/runtime': { BrowserOpenURL() {} } }
+      const dependencies = { vue, 'vue-i18n': { useI18n }, 'lucide-vue-next': icons, '../../settingFields.js': settingFields, '../../dialogFocus.js': dialogFocus, '../../tokenEstimateUi.js': tokenEstimateUi, '../../projectEnvironmentUi.js': ui, '../../skillFileBrowser.js': skillFileBrowser, '../../skillDiscoveryPathsUi.js': skillDiscoveryPathsUi, '../../toolPresetUi.js': toolPresetUi, '../../toolPoolUi.js': toolPoolUi, '../../../wailsjs/go/main/App': wails, '../../../wailsjs/runtime/runtime': { BrowserOpenURL() {} } }
       for (const [, dependency] of source.matchAll(/import \w+ from '([^']+\.vue)'/g)) dependencies[dependency] = await compileActual(new URL(dependency, url))
       const component = compileComponent(source, dependencies)
       cache.set(url.href, component)
@@ -208,6 +211,26 @@ test('unified resource scan runs settings before Skills with the refreshed revis
     assert.deepEqual(host.state.poolScanSummary, poolImport)
     assert.deepEqual(host.state.resourceScanResult, skillResult)
     assert.equal(host.state.unifiedResourceScan, null)
+  } finally { host.unmount() }
+})
+
+test('skill discovery path save updates the document before a unified resource scan', async () => {
+  const saves = [], poolScans = []
+  const { host } = await mountResourceWorkspace({
+    SaveEnvironmentSkillDiscoveryPaths: async (request) => {
+      saves.push(request)
+      return { revision: 'rev-2', config: { skillDiscoveryPaths: request.paths, resources: { skills: [] } } }
+    },
+    StartEnvironmentPoolScan: async (...args) => { poolScans.push(args); return 'settings-scan' },
+  })
+  try {
+    await host.state.saveSkillDiscoveryPaths(['tools/agent-skills'])
+    assert.deepEqual(saves, [{ revision: 'rev-1', paths: ['tools/agent-skills'] }])
+    assert.equal(host.state.document.revision, 'rev-2')
+    assert.deepEqual(host.state.document.config.skillDiscoveryPaths, ['tools/agent-skills'])
+
+    await host.state.startUnifiedResourceScan({ roots: ['/workspace'], targetIds: [], maxDepth: 3 })
+    assert.deepEqual(poolScans, [[['/workspace'], 'rev-2']])
   } finally { host.unmount() }
 })
 

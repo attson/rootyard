@@ -17,6 +17,8 @@ const props = defineProps({
   estimateTokens: { type: Function, default: null },
   loadScanRoots: { type: Function, required: true },
   saveScanRoots: { type: Function, required: true },
+  loadSkillDiscoveryPaths: { type: Function, required: true },
+  saveSkillDiscoveryPaths: { type: Function, required: true },
   deleteScanRoot: { type: Function, required: true },
   pickScanRoot: { type: Function, required: true },
   scanning: { type: Boolean, default: false },
@@ -234,7 +236,7 @@ function togglePackage(id) {
         <p v-if="errorMessage" class="resource-error" role="alert">{{ errorMessage }}</p>
       </div>
     </div>
-    <EnvironmentPoolScanDialog :setting-fields="document.config.settingFields" :open="scanOpen" resource-mode :run-started="scanStarted" :targets="document.config.targets" :settings="document.config.resources.settings" :scanning="scanning" :phases="scanPhases" :progress="scanProgress" :settings-result="settingsScanResult" :skill-result="resourceScanResult" :settings-error="settingsScanError" :skill-error="skillScanError" :load-roots="loadScanRoots" :save-roots="saveScanRoots" :delete-root="deleteScanRoot" :pick-directory="pickScanRoot" @scan="scan" @close="closeScan" />
+    <EnvironmentPoolScanDialog :setting-fields="document.config.settingFields" :open="scanOpen" resource-mode :run-started="scanStarted" :targets="document.config.targets" :settings="document.config.resources.settings" :scanning="scanning" :phases="scanPhases" :progress="scanProgress" :settings-result="settingsScanResult" :skill-result="resourceScanResult" :settings-error="settingsScanError" :skill-error="skillScanError" :load-roots="loadScanRoots" :save-roots="saveScanRoots" :delete-root="deleteScanRoot" :pick-directory="pickScanRoot" :load-skill-discovery-paths="loadSkillDiscoveryPaths" :save-skill-discovery-paths="saveSkillDiscoveryPaths" @scan="scan" @close="closeScan" />
     <EnvironmentSkillDrawer v-if="kind === 'skill' && selected" :skill="selected" :token-state="tokenStates[selected.id]" :retry-tokens="loadTokenEstimates" :skill-package="selectedPackage" :usage="selected.usage" :read-skill-file="readSkillFile" :open-skill-artifact="openSkillArtifact" @close="selectedID = ''" />
   </section>
 </template>

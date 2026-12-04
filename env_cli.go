@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 
 	"rootyard/internal/projectenv"
@@ -100,7 +101,7 @@ func parseEnvironmentGlobalFlags(args []string) (string, bool, []string, error) 
 
 func validateEnvironmentCommandShape(args []string) error {
 	switch args[0] {
-	case "defaults", "preset", "rule":
+	case "defaults", "preset", "rule", "resource":
 		if len(args) < 2 {
 			return envUsage(args[0] + " subcommand required")
 		}
@@ -108,6 +109,7 @@ func validateEnvironmentCommandShape(args []string) error {
 			"defaults": {"get": true, "set": true},
 			"preset":   {"list": true, "get": true, "set": true, "clone": true, "delete": true},
 			"rule":     {"list": true, "get": true, "set": true, "delete": true},
+			"resource": {"scan": true},
 		}
 		if !allowed[args[0]][args[1]] {
 			return envUsage("unknown " + args[0] + " subcommand: " + args[1])
@@ -128,6 +130,8 @@ func dispatchEnvironmentCLI(ctx context.Context, service *projectenv.Service, ar
 		return runEnvironmentPreset(ctx, service, args[1:])
 	case "rule":
 		return runEnvironmentRule(ctx, service, args[1:])
+	case "resource":
+		return runEnvironmentResource(ctx, service, args[1:])
 	case "scan":
 		return runEnvironmentScan(ctx, service, args[1:])
 	case "resolve":
@@ -393,6 +397,45 @@ func runEnvironmentScan(ctx context.Context, service *projectenv.Service, args [
 		index = next
 	}
 	return service.Scan(ctx, projectenv.ScanRequest{RuleIDs: ruleIDs}, nil)
+}
+
+func runEnvironmentResource(ctx context.Context, service *projectenv.Service, args []string) (any, error) {
+	if len(args) == 0 || args[0] != "scan" {
+		return nil, envUsage("resource scan subcommand required")
+	}
+	request := projectenv.ResourceScanRequest{}
+	for index := 1; index < len(args); index++ {
+		switch args[index] {
+		case "--include-user":
+			request.IncludeUser = true
+		case "--root", "--target", "--max-depth":
+			value, next, err := requiredEnvironmentValue(args, index)
+			if err != nil {
+				return nil, err
+			}
+			switch args[index] {
+			case "--root":
+				request.Roots = append(request.Roots, value)
+			case "--target":
+				request.TargetIDs = append(request.TargetIDs, value)
+			case "--max-depth":
+				depth, err := strconv.Atoi(value)
+				if err != nil || depth < 1 || depth > 6 {
+					return nil, envUsage("--max-depth must be an integer from 1 to 6")
+				}
+				request.MaxDepth = depth
+			}
+			index = next
+		default:
+			return nil, envUsage("unknown resource scan argument: " + args[index])
+		}
+	}
+	doc, err := service.GetDocument(ctx)
+	if err != nil {
+		return nil, err
+	}
+	request.Revision = doc.Revision
+	return service.ScanResources(ctx, request, nil)
 }
 
 func runEnvironmentResolve(ctx context.Context, service *projectenv.Service, args []string) (any, error) {

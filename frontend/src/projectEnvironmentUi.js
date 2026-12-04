@@ -260,6 +260,7 @@ export function normalizeEnvironmentDocument(document = {}) {
     revision: valueFor(document, 'revision', 'Revision', ''),
     config: {
       version: 3,
+      skillDiscoveryPaths: JSON.parse(JSON.stringify(valueFor(config, 'skillDiscoveryPaths', 'SkillDiscoveryPaths', []) || [])),
       ...(valueFor(config, 'settingFields', 'SettingFields', null) != null ? { settingFields: JSON.parse(JSON.stringify(valueFor(config, 'settingFields', 'SettingFields', []))) } : {}),
       resources: {
         settings,

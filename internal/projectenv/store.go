@@ -156,6 +156,9 @@ func emptyConfig() Config {
 }
 
 func normalizeConfigCollections(cfg *Config) {
+	if cfg.SkillDiscoveryPaths == nil {
+		cfg.SkillDiscoveryPaths = []string{}
+	}
 	if cfg.Resources.Settings == nil {
 		cfg.Resources.Settings = []PoolItem{}
 	}
