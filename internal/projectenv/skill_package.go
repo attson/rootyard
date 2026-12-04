@@ -8,7 +8,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -17,6 +19,7 @@ import (
 
 const (
 	larkSkillPackageSource         = "cli:lark-cli"
+	larkSkillPackageLockLimit      = 1 << 20
 	skillPackageCommandOutputLimit = 1 << 20
 	skillPackageCommandTimeout     = 3 * time.Second
 )
@@ -35,6 +38,18 @@ type recognizedSkillPackage struct {
 }
 
 type skillPackageCommand func(context.Context, string, ...string) ([]byte, error)
+type skillPackageLockReader func(context.Context) ([]byte, error)
+
+type larkSkillLockEntry struct {
+	Source          string `json:"source"`
+	SourceType      string `json:"sourceType"`
+	SourceURL       string `json:"sourceUrl"`
+	SkillFolderHash string `json:"skillFolderHash,omitempty"`
+	SourceBaseURL   string `json:"sourceBaseUrl"`
+	WellKnownDigest string `json:"wellKnownDigest,omitempty"`
+	InstalledAt     string `json:"installedAt,omitempty"`
+	UpdatedAt       string `json:"updatedAt,omitempty"`
+}
 
 func stableSkillPackageID(source string) string {
 	sum := sha256.Sum256([]byte(source))
@@ -94,6 +109,50 @@ func parseLarkSkillPackage(versionOutput, catalogOutput []byte) (recognizedSkill
 	}, nil
 }
 
+func parseLarkSkillLock(data []byte) (recognizedSkillPackage, bool, error) {
+	const sourceBaseURL = "https://open.feishu.cn/lark-cli/skills/regular"
+	var lock struct {
+		Version   int                           `json:"version"`
+		Skills    map[string]larkSkillLockEntry `json:"skills"`
+		Dismissed map[string]json.RawMessage    `json:"dismissed"`
+	}
+	if err := decodeStrictJSON(data, &lock); err != nil {
+		return recognizedSkillPackage{}, false, fmt.Errorf("parse lark-cli Skill lock: %w", err)
+	}
+	if lock.Version != 3 {
+		return recognizedSkillPackage{}, false, fmt.Errorf("unsupported lark-cli Skill lock version %d", lock.Version)
+	}
+	if lock.Skills == nil {
+		return recognizedSkillPackage{}, false, fmt.Errorf("lark-cli Skill lock requires a skills object")
+	}
+	members := []recognizedSkillPackageMember{}
+	for name, entry := range lock.Skills {
+		officialURLPrefix := sourceBaseURL + "/.well-known/agent-skills/"
+		candidate := entry.Source == "open.feishu.cn" || entry.SourceBaseURL == sourceBaseURL || strings.HasPrefix(entry.SourceURL, officialURLPrefix)
+		if !candidate {
+			continue
+		}
+		if skillLinkName(name) != name {
+			return recognizedSkillPackage{}, false, fmt.Errorf("lark-cli Skill lock contains an unsafe member name %q", name)
+		}
+		wantURL := sourceBaseURL + "/.well-known/agent-skills/" + name + ".tar.gz"
+		if entry.Source != "open.feishu.cn" || entry.SourceType != "well-known" || entry.SourceBaseURL != sourceBaseURL || entry.SourceURL != wantURL {
+			return recognizedSkillPackage{}, false, fmt.Errorf("lark-cli Skill lock contains an unverified official member %q", name)
+		}
+		members = append(members, recognizedSkillPackageMember{Name: name})
+	}
+	if len(members) == 0 {
+		return recognizedSkillPackage{}, false, nil
+	}
+	sort.Slice(members, func(i, j int) bool { return members[i].Name < members[j].Name })
+	return recognizedSkillPackage{
+		ID:      stableSkillPackageID(larkSkillPackageSource),
+		Name:    "Lark CLI",
+		Source:  larkSkillPackageSource,
+		Members: members,
+	}, true, nil
+}
+
 func recognizeLarkSkillPackage(ctx context.Context, lookPath func(string) (string, error), run skillPackageCommand) (recognizedSkillPackage, bool, error) {
 	executable, err := lookPath("lark-cli")
 	if errors.Is(err, exec.ErrNotFound) {
@@ -122,8 +181,51 @@ func recognizeLarkSkillPackage(ctx context.Context, lookPath func(string) (strin
 	return result, true, nil
 }
 
-func larkSkillPackageCatalog(ctx context.Context) ([]recognizedSkillPackage, []Issue) {
-	result, found, err := recognizeLarkSkillPackage(ctx, exec.LookPath, runSkillPackageCommand)
+func recognizeLarkSkillPackageWithFallback(ctx context.Context, lookPath func(string) (string, error), run skillPackageCommand, readLock skillPackageLockReader) (recognizedSkillPackage, bool, error) {
+	result, found, err := recognizeLarkSkillPackage(ctx, lookPath, run)
+	if err != nil || found {
+		return result, found, err
+	}
+	data, err := readLock(ctx)
+	if errors.Is(err, os.ErrNotExist) {
+		return recognizedSkillPackage{}, false, nil
+	}
+	if err != nil {
+		return recognizedSkillPackage{}, false, fmt.Errorf("read lark-cli Skill lock: %w", err)
+	}
+	return parseLarkSkillLock(data)
+}
+
+func readLarkSkillLock(ctx context.Context, path string) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if !filepath.IsAbs(path) || filepath.Base(path) != ".skill-lock.json" {
+		return nil, fmt.Errorf("invalid lark-cli Skill lock path")
+	}
+	parent, err := openSkillAbsoluteDir(filepath.Dir(path))
+	if err != nil {
+		return nil, err
+	}
+	defer parent.Close()
+	data, err := readSkillArtifact(parent, filepath.Base(path), larkSkillPackageLockLimit)
+	if err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return data, nil
+}
+
+func larkSkillPackageCatalog(ctx context.Context, lockPath string) ([]recognizedSkillPackage, []Issue) {
+	return larkSkillPackageCatalogWith(ctx, lockPath, exec.LookPath, runSkillPackageCommand)
+}
+
+func larkSkillPackageCatalogWith(ctx context.Context, lockPath string, lookPath func(string) (string, error), run skillPackageCommand) ([]recognizedSkillPackage, []Issue) {
+	result, found, err := recognizeLarkSkillPackageWithFallback(ctx, lookPath, run, func(ctx context.Context) ([]byte, error) {
+		return readLarkSkillLock(ctx, lockPath)
+	})
 	if err != nil {
 		return nil, []Issue{{
 			Code:    ErrScanWarning,

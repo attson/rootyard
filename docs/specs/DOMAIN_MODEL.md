@@ -265,8 +265,10 @@ in `resources.skillPackages`; immutable Skill content remains stored and publish
 `resources.skills` and `environment-resources/skills/<id>/`.
 
 Rootyard creates verified package relationships only from built-in authoritative recognizers. Recognizers
-use the fixed read-only Lark CLI catalog (`cli:lark-cli`), the marked Codex bundled `.system` container
-(`codex:system`), and explicitly enabled Codex plugin caches (`codex-plugin:<plugin>@<marketplace>`).
+use the fixed read-only Lark CLI catalog, with the Lark CLI installation lock as the user-scope fallback
+when the executable is absent from the desktop process path (`cli:lark-cli`), the marked Codex bundled
+`.system` container (`codex:system`), and explicitly enabled Codex plugin caches
+(`codex-plugin:<plugin>@<marketplace>`).
 Codex plugin packages are recognized only after the selected cache version and manifest identity are
 validated. Prefixes, descriptions, timestamps, shared dependencies, and commands declared inside a Skill
 never establish package identity. A failed recognizer preserves the last verified relationship.

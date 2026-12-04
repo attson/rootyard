@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -46,6 +47,50 @@ func scanCodexPlugin(t *testing.T, s *Service, marketplace, plugin, version stri
 		scanSkill(t, filepath.Join(root, "skills"), folder, name)
 	}
 	return root
+}
+
+func larkLockFixture(name string) string {
+	return fmt.Sprintf(`{"version":3,"skills":{%q:{"source":"open.feishu.cn","sourceType":"well-known","sourceUrl":"https://open.feishu.cn/lark-cli/skills/regular/.well-known/agent-skills/%s.tar.gz","sourceBaseUrl":"https://open.feishu.cn/lark-cli/skills/regular"}},"dismissed":{}}`, name, name)
+}
+
+func TestResourceScanRecognizesLarkPackageFromLockWithoutCLI(t *testing.T) {
+	s, doc := targetTestService(t)
+	scanSkill(t, s.store.targetPaths.UserSkills, "lark-task", "lark-task")
+	lockPath := filepath.Join(filepath.Dir(s.store.targetPaths.UserSkills), ".skill-lock.json")
+	artifactWrite(t, filepath.Dir(lockPath), filepath.Base(lockPath), larkLockFixture("lark-task"), 0o600)
+	s.skillPackageCatalog = func(ctx context.Context) ([]recognizedSkillPackage, []Issue) {
+		return larkSkillPackageCatalogWith(ctx, lockPath,
+			func(string) (string, error) { return "", exec.ErrNotFound },
+			func(context.Context, string, ...string) ([]byte, error) { t.Fatal("ran missing CLI"); return nil, nil },
+		)
+	}
+
+	result := scanResources(t, s, ResourceScanRequest{Revision: doc.Revision, IncludeUser: true})
+	if len(result.Imported) != 1 || len(result.SkillPackages) != 1 || len(result.Warnings) != 0 {
+		t.Fatalf("scan = %+v", result)
+	}
+	pkg := result.SkillPackages[0]
+	if pkg.Source != larkSkillPackageSource || pkg.Version != "" || len(pkg.Members) != 1 || pkg.Members[0].Name != "lark-task" || pkg.Members[0].SkillID != result.Imported[0].ID {
+		t.Fatalf("Lark package = %+v", pkg)
+	}
+}
+
+func TestResourceScanKeepsImportWhenLarkLockIsMalformed(t *testing.T) {
+	s, doc := targetTestService(t)
+	scanSkill(t, s.store.targetPaths.UserSkills, "local", "local")
+	lockPath := filepath.Join(filepath.Dir(s.store.targetPaths.UserSkills), ".skill-lock.json")
+	artifactWrite(t, filepath.Dir(lockPath), filepath.Base(lockPath), `{broken`, 0o600)
+	s.skillPackageCatalog = func(ctx context.Context) ([]recognizedSkillPackage, []Issue) {
+		return larkSkillPackageCatalogWith(ctx, lockPath,
+			func(string) (string, error) { return "", exec.ErrNotFound },
+			func(context.Context, string, ...string) ([]byte, error) { t.Fatal("ran missing CLI"); return nil, nil },
+		)
+	}
+
+	result := scanResources(t, s, ResourceScanRequest{Revision: doc.Revision, IncludeUser: true})
+	if len(result.Imported) != 1 || result.Imported[0].Name != "local" || len(result.SkillPackages) != 0 || len(result.Warnings) != 1 || result.Warnings[0].Key != larkSkillPackageSource {
+		t.Fatalf("scan = %+v", result)
+	}
 }
 
 // Break: treating native built-in paths as directory roots or ignoring selected targets loses scopes.
