@@ -335,6 +335,10 @@ func TestEnvironmentTargetCandidateAcceptance(t *testing.T) {
 	if err != nil || len(scan.Candidates) != 1 {
 		t.Fatalf("scan = %+v, %v", scan, err)
 	}
+	doc, err = app.GetEnvironmentDocument()
+	if err != nil {
+		t.Fatal(err)
+	}
 	doc, err = app.AcceptEnvironmentTargetCandidate(projectenv.AcceptTargetCandidateRequest{Revision: doc.Revision, CandidateID: scan.Candidates[0].ID, SkillPaths: []string{scan.Candidates[0].Skills[0].Path}, Name: "Review"})
 	if err != nil || len(doc.Config.Targets) != 3 || len(doc.Config.Resources.Skills) != 1 {
 		t.Fatalf("accept = %+v, %v", doc, err)
@@ -443,6 +447,10 @@ func TestEnvironmentSkillReadAndOpenUseAuthoritativeArtifacts(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, ".agents", "skills", "review", "SKILL.md"), "---\nname: review\n---\nExact bytes.\n")
 	scan, err := app.envService.ScanResources(context.Background(), projectenv.ResourceScanRequest{Revision: doc.Revision, Roots: []string{root}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err = app.GetEnvironmentDocument()
 	if err != nil {
 		t.Fatal(err)
 	}

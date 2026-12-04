@@ -860,6 +860,42 @@ export namespace projectenv {
 	}
 
 
+	export class AvailableSkillTokenEstimate {
+	    skillId: string;
+	    name: string;
+	    contentHash: string;
+	    entryTokens: number;
+	    bodyTokens: number;
+	    additionalTokens: number;
+	    textFiles: number;
+	    skippedFiles: number;
+	    complete: boolean;
+	    error?: string;
+	    path: string;
+	    scope: string;
+	    description: string;
+
+	    static createFrom(source: any = {}) {
+	        return new AvailableSkillTokenEstimate(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.skillId = source["skillId"];
+	        this.name = source["name"];
+	        this.contentHash = source["contentHash"];
+	        this.entryTokens = source["entryTokens"];
+	        this.bodyTokens = source["bodyTokens"];
+	        this.additionalTokens = source["additionalTokens"];
+	        this.textFiles = source["textFiles"];
+	        this.skippedFiles = source["skippedFiles"];
+	        this.complete = source["complete"];
+	        this.error = source["error"];
+	        this.path = source["path"];
+	        this.scope = source["scope"];
+	        this.description = source["description"];
+	    }
+	}
 
 	export class TextEdit {
 	    start: number;
@@ -983,6 +1019,20 @@ export namespace projectenv {
 		    return a;
 		}
 	}
+	export class ClientTokenEstimate {
+	    tool: string;
+	    configTokens: number;
+
+	    static createFrom(source: any = {}) {
+	        return new ClientTokenEstimate(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.tool = source["tool"];
+	        this.configTokens = source["configTokens"];
+	    }
+	}
 	export class ClonePresetRequest {
 	    revision: string;
 	    id: string;
@@ -1000,6 +1050,8 @@ export namespace projectenv {
 	    }
 	}
 	export class ManagedTarget {
+	    pendingSkillImport?: boolean;
+	    tools?: Record<string, ToolConfiguration>;
 	    id: string;
 	    kind: string;
 	    path: string;
@@ -1015,6 +1067,8 @@ export namespace projectenv {
 
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.pendingSkillImport = source["pendingSkillImport"];
+	        this.tools = this.convertValues(source["tools"], ToolConfiguration, true);
 	        this.id = source["id"];
 	        this.kind = source["kind"];
 	        this.path = source["path"];
@@ -1044,6 +1098,7 @@ export namespace projectenv {
 		}
 	}
 	export class Rule {
+	    tools?: Record<string, ToolConfiguration>;
 	    id: string;
 	    name: string;
 	    path: string;
@@ -1059,6 +1114,7 @@ export namespace projectenv {
 
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.tools = this.convertValues(source["tools"], ToolConfiguration, true);
 	        this.id = source["id"];
 	        this.name = source["name"];
 	        this.path = source["path"];
@@ -1088,6 +1144,8 @@ export namespace projectenv {
 		}
 	}
 	export class Preset {
+	    launchEnv: Record<string, string> | null;
+	    tools?: Record<string, ToolConfiguration>;
 	    id: string;
 	    name: string;
 	    description?: string;
@@ -1101,6 +1159,8 @@ export namespace projectenv {
 
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.launchEnv = source["launchEnv"];
+	        this.tools = this.convertValues(source["tools"], ToolConfiguration, true);
 	        this.id = source["id"];
 	        this.name = source["name"];
 	        this.description = source["description"];
@@ -1127,7 +1187,60 @@ export namespace projectenv {
 		    return a;
 		}
 	}
+	export class ToolConnection {
+	    apiKey?: string;
+	    token?: string;
+	    baseUrl?: string;
+
+	    static createFrom(source: any = {}) {
+	        return new ToolConnection(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.apiKey = source["apiKey"];
+	        this.token = source["token"];
+	        this.baseUrl = source["baseUrl"];
+	    }
+	}
+	export class ToolConfiguration {
+	    poolItemIds?: Record<string, string>;
+	    connection?: ToolConnection;
+	    settings: Record<string, any>;
+	    mcpServerIds: string[];
+
+	    static createFrom(source: any = {}) {
+	        return new ToolConfiguration(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.poolItemIds = source["poolItemIds"];
+	        this.connection = this.convertValues(source["connection"], ToolConnection);
+	        this.settings = source["settings"];
+	        this.mcpServerIds = source["mcpServerIds"];
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class LayerConfig {
+	    tools?: Record<string, ToolConfiguration>;
 	    presetId?: string;
 	    git?: Record<string, FieldIntent>;
 	    codex?: Record<string, FieldIntent>;
@@ -1138,6 +1251,7 @@ export namespace projectenv {
 
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.tools = this.convertValues(source["tools"], ToolConfiguration, true);
 	        this.presetId = source["presetId"];
 	        this.git = this.convertValues(source["git"], FieldIntent, true);
 	        this.codex = this.convertValues(source["codex"], FieldIntent, true);
@@ -1281,7 +1395,36 @@ export namespace projectenv {
 	        this.updatedAt = source["updatedAt"];
 	    }
 	}
+	export class MCPServer {
+	    id: string;
+	    name: string;
+	    transport: string;
+	    command?: string;
+	    args?: string[];
+	    env?: Record<string, string>;
+	    url?: string;
+	    headers?: Record<string, string>;
+	    description?: string;
+
+	    static createFrom(source: any = {}) {
+	        return new MCPServer(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.transport = source["transport"];
+	        this.command = source["command"];
+	        this.args = source["args"];
+	        this.env = source["env"];
+	        this.url = source["url"];
+	        this.headers = source["headers"];
+	        this.description = source["description"];
+	    }
+	}
 	export class Resources {
+	    mcpServers?: MCPServer[];
 	    settings: PoolItem[];
 	    ignoredSettings: IgnoredPoolItem[];
 	    skills: SkillResource[];
@@ -1293,6 +1436,7 @@ export namespace projectenv {
 
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.mcpServers = this.convertValues(source["mcpServers"], MCPServer);
 	        this.settings = this.convertValues(source["settings"], PoolItem);
 	        this.ignoredSettings = this.convertValues(source["ignoredSettings"], IgnoredPoolItem);
 	        this.skills = this.convertValues(source["skills"], SkillResource);
@@ -1317,7 +1461,47 @@ export namespace projectenv {
 		    return a;
 		}
 	}
+	export class LaunchEnvPreset {
+	    id: string;
+	    name: string;
+	    env: Record<string, string>;
+
+	    static createFrom(source: any = {}) {
+	        return new LaunchEnvPreset(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.env = source["env"];
+	    }
+	}
+	export class SettingField {
+	    adapter: string;
+	    key: string;
+	    type: string;
+	    enabled: boolean;
+	    sensitive: boolean;
+	    custom: boolean;
+
+	    static createFrom(source: any = {}) {
+	        return new SettingField(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.adapter = source["adapter"];
+	        this.key = source["key"];
+	        this.type = source["type"];
+	        this.enabled = source["enabled"];
+	        this.sensitive = source["sensitive"];
+	        this.custom = source["custom"];
+	    }
+	}
 	export class Config {
+	    settingFields?: SettingField[];
+	    launchEnvPresets?: LaunchEnvPreset[];
 	    version: number;
 	    resources: Resources;
 	    defaults: LayerConfig;
@@ -1331,6 +1515,8 @@ export namespace projectenv {
 
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.settingFields = this.convertValues(source["settingFields"], SettingField);
+	        this.launchEnvPresets = this.convertValues(source["launchEnvPresets"], LaunchEnvPreset);
 	        this.version = source["version"];
 	        this.resources = this.convertValues(source["resources"], Resources);
 	        this.defaults = this.convertValues(source["defaults"], LayerConfig);
@@ -1356,6 +1542,20 @@ export namespace projectenv {
 		    }
 		    return a;
 		}
+	}
+	export class DeleteLaunchEnvPresetRequest {
+	    revision: string;
+	    id: string;
+
+	    static createFrom(source: any = {}) {
+	        return new DeleteLaunchEnvPresetRequest(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.revision = source["revision"];
+	        this.id = source["id"];
+	    }
 	}
 	export class DeletePoolItemRequest {
 	    revision: string;
@@ -1528,6 +1728,22 @@ export namespace projectenv {
 	    }
 	}
 
+	export class ImportToolMCPServersRequest {
+	    revision: string;
+	    targetId: string;
+	    tool: string;
+
+	    static createFrom(source: any = {}) {
+	        return new ImportToolMCPServersRequest(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.revision = source["revision"];
+	        this.targetId = source["targetId"];
+	        this.tool = source["tool"];
+	    }
+	}
 	export class InstalledSkill {
 	    name: string;
 	    description: string;
@@ -1550,6 +1766,8 @@ export namespace projectenv {
 	        this.packageId = source["packageId"];
 	    }
 	}
+
+
 
 
 
@@ -2015,6 +2233,7 @@ export namespace projectenv {
 		}
 	}
 	export class SaveDefaultsRequest {
+	    tools?: Record<string, ToolConfiguration>;
 	    revision: string;
 	    presetId?: string;
 	    git?: Record<string, FieldIntent>;
@@ -2026,10 +2245,61 @@ export namespace projectenv {
 
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.tools = this.convertValues(source["tools"], ToolConfiguration, true);
 	        this.revision = source["revision"];
 	        this.presetId = source["presetId"];
 	        this.git = this.convertValues(source["git"], FieldIntent, true);
 	        this.codex = this.convertValues(source["codex"], FieldIntent, true);
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class SaveLaunchEnvPresetRequest {
+	    revision: string;
+	    id?: string;
+	    name: string;
+	    env: Record<string, string>;
+
+	    static createFrom(source: any = {}) {
+	        return new SaveLaunchEnvPresetRequest(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.revision = source["revision"];
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.env = source["env"];
+	    }
+	}
+	export class SaveMCPServerRequest {
+	    revision: string;
+	    server: MCPServer;
+
+	    static createFrom(source: any = {}) {
+	        return new SaveMCPServerRequest(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.revision = source["revision"];
+	        this.server = this.convertValues(source["server"], MCPServer);
 	    }
 
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -2075,6 +2345,8 @@ export namespace projectenv {
 	    }
 	}
 	export class SavePresetRequest {
+	    launchEnv?: Record<string, string> | null;
+	    tools?: Record<string, ToolConfiguration>;
 	    revision: string;
 	    id?: string;
 	    name?: string;
@@ -2089,6 +2361,8 @@ export namespace projectenv {
 
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.launchEnv = source["launchEnv"];
+	        this.tools = this.convertValues(source["tools"], ToolConfiguration, true);
 	        this.revision = source["revision"];
 	        this.id = source["id"];
 	        this.name = source["name"];
@@ -2117,6 +2391,7 @@ export namespace projectenv {
 		}
 	}
 	export class SaveRuleRequest {
+	    tools?: Record<string, ToolConfiguration>;
 	    revision: string;
 	    id?: string;
 	    name?: string;
@@ -2133,6 +2408,7 @@ export namespace projectenv {
 
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.tools = this.convertValues(source["tools"], ToolConfiguration, true);
 	        this.revision = source["revision"];
 	        this.id = source["id"];
 	        this.name = source["name"];
@@ -2162,11 +2438,74 @@ export namespace projectenv {
 		    return a;
 		}
 	}
+	export class SaveSettingFieldsRequest {
+	    revision: string;
+	    fields: SettingField[];
+
+	    static createFrom(source: any = {}) {
+	        return new SaveSettingFieldsRequest(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.revision = source["revision"];
+	        this.fields = this.convertValues(source["fields"], SettingField);
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 
 
 
 
 
+
+	export class SkillTokenEstimate {
+	    skillId: string;
+	    name: string;
+	    contentHash: string;
+	    entryTokens: number;
+	    bodyTokens: number;
+	    additionalTokens: number;
+	    textFiles: number;
+	    skippedFiles: number;
+	    complete: boolean;
+	    error?: string;
+
+	    static createFrom(source: any = {}) {
+	        return new SkillTokenEstimate(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.skillId = source["skillId"];
+	        this.name = source["name"];
+	        this.contentHash = source["contentHash"];
+	        this.entryTokens = source["entryTokens"];
+	        this.bodyTokens = source["bodyTokens"];
+	        this.additionalTokens = source["additionalTokens"];
+	        this.textFiles = source["textFiles"];
+	        this.skippedFiles = source["skippedFiles"];
+	        this.complete = source["complete"];
+	        this.error = source["error"];
+	    }
+	}
 
 
 	export class StateDocument {
@@ -2294,6 +2633,58 @@ export namespace projectenv {
 	        this.targetIds = source["targetIds"];
 	    }
 	}
+	export class TargetTokenEstimate {
+	    source?: string;
+	    targetId: string;
+	    presetId: string;
+	    managed: boolean;
+	    skillCount: number;
+	    entryTokens: number;
+	    bodyTokens: number;
+	    additionalTokens: number;
+	    configTokens: number;
+	    complete: boolean;
+	    clients: ClientTokenEstimate[];
+	    warnings: string[];
+
+	    static createFrom(source: any = {}) {
+	        return new TargetTokenEstimate(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.source = source["source"];
+	        this.targetId = source["targetId"];
+	        this.presetId = source["presetId"];
+	        this.managed = source["managed"];
+	        this.skillCount = source["skillCount"];
+	        this.entryTokens = source["entryTokens"];
+	        this.bodyTokens = source["bodyTokens"];
+	        this.additionalTokens = source["additionalTokens"];
+	        this.configTokens = source["configTokens"];
+	        this.complete = source["complete"];
+	        this.clients = this.convertValues(source["clients"], ClientTokenEstimate);
+	        this.warnings = source["warnings"];
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class TargetView {
 	    target: ManagedTarget;
 	    capabilities: TargetCapabilities;
@@ -2333,7 +2724,258 @@ export namespace projectenv {
 		}
 	}
 
+	export class TokenEstimateRequest {
+	    scope?: string;
+	    revision?: string;
+	    skillIds?: string[];
+	    targetId?: string;
+
+	    static createFrom(source: any = {}) {
+	        return new TokenEstimateRequest(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.scope = source["scope"];
+	        this.revision = source["revision"];
+	        this.skillIds = source["skillIds"];
+	        this.targetId = source["targetId"];
+	    }
+	}
+	export class TokenEstimateResult {
+	    revision: string;
+	    method: string;
+	    skills: SkillTokenEstimate[];
+	    target?: TargetTokenEstimate;
+	    availableSkills?: AvailableSkillTokenEstimate[];
+
+	    static createFrom(source: any = {}) {
+	        return new TokenEstimateResult(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.revision = source["revision"];
+	        this.method = source["method"];
+	        this.skills = this.convertValues(source["skills"], SkillTokenEstimate);
+	        this.target = this.convertValues(source["target"], TargetTokenEstimate);
+	        this.availableSkills = this.convertValues(source["availableSkills"], AvailableSkillTokenEstimate);
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class ToolFileResult {
+	    path: string;
+	    status: string;
+	    error?: string;
+
+	    static createFrom(source: any = {}) {
+	        return new ToolFileResult(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.status = source["status"];
+	        this.error = source["error"];
+	    }
+	}
+	export class ToolApplyResult {
+	    id: string;
+	    targetId: string;
+	    tool: string;
+	    files: ToolFileResult[];
+	    status: string;
+
+	    static createFrom(source: any = {}) {
+	        return new ToolApplyResult(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.targetId = source["targetId"];
+	        this.tool = source["tool"];
+	        this.files = this.convertValues(source["files"], ToolFileResult);
+	        this.status = source["status"];
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+
+
+	export class ToolFilePlan {
+	    createdParents?: string[];
+	    path: string;
+	    beforeFingerprint: string;
+	    beforeExists: boolean;
+	    beforeMode: number;
+	    beforeContent: string;
+	    afterContent: string;
+
+	    static createFrom(source: any = {}) {
+	        return new ToolFilePlan(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.createdParents = source["createdParents"];
+	        this.path = source["path"];
+	        this.beforeFingerprint = source["beforeFingerprint"];
+	        this.beforeExists = source["beforeExists"];
+	        this.beforeMode = source["beforeMode"];
+	        this.beforeContent = source["beforeContent"];
+	        this.afterContent = source["afterContent"];
+	    }
+	}
+
+	export class ToolPlan {
+	    environment?: Record<string, string>;
+	    ruleId?: string;
+	    id: string;
+	    revision: string;
+	    targetId: string;
+	    presetId: string;
+	    tool: string;
+	    files: ToolFilePlan[];
+	    blockers: Issue[];
+
+	    static createFrom(source: any = {}) {
+	        return new ToolPlan(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.environment = source["environment"];
+	        this.ruleId = source["ruleId"];
+	        this.id = source["id"];
+	        this.revision = source["revision"];
+	        this.targetId = source["targetId"];
+	        this.presetId = source["presetId"];
+	        this.tool = source["tool"];
+	        this.files = this.convertValues(source["files"], ToolFilePlan);
+	        this.blockers = this.convertValues(source["blockers"], Issue);
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class ToolHistoryEntry {
+	    ruleId?: string;
+	    id: string;
+	    targetId: string;
+	    presetId: string;
+	    tool: string;
+	    createdAt: string;
+	    status: string;
+	    files: ToolFileResult[];
+	    rolledBack: boolean;
+	    plan: ToolPlan;
+
+	    static createFrom(source: any = {}) {
+	        return new ToolHistoryEntry(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.ruleId = source["ruleId"];
+	        this.id = source["id"];
+	        this.targetId = source["targetId"];
+	        this.presetId = source["presetId"];
+	        this.tool = source["tool"];
+	        this.createdAt = source["createdAt"];
+	        this.status = source["status"];
+	        this.files = this.convertValues(source["files"], ToolFileResult);
+	        this.rolledBack = source["rolledBack"];
+	        this.plan = this.convertValues(source["plan"], ToolPlan);
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+
+	export class ToolPlanRequest {
+	    ruleId?: string;
+	    targetId: string;
+	    presetId: string;
+	    tool: string;
+
+	    static createFrom(source: any = {}) {
+	        return new ToolPlanRequest(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.ruleId = source["ruleId"];
+	        this.targetId = source["targetId"];
+	        this.presetId = source["presetId"];
+	        this.tool = source["tool"];
+	    }
+	}
 	export class UpdateTargetRequest {
+	    tools?: Record<string, ToolConfiguration>;
 	    revision: string;
 	    id: string;
 	    name?: string;
@@ -2347,6 +2989,7 @@ export namespace projectenv {
 
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.tools = this.convertValues(source["tools"], ToolConfiguration, true);
 	        this.revision = source["revision"];
 	        this.id = source["id"];
 	        this.name = source["name"];

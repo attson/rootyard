@@ -14,12 +14,13 @@ type AddTargetRequest struct {
 }
 
 type UpdateTargetRequest struct {
-	Revision string   `json:"revision"`
-	ID       string   `json:"id"`
-	Name     *string  `json:"name,omitempty"`
-	PresetID *string  `json:"presetId,omitempty"`
-	Git      FieldMap `json:"git,omitempty"`
-	Codex    FieldMap `json:"codex,omitempty"`
+	Tools    map[string]ToolConfiguration `json:"tools,omitempty"`
+	Revision string                       `json:"revision"`
+	ID       string                       `json:"id"`
+	Name     *string                      `json:"name,omitempty"`
+	PresetID *string                      `json:"presetId,omitempty"`
+	Git      FieldMap                     `json:"git,omitempty"`
+	Codex    FieldMap                     `json:"codex,omitempty"`
 }
 
 type DeleteTargetRequest struct {
@@ -96,6 +97,9 @@ func (s *Service) UpdateTarget(ctx context.Context, request UpdateTargetRequest)
 					return newError(ErrInvalidEnvironment, "built-in targets cannot be renamed", request.ID)
 				}
 				target.Name = *request.Name
+			}
+			if request.Tools != nil {
+				target.Tools = cloneToolConfigurations(request.Tools)
 			}
 			if request.PresetID != nil {
 				target.PresetID = *request.PresetID

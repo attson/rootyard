@@ -2,6 +2,12 @@
 
 ## Document Goal
 
+Environment keeps four sidebar destinations: Resource Pool, Presets, Directory Rules and Repository Status.
+MCP belongs in Resource Pool; ENV belongs in Presets → Fields beside Git/Codex; native tool apply/history
+belongs in Directory Rules → AI tools / MCP. The per-command ENV selector,
+tool Preset editor, exact native file preview/application and recovery flow follow
+`ENVIRONMENT_TOOLS.md`. Their forms use the same tokens, generated bindings and bilingual copy.
+
 This file constrains frontend structure, visual language, and interaction behavior for the Vue desktop
 app. It is intentionally operational, not marketing-oriented.
 
@@ -70,6 +76,19 @@ Applicable to all styled components and to the embedded site demo.
 4. Use `lucide-vue-next` icons inside controls when an icon exists.
 
 Reference implementation: `frontend/src/styles/*`, `components/ui/*`.
+
+#### Content tab active state
+
+Horizontal content tabs use the ContainerPanel Logs/Files strip as their visual reference: transparent
+background, muted inactive text, normal text and a 2px accent underline for the active item. Hover
+brightens text; keyboard focus has an explicit outline; disabled tabs remain visibly unavailable.
+Active tabs do not add a filled surface, rounded frame, inset shadow or font-weight change.
+
+Reuse `.app-tabs` from `frontend/src/styles/tabNavigation.css` for Project Logs/Files and Environment
+resource kinds, active/ignored status, Preset sections, client fields, rule sections and drawer/dialog
+tabs. The shared stylesheet owns button states; component styles own strip placement and spacing.
+Tabs wrap at compact widths without clipping focus indicators. Top-level navigation, selected list
+rows and form mode toggles retain their respective interaction patterns.
 
 The VitePress home demo imports the same tokens and theme files. Its page-level `html[data-theme]`
 bridge is specified in `SITE.md`; frontend components should not special-case VitePress.
@@ -201,7 +220,7 @@ Applicable to `EnvironmentWorkspace.vue`, `components/environments/*`, and
 3. Normalization, pool identity/filter/usage/conflict helpers, Git/Codex field editing, validation,
    status filtering, canonical-target selection, plan/result summaries, and stale/conflict detection
    stay pure in `projectEnvironmentUi.js` with `node:test` coverage.
-4. The Resource Pool has a keyboard-accessible Settings/Skills kind filter. Settings provide active/ignored
+4. The Resource Pool has a keyboard-accessible Settings/Skills/MCP kind filter. Settings provide active/ignored
    tabs, search and adapter/field/usage filters,
    create/copy/edit/delete/ignore/restore controls, manual local import, live preset/directory usage,
    multi-select add-to-preset, and in-use replacement. Conflicting selections for one adapter/field
@@ -210,14 +229,26 @@ Applicable to `EnvironmentWorkspace.vue`, `components/environments/*`, and
    scannable without opening details. Clicking a row opens a right-side detail drawer containing the
    complete relationship lists and item actions; the drawer overlays rather than permanently consuming
    list width. Replacement requires explicit preset selection, and source deletion remains disabled
-   until every referencing preset is selected. Settings and Skills expose the same Scan Resources action
+   until every referencing preset is selected. Settings, Skills and MCP expose the same Scan Resources action
    and full-scope dialog. One confirmed action runs the Settings import first, refreshes the document
-   revision, then runs Skill discovery; each phase retains its own result/error and a Settings failure
-   does not suppress the Skill phase. After confirmation, the dialog remains open and transitions to an
-   indeterminate two-phase progress view with the current path and processed/warning counts; completion
+   revision, then runs Skill/MCP discovery; each phase retains its own result/error and a Settings failure
+   does not suppress the native resource phase. After confirmation, the dialog remains open and transitions to an
+   indeterminate progress view with Settings, Skills and MCP statuses, current path and processed/warning counts; completion
    replaces progress with a non-confirming preview of added/existing/ignored/invalid Settings, imported or
-   existing Skills, pending Application Scopes, and warnings. The Skill list includes its metadata description as a
-   dedicated ellipsized column with the full value available as a tooltip.
+   existing Skills/MCP, pending Application Scopes, and warnings. The Skill list includes its metadata description as a
+   dedicated ellipsized column with the full value available as a tooltip. Skill rows also show a local
+   Token estimate; their detail drawer shows entry, body, optional additional text and total inline beside the Skill title.
+   Token quantities use explicit K/M suffixes (one decimal at most), independent of locale; hover and
+   accessible labels retain the full localized integer. Unknown/loading states stay distinct from zero. Repository
+   details show native Skill estimates inline at Current configuration → Skills, using the shared compact
+   breakdown beside the Available Skills heading and per-path entry counts. There is no separate
+   Repository Token tab or row action. Loading/error/incomplete estimates are distinct from measured
+   zero; revision or observation changes invalidate old responses. Hover text explains the local method
+   and optional additional-file scope without a separate explanatory panel. MCP follows the same full-width
+   toolbar/table pattern with name, description, transport, command/URL and distinct Preset reference counts.
+   Add and row selection open a right-side editor drawer with bounded scrolling, focus trapping and
+   focus restoration; pending mutations disable dismissal. It has no permanent split editor or separate
+   native-import action. On compact screens, secondary table columns hide and the drawer fills available width.
 5. Preset Git/Codex `set` editors select exact adapter/field pool references and can create a matching
    item inline; Global Defaults and Directory Rules keep concrete value editors. Replacement and
    add-to-preset saves show that repository files were not applied.
@@ -254,13 +285,26 @@ Applicable to `EnvironmentWorkspace.vue`, `components/environments/*`, and
    It shows actual native configuration readability, last application, status totals/filters and a navigation badge.
    Its read-only inspection API never resolves pending rules or Presets. Git values include native inheritance
    with per-value origins; Codex values are explicitly directory-local. Missing local fields are not rule drift.
+   Repository Status supports List / Directory tree views from a compact toolbar switch using the shared
+   Container-style active underline. List is the default; the browser remembers this presentation
+   preference independently of environment configuration. The tree derives parents only from registered
+   directory paths, compresses single-child ancestor chains, retains registered parent repositories,
+   and preserves each repository's status, capabilities, latest application and details action. Directory
+   disclosures are keyboard buttons with expanded states, counts and full-path tooltips. Tree repository
+   rows show one name line with the full path on hover; only List view repeats the path below the name. Branches start
+   expanded and retain folding while switching views. Search/status filters preserve matching ancestors
+   and automatically reveal matching branches without erasing prior folding. No additional filesystem
+   scans or configuration mutations occur when switching views. Windows drives and UNC roots remain separate.
    Repository rows expose one View details action with the same right inset as the toolbar. Repository
    details use a wider read-only drawer (up to 860px; full width on compact screens), with the repository
    identity above keyboard-accessible Current configuration / Application history tabs. Current
    configuration opens by default; switching tabs preserves loaded observations and recovery history.
    Current configuration has a vertical Git/Codex/Skills selector showing one type at a time, with native
    counts, accessible selected states and arrow-key navigation. Git/Codex use observed snapshots only;
-   Skills retain scope groups. Verified Skill Packages are collapsed disclosure groups with package name,
+   Skills retain scope groups. Reveal-values is a compact action on the selected provider heading and
+   appears only for actual displayed sensitive fields; switching provider or observation resets reveal.
+   It occupies no standalone row and is absent from Skills and Git identity-only snapshots. Native
+   Codex configuration Token counts stay separate at its provider heading. Verified Skill Packages are collapsed disclosure groups with package name,
    known version and the actual available member count, followed by standalone Skills. A member appears
    once per actual path and scope; missing catalog entries are never shown as installed. Package membership
    comes from the native observation API, not frontend name-prefix guesses. Skills show two-line description summaries
@@ -284,7 +328,7 @@ Applicable to `EnvironmentWorkspace.vue`, `components/environments/*`, and
    The right pane shows one selected directory's changes with current/action/after columns. Empty providers
    are hidden; file diffs and Skill artifact details are expandable. Navigation/filtering never alters the
    exact plans applied or implicitly selects a subset of application destinations.
-7. Preset, Global Defaults, and Directory Rule field areas use compact `Git` and `Codex` sub-tabs.
+7. Preset, Global Defaults, and Directory Rule field areas use compact `Git`, `Codex`, `Claude Code`, and `Antigravity (agy)` sub-tabs; Presets also expose `ENV`. Tabs wrap within compact layouts.
    Model/reasoning controls accept non-empty free-form values; fixed Codex enums use selects.
    Selected segmented options use semantic selection colors and a bottom indicator in both themes.
    Defaults/Rule editors expand Preset pool references for display and show inherited values with their
@@ -309,15 +353,23 @@ Applicable to `EnvironmentWorkspace.vue`, `components/environments/*`, and
    grid replaces saved proportions and hides the resize controls.
 
 11. Skills show name/description, hash, inventory and live Preset/Application Scope usage. The detail drawer keeps
-    metadata above a read-only file browser built from the authoritative artifact inventory. Its collapsible
+    a read-only file browser built from the authoritative artifact inventory as its default tab. Files /
+    Details use the shared Container-panel tab style and keyboard navigation. Long
+    descriptions, full hashes, package metadata and Preset/Application Scope usage belong in Details;
+    four compact Token values stay beside the title on either tab, wrapping below the title on narrow
+    screens. There is no separate Skill Token tab. Estimation scope, complete values and skipped-file
+    counts live in keyboard-accessible hover hints, with incomplete/error status and retry kept visible.
+    Metadata does not reduce the file panel height. Tab switches retain
+    selected files, expanded directories, read content and preview/source mode without rereading.
+    Selecting another Skill resets to Files and SKILL.md. Its collapsible
     directory list and source pane scroll independently, with SKILL.md selected by default; compact screens
     stack the list above the preview. Markdown opens in rendered preview mode with an explicit source
-    toggle; frontmatter remains in source while metadata stays above the browser. Raw HTML stays escaped,
+    toggle using the same shared active indicator; frontmatter remains in source while metadata stays in Details. Raw HTML stays escaped,
     remote images are not loaded, and relative links select only listed files inside the same Skill.
     External HTTP(S)/mailto links use the native browser action. File reads use the bounded Skill read binding, show loading/error/retry
     states and ignore stale responses after selection, Skill changes or unmount. Text is rendered as source
     (never executable HTML); known media/binary paths and detected binary content show an unsupported-preview
-    message and an explicit artifact-open action. Metadata wraps long hashes; usage expands below the browser.
+    message and an explicit artifact-open action. Details wraps long hashes and scrolls independently of the file browser.
     Preset Skill selection uses one compact checkbox/name/description/file-count row per Skill. Hashes
     are hidden from normal rows; same-name content variants show a focusable warning with a tooltip and
     exact-version radios identified by version number (full hashes remain in tooltips/accessible labels).
@@ -334,6 +386,97 @@ Applicable to `EnvironmentWorkspace.vue`, `components/environments/*`, and
 
 Reference implementation: `frontend/src/components/environments`,
 `frontend/src/projectEnvironmentUi.js`, `frontend/src/dialogFocus.js`.
+
+#### Environment field editor consistency contract
+
+This contract applies to Git, Codex, Claude Code, Antigravity and API connection editors in Presets,
+Defaults and Directory Rules. New clients extend the existing editor language; they do not establish
+a separate form design. Reference implementations are
+`frontend/src/components/environments/EnvironmentFieldEditor.vue`,
+`CodexEnvironmentFieldEditor.vue` and `EnvironmentFieldObservation.vue` in the same directory.
+Compare the same scope and editor state when assessing consistency.
+
+**Layout and controls**
+
+- Desktop configuration fields use one field per horizontal row with aligned columns: field identity,
+  management mode when supported, and value. Show the localized label and native key together when
+  a localized label exists. Separate rows with the existing thin dividers; do not introduce a two-column
+  label-above-input grid for a sibling client tab.
+- Match the reference density: 30px inputs/selects, small-radius controls, 128px management column,
+  and 52px minimum rows for two-line field identities. Use shared theme tokens for spacing, colors,
+  typography, borders and focus states. Reuse the reference input background and read-only treatment;
+  do not add independently styled rounded inputs or section buttons.
+- At the existing 800px breakpoint, retain label/mode on the first line and place the value below.
+  Long keys, paths and translations must not cause horizontal overflow. Responsiveness changes
+  placement, not field order or interaction semantics.
+- API connection fields follow the same row alignment and density across all clients. Credential
+  reveal and ENV actions use existing button primitives. Fields without a management-mode contract
+  use the row's value area without an invented mode selector. Keep credentials masked by default.
+- Use the same section heading, spacing and divider treatment across tabs. Advanced JSON is a
+  secondary collapsed disclosure below common fields. It must not become a second independent
+  draft or silently overwrite unrelated settings when common fields change.
+
+**State and interaction semantics**
+
+| State | Display and behavior |
+| --- | --- |
+| Not managed / inherit | No local intent. Show inherited desired value and its source when available; otherwise show a successfully observed native value read-only. Viewing does not create an override. |
+| Set | Explicit desired value, editable. Initialize a newly set field from inherited desired value, otherwise observed native value; preserve an existing draft. |
+| Clear | Explicit native removal intent only where supported by preview/apply. Show the current value for comparison; an empty input is not a removal operation. |
+| Native value absent | Indicate that the native field is unset; do not substitute a tool default. |
+| Native observation unavailable | Indicate unknown/read failure with retry. Do not render it as an empty, successfully read value. |
+| Unsupported operation/scope | Explain the limitation and omit or disable the operation. Never offer a control that cannot round-trip through saved data, preview and apply. |
+
+- Management mode and value are separate controls. Do not use a value dropdown's ambiguous "Default"
+  option to mean both inheritance and deletion. A native client's default value, a Preset value and an
+  observed native value are distinct concepts and need distinct source treatment.
+- Observed native values are read-only evidence, not saved desired values. Refresh must preserve
+  drafts; late reads from a previous scope must not populate the current editor. Show comparison
+  values in Set/Clear states without duplicating source rows in the unmanaged state.
+- Switching tabs preserves all client drafts, including invalid advanced JSON. Opening tabs or choosing
+  a Preset must not materialize inherited configuration as local overrides. Invalid hidden drafts still
+  block save. Saving updates managed data; native changes require exact preview and explicit apply.
+- API Key/Token/Base URL represent managed launch connection data. They must not be presented as
+  observed native credentials or as process ENV already activated by native Apply. Use the client
+  restrictions in `ENVIRONMENT_TOOLS.md`.
+- Settings pool filters always include Git, Codex, Claude and Antigravity. Reuse the full-width resource
+  table and shared scan flow for every client. Mask connection and structured values in rows, tooltips,
+  drawers, scan results and confirmations until explicitly revealed. Pool references resolve current
+  resource values in field editors; editing one field detaches only that field's reference.
+- Settings exposes Managed fields as a toolbar drawer, with the same four client tabs and row density.
+  Built-ins use selection checkboxes; Git identity and AI connection fields are selected by default,
+  with other built-ins initially unchecked. Saved selections take precedence. Custom keys specify type and sensitivity. The pool defaults to
+  managed fields and retains an All fields scope. Disabled fields already configured in an editor stay
+  editable; opening an unconfigured client does not create them. Custom keys reuse the existing row
+  controls and exact-reference behavior. Sensitive fields remain masked across alternate editors,
+  including advanced JSON; source switches reset explicit reveal.
+
+**Reuse and review**
+
+- Read the sibling editors before implementation. Reuse their row shell, observation renderer, UI
+  primitives and pure state helpers. If a new value type requires extending the common row structure,
+  extract or extend a shared component/style rather than copying a divergent form and CSS.
+- Share presentation only where behavior is equivalent. Provider-specific field definitions,
+  validation and supported scopes remain explicit; do not apply Git/Codex intent semantics to a
+  whole-object tool configuration without implementing and testing the corresponding data contract.
+- Review adjacent tabs side by side in the same scope, locale, theme and window size. Check field
+  alignment, control sizes, heading weight, source markers, disabled/read-only states and action
+  placement. Passing an overflow check alone does not establish consistency.
+- UI implementation changes must verify unset/set/inherited/unknown values, unsaved drafts, save
+  failure, unsupported operations and preview invalidation. Check both locales and themes at
+  1440x900, 1024x768 and 640x800. State changes require meaningful regression coverage; documentation
+  changes alone do not require rebuilding the application.
+
+**Implementation status (2026-12-03):** Git, Codex and `EnvironmentToolPresetEditor.vue` share
+`frontend/src/components/environments/environmentFieldRows.css` for row geometry, field identity and
+control styling. Claude/Antigravity expose Not managed / Set separately from values. Not managed omits
+that JSON key from the saved client configuration and leaves the native value unchanged; it does not
+request native deletion or per-field Preset inheritance. Switching modes retains a draft value within
+the same source, and source changes discard that cache. Empty text remains an explicit Set draft.
+API connection fields use the same rows without a management selector and use shared button primitives.
+Native observations and per-field Preset inheritance remain unsupported for Claude/Antigravity;
+unmanaged fields explicitly say their native value has not been read. Inline tool edits continue to
+replace a whole client's saved configuration. Never add a Clear option until native removal is supported.
 
 ### 3.8 Localization Pattern
 
@@ -354,6 +497,11 @@ Reference implementation: `frontend/src/components/environments`,
 Reference implementation: `frontend/src/i18n`, `frontend/src/components/SettingsDialog.vue`.
 
 ## 4. Allowed And Forbidden
+
+The Add Project dialog keeps the entered path and displays the original backend error when adding
+fails. While adding and refreshing the project list, it shows a translated pending label and disables
+resubmission, path changes and dismissal. A successful add and refresh close the dialog; reopening
+clears the previous error.
 
 ### Allowed Changes
 
@@ -378,6 +526,9 @@ Reference implementation: `frontend/src/i18n`, `frontend/src/components/Settings
 ### Required
 
 - [ ] Use Composition API and existing component patterns.
+- [ ] Identify the existing sibling component before adding UI; reuse its layout and interaction states.
+      Environment fields must satisfy the consistency contract above, including supported management
+      semantics and source display, rather than only matching theme tokens.
 - [ ] Use CSS variables for colors, spacing, radii, typography, shadows, transitions.
 - [ ] Keep text truncation/tooltip behavior for long paths and commands.
 - [ ] Keep icon-only run controls titled for hover/accessibility.
@@ -403,5 +554,13 @@ Reference implementation: `frontend/src/i18n`, `frontend/src/components/Settings
       applies a global `border-box` reset that the app does not, so box-model bugs can look fine in
       the demo and break in the app.
 - [ ] Check environment list and preview layouts at 1024x768 and 1440x900 in light and dark themes.
+- [ ] Compare changed environment field tabs against Git/Codex in the same scope and state, including
+      compact 640x800 layout; record remaining gaps explicitly instead of treating no overflow as parity.
 - [ ] Verify both `zh-CN` and `en` at 1024x768 and 1440x900 in light and dark themes; check layout,
       translated accessible names, and `<html lang>` in both locales.
+
+AI client editors share common settings and advanced JSON drafts. API Key and Token inputs are masked
+by default, with explicit reveal. Connection information can be copied or merged into launch ENV;
+this never creates project `.env` files. Native preview credentials remain masked until explicit
+reveal, and reveal resets when the source changes. Dirty or invalid rule drafts block native preview.
+Antigravity common settings are labeled CLI settings and user-only scope restrictions remain visible.

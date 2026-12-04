@@ -7,8 +7,9 @@ const SystemTargetID = "target_system"
 type ResourceKind string
 
 const (
-	ResourceSetting ResourceKind = "setting"
-	ResourceSkill   ResourceKind = "skill"
+	ResourceSetting   ResourceKind = "setting"
+	ResourceSkill     ResourceKind = "skill"
+	ResourceMCPServer ResourceKind = "mcpServer"
 )
 
 type SkillResource struct {
@@ -35,6 +36,7 @@ type SkillPackage struct {
 }
 
 type Resources struct {
+	MCPServers      []MCPServer       `json:"mcpServers,omitempty"`
 	Settings        []PoolItem        `json:"settings"`
 	IgnoredSettings []IgnoredPoolItem `json:"ignoredSettings"`
 	Skills          []SkillResource   `json:"skills"`
@@ -50,14 +52,16 @@ const (
 )
 
 type ManagedTarget struct {
-	ID        string     `json:"id"`
-	Kind      TargetKind `json:"kind"`
-	Path      string     `json:"path"`
-	Name      string     `json:"name,omitempty"`
-	PresetID  string     `json:"presetId,omitempty"`
-	Git       FieldMap   `json:"git,omitempty"`
-	Codex     FieldMap   `json:"codex,omitempty"`
-	CreatedAt string     `json:"createdAt"`
+	PendingSkillImport bool                         `json:"pendingSkillImport,omitempty"`
+	Tools              map[string]ToolConfiguration `json:"tools,omitempty"`
+	ID                 string                       `json:"id"`
+	Kind               TargetKind                   `json:"kind"`
+	Path               string                       `json:"path"`
+	Name               string                       `json:"name,omitempty"`
+	PresetID           string                       `json:"presetId,omitempty"`
+	Git                FieldMap                     `json:"git,omitempty"`
+	Codex              FieldMap                     `json:"codex,omitempty"`
+	CreatedAt          string                       `json:"createdAt"`
 }
 
 type Mode string
@@ -88,8 +92,10 @@ var SupportedCodexKeys = []string{
 type AdapterName string
 
 const (
-	AdapterGit   AdapterName = "git"
-	AdapterCodex AdapterName = "codex"
+	AdapterGit         AdapterName = "git"
+	AdapterCodex       AdapterName = "codex"
+	AdapterClaude      AdapterName = "claude"
+	AdapterAntigravity AdapterName = "antigravity"
 )
 
 type PoolItem struct {
@@ -129,38 +135,44 @@ type EnvironmentFields struct {
 }
 
 type LayerConfig struct {
-	PresetID string   `json:"presetId,omitempty"`
-	Git      FieldMap `json:"git,omitempty"`
-	Codex    FieldMap `json:"codex,omitempty"`
+	Tools    map[string]ToolConfiguration `json:"tools,omitempty"`
+	PresetID string                       `json:"presetId,omitempty"`
+	Git      FieldMap                     `json:"git,omitempty"`
+	Codex    FieldMap                     `json:"codex,omitempty"`
 }
 
 type Preset struct {
-	ID          string   `json:"id"`
-	Name        string   `json:"name"`
-	Description string   `json:"description,omitempty"`
-	Git         FieldMap `json:"git,omitempty"`
-	Codex       FieldMap `json:"codex,omitempty"`
-	SkillIDs    []string `json:"skillIds"`
+	LaunchEnv   map[string]string            `json:"launchEnv"`
+	Tools       map[string]ToolConfiguration `json:"tools,omitempty"`
+	ID          string                       `json:"id"`
+	Name        string                       `json:"name"`
+	Description string                       `json:"description,omitempty"`
+	Git         FieldMap                     `json:"git,omitempty"`
+	Codex       FieldMap                     `json:"codex,omitempty"`
+	SkillIDs    []string                     `json:"skillIds"`
 }
 
 type Rule struct {
-	ID           string   `json:"id"`
-	Name         string   `json:"name"`
-	Path         string   `json:"path"`
-	Recursive    bool     `json:"recursive"`
-	AutoDiscover bool     `json:"autoDiscover"`
-	PresetID     string   `json:"presetId,omitempty"`
-	Git          FieldMap `json:"git,omitempty"`
-	Codex        FieldMap `json:"codex,omitempty"`
+	Tools        map[string]ToolConfiguration `json:"tools,omitempty"`
+	ID           string                       `json:"id"`
+	Name         string                       `json:"name"`
+	Path         string                       `json:"path"`
+	Recursive    bool                         `json:"recursive"`
+	AutoDiscover bool                         `json:"autoDiscover"`
+	PresetID     string                       `json:"presetId,omitempty"`
+	Git          FieldMap                     `json:"git,omitempty"`
+	Codex        FieldMap                     `json:"codex,omitempty"`
 }
 
 type Config struct {
-	Version   int             `json:"version"`
-	Resources Resources       `json:"resources"`
-	Defaults  LayerConfig     `json:"defaults"`
-	Presets   []Preset        `json:"presets"`
-	Rules     []Rule          `json:"rules"`
-	Targets   []ManagedTarget `json:"targets"`
+	SettingFields    []SettingField    `json:"settingFields,omitempty"`
+	LaunchEnvPresets []LaunchEnvPreset `json:"launchEnvPresets,omitempty"`
+	Version          int               `json:"version"`
+	Resources        Resources         `json:"resources"`
+	Defaults         LayerConfig       `json:"defaults"`
+	Presets          []Preset          `json:"presets"`
+	Rules            []Rule            `json:"rules"`
+	Targets          []ManagedTarget   `json:"targets"`
 }
 
 type Document struct {

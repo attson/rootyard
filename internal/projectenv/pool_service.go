@@ -70,14 +70,16 @@ func (s *Service) SavePoolItem(ctx context.Context, request SavePoolItemRequest)
 			if request.Description != nil {
 				next.Description = *request.Description
 			}
-			if err := validatePoolValue(next.Adapter, next.Field, next.Value); err != nil {
+			value, err := canonicalToolPoolValue(next.Adapter, next.Field, next.Value, *cfg)
+			if err != nil {
 				return err
 			}
+			next.Value = value
 			currentIdentity := poolIdentity(current.Adapter, current.Field, current.Value)
 			nextIdentity := poolIdentity(next.Adapter, next.Field, next.Value)
 			if nextIdentity != currentIdentity {
 				if poolItemIsReferenced(*cfg, current.ID) {
-					return newError(ErrPoolItemInUse, "configuration pool item is referenced by a preset", current.ID)
+					return newError(ErrPoolItemInUse, "configuration pool item is referenced by saved configuration", current.ID)
 				}
 				if duplicate := findPoolIdentity(cfg.Resources.Settings, nextIdentity); duplicate >= 0 && duplicate != index {
 					return newError(ErrDuplicatePoolItem, "configuration pool item already exists", cfg.Resources.Settings[duplicate].ID)
@@ -92,10 +94,11 @@ func (s *Service) SavePoolItem(ctx context.Context, request SavePoolItemRequest)
 		if request.Adapter == nil || request.Field == nil || request.Value == nil {
 			return newError(ErrInvalidEnvironment, "pool item adapter, field, and value are required", "")
 		}
-		if err := validatePoolValue(*request.Adapter, *request.Field, *request.Value); err != nil {
+		value, err := canonicalToolPoolValue(*request.Adapter, *request.Field, *request.Value, *cfg)
+		if err != nil {
 			return err
 		}
-		identity := poolIdentity(*request.Adapter, *request.Field, *request.Value)
+		identity := poolIdentity(*request.Adapter, *request.Field, value)
 		if index := findPoolIdentity(cfg.Resources.Settings, identity); index >= 0 {
 			return newError(ErrDuplicatePoolItem, "configuration pool item already exists", cfg.Resources.Settings[index].ID)
 		}
@@ -106,7 +109,7 @@ func (s *Service) SavePoolItem(ctx context.Context, request SavePoolItemRequest)
 		}
 		timestamp := s.now().UTC().Format(time.RFC3339Nano)
 		item := PoolItem{
-			ID: id, Adapter: *request.Adapter, Field: *request.Field, Value: *request.Value,
+			ID: id, Adapter: *request.Adapter, Field: *request.Field, Value: value,
 			CreatedAt: timestamp, UpdatedAt: timestamp,
 		}
 		if request.Name != nil {
@@ -127,7 +130,7 @@ func (s *Service) DeletePoolItem(ctx context.Context, request DeletePoolItemRequ
 			return newError(ErrPoolItemNotFound, "configuration pool item not found", request.ID)
 		}
 		if poolItemIsReferenced(*cfg, request.ID) {
-			return newError(ErrPoolItemInUse, "configuration pool item is referenced by a preset", request.ID)
+			return newError(ErrPoolItemInUse, "configuration pool item is referenced by saved configuration", request.ID)
 		}
 		cfg.Resources.Settings = append(cfg.Resources.Settings[:index], cfg.Resources.Settings[index+1:]...)
 		return nil
@@ -142,7 +145,7 @@ func (s *Service) IgnorePoolItem(ctx context.Context, request IgnorePoolItemRequ
 		}
 		item := cfg.Resources.Settings[index]
 		if poolItemIsReferenced(*cfg, item.ID) {
-			return newError(ErrPoolItemInUse, "configuration pool item is referenced by a preset", item.ID)
+			return newError(ErrPoolItemInUse, "configuration pool item is referenced by saved configuration", item.ID)
 		}
 		cfg.Resources.Settings = append(cfg.Resources.Settings[:index], cfg.Resources.Settings[index+1:]...)
 		cfg.Resources.IgnoredSettings = append(cfg.Resources.IgnoredSettings, IgnoredPoolItem{
@@ -155,9 +158,11 @@ func (s *Service) IgnorePoolItem(ctx context.Context, request IgnorePoolItemRequ
 
 func (s *Service) RestoreIgnoredPoolItem(ctx context.Context, request RestoreIgnoredPoolItemRequest) (Document, error) {
 	return s.store.Update(ctx, request.Revision, func(cfg *Config) error {
-		if err := validatePoolValue(request.Adapter, request.Field, request.Value); err != nil {
+		value, err := canonicalToolPoolValue(request.Adapter, request.Field, request.Value, *cfg)
+		if err != nil {
 			return err
 		}
+		request.Value = value
 		identity := poolIdentity(request.Adapter, request.Field, request.Value)
 		index := findIgnoredIdentity(cfg.Resources.IgnoredSettings, identity)
 		if index < 0 {
@@ -187,9 +192,11 @@ func (s *Service) ReplacePoolItem(ctx context.Context, request ReplacePoolItemRe
 		if sourceIndex < 0 {
 			return newError(ErrPoolItemNotFound, "configuration pool item not found", request.ID)
 		}
-		if err := validatePoolValue(request.Adapter, request.Field, request.Value); err != nil {
+		value, err := canonicalToolPoolValue(request.Adapter, request.Field, request.Value, *cfg)
+		if err != nil {
 			return err
 		}
+		request.Value = value
 		source := cfg.Resources.Settings[sourceIndex]
 		targetIdentity := poolIdentity(request.Adapter, request.Field, request.Value)
 		if targetIdentity == poolIdentity(source.Adapter, source.Field, source.Value) {
@@ -207,8 +214,8 @@ func (s *Service) ReplacePoolItem(ctx context.Context, request ReplacePoolItemRe
 			}
 			selected[id] = struct{}{}
 		}
-		if request.DeleteSource && len(selected) != len(references) {
-			return newError(ErrPoolItemInUse, "all preset references must migrate before deleting the source pool item", source.ID)
+		if request.DeleteSource && (len(selected) != len(references) || inlineToolsReferencePool(*cfg, source.ID)) {
+			return newError(ErrPoolItemInUse, "source pool item still has references in saved configuration", source.ID)
 		}
 
 		targetIndex := findPoolIdentity(cfg.Resources.Settings, targetIdentity)
@@ -279,12 +286,15 @@ func removeIgnoredIdentity(items []IgnoredPoolItem, identity string) []IgnoredPo
 }
 
 func poolItemIsReferenced(cfg Config, id string) bool {
-	return len(poolReferencePresetIDs(cfg, id)) > 0
+	return len(poolReferencePresetIDs(cfg, id)) > 0 || inlineToolsReferencePool(cfg, id)
 }
 
 func poolReferencePresetIDs(cfg Config, id string) map[string]struct{} {
 	result := make(map[string]struct{})
 	for _, preset := range cfg.Presets {
+		if toolsReferencePool(preset.Tools, id) {
+			result[preset.ID] = struct{}{}
+		}
 		for _, fields := range []FieldMap{preset.Git, preset.Codex} {
 			for _, intent := range fields {
 				if intent.PoolItemID == id {
@@ -297,6 +307,15 @@ func poolReferencePresetIDs(cfg Config, id string) map[string]struct{} {
 }
 
 func rewritePoolReference(preset *Preset, sourceID, targetID string) {
+	for tool, configuration := range preset.Tools {
+		for field, id := range configuration.PoolItemIDs {
+			if id == sourceID {
+				configuration.PoolItemIDs[field] = targetID
+			}
+		}
+		preset.Tools[tool] = configuration
+	}
+
 	for _, fields := range []FieldMap{preset.Git, preset.Codex} {
 		for key, intent := range fields {
 			if intent.PoolItemID != sourceID {

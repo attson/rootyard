@@ -8,7 +8,7 @@ import AppIcon from './ui/AppIcon.vue'
 
 const { t } = useI18n()
 
-const props = defineProps({ show: Boolean })
+const props = defineProps({ show: Boolean, saving: Boolean, error: { type: String, default: '' } })
 const emit = defineEmits(['close', 'save'])
 
 const path = ref('')
@@ -18,33 +18,35 @@ watch(() => props.show, (show) => {
 })
 
 async function pickDir() {
+  if (props.saving) return
   const dir = await PickDirectory()
   if (dir) path.value = dir
 }
 
 function save() {
   const value = path.value.trim()
-  if (!value) return
+  if (!value || props.saving) return
   emit('save', value)
 }
 </script>
 
 <template>
   <Transition name="dlg-fade">
-    <div class="mask" v-if="show" @click.self="emit('close')">
+    <div class="mask" v-if="show" @click.self="!saving && emit('close')">
       <Transition name="dlg-pop" appear>
         <div class="dialog">
           <h3>{{ t('projects.addTitle') }}</h3>
-          <label>{{ t('projects.directory') }}<input v-model="path" placeholder="/home/attson/GolandProjects/rootyard" /></label>
+          <label>{{ t('projects.directory') }}<input v-model="path" :disabled="saving" placeholder="/home/attson/GolandProjects/rootyard" /></label>
+          <div v-if="error" class="error" role="alert">{{ error }}</div>
           <div class="inline-actions">
-            <AppButton variant="secondary" @click="pickDir">
+            <AppButton variant="secondary" :disabled="saving" @click="pickDir">
               <template #icon><AppIcon :icon="FolderOpen" :size="14" /></template>
               {{ t('common.chooseFolder') }}
             </AppButton>
           </div>
           <div class="btns">
-            <AppButton variant="secondary" @click="emit('close')">{{ t('common.cancel') }}</AppButton>
-            <AppButton variant="primary" :disabled="!path.trim()" @click="save">{{ t('common.add') }}</AppButton>
+            <AppButton variant="secondary" :disabled="saving" @click="emit('close')">{{ t('common.cancel') }}</AppButton>
+            <AppButton variant="primary" :disabled="!path.trim() || saving" @click="save">{{ saving ? t('projects.adding') : t('common.add') }}</AppButton>
           </div>
         </div>
       </Transition>
@@ -115,5 +117,12 @@ input:focus {
   display: flex;
   justify-content: flex-end;
   gap: var(--space-3);
+}
+
+.error {
+  color: var(--danger);
+  font-size: var(--fs-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 </style>

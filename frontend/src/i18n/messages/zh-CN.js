@@ -1,4 +1,47 @@
+import { launchEnvMessages } from '../../launchEnvMessages.js'
+import { toolMessages } from '../../toolMessages.js'
+
 export default {
+  skillDetails: { tabs: '技能详情', files: '文件', details: '详情', description: '描述', references: '引用关系' },
+  tokenEstimates: {
+      nativeHint: '根据所列路径的原生可用技能来源估算。正文及附加文件仅读取时计入，合计按全部技能文本读取计算；原生 Codex 配置单独计数，并非每次请求消耗。',
+      nativeConfigHint: '当前原生 Codex 非敏感配置，独立于技能计数。',
+      compact: { entry: '入口', body: '正文', additional: '附加', allRead: '合计', config: '配置' },
+      compactHint: '本地估算：入口为名称和描述，正文及附加文件仅读取时计入；合计按全部文本读取计算，并非每次请求的消耗。',
+      "exact": "约 {count} Token",
+      "title": "Token 估算",
+      "shortTitle": "Token 估算",
+      "action": "估算 {name} 的 Token",
+      "entryColumn": "入口 Token（估算）",
+      "entryHint": "技能发现目录中名称和描述的估算 Token 数。",
+      "entry": "技能目录入口",
+      "body": "SKILL.md 正文（读取时）",
+      "additional": "附加文本文件（可选）",
+      "config": "受管 AI / MCP 配置",
+      "allRead": "全部文本读取场景合计",
+      "scenarios": "入口、正文与附加文件属于不同加载场景。附加文件仅在读取时计入；这些数值不代表每次请求的消耗。",
+      "managedScope": "按当前受管预设和规则估算，原生已应用状态可能不同。不扫描仓库源码。",
+      "unmanaged": "此范围没有受管的技能或 AI 配置，未测算上下文合计。",
+      "skillCount": "已选技能：{count}",
+      "clientConfig": "各客户端配置",
+      "clientsHint": "分别列出各客户端配置量。全部文本场景合计累加此配置清单，不表示各客户端会同时运行。",
+      "configScope": "包含解析后的 AI 设置和 MCP 文本；排除 Git 身份、敏感值、连接信息、启动 ENV 及 MCP 环境变量和请求头。",
+      "method": "本地文本启发式估算（{method}），非模型精确分词结果。",
+      "incomplete": "估算不完整：部分文本无法计入，当前合计仅包含已估算部分。",
+      "files": "已计入文本文件：{text} · 已跳过文件：{skipped}",
+      "loading": "正在估算 Token…",
+      "pending": "…",
+      "unavailableShort": "不可用",
+      "unavailable": "Token 估算不可用。",
+      "retry": "重试估算",
+      "stale": "配置已变更，请按当前数据重试估算。",
+      "unsupportedMethod": "当前估算方法不可用。",
+      "incompleteResponse": "估算返回不完整，请重试。"
+  },
+  settingFields: { showValues: '显示数值', hideValues: '隐藏数值', title: '管理字段', hint: '选择需要扫描和编辑的字段。停用字段会保留已保存的资源和引用，保存不会修改原生配置。', scope: '字段范围', managed: '已管理字段', all: '全部字段', custom: '自定义原生字段', key: '原生键名', type: '值类型', sensitive: '敏感值', add: '添加字段', remove: '移除 {field}', invalidKey: '请使用唯一的原生键名，不能使用保留键名或与已有字段形成父子路径。', types: { string: '字符串', boolean: '布尔值', number: '数值', json: 'JSON' } },
+
+  launchEnv: launchEnvMessages['zh-CN'],
+  environmentTools: toolMessages['zh-CN'],
   common: { cancel: '取消', save: '保存', saving: '保存中...', confirm: '确认', close: '关闭', remove: '删除', reset: '重置', start: '启动', stop: '停止', add: '添加', edit: '编辑', name: '名称', restart: '重启', chooseFolder: '选择文件夹', retry: '重试', refresh: '刷新' },
   navigation: {
     projects: '项目',
@@ -157,6 +200,7 @@ export default {
   },
   projects: {
     addTitle: '添加项目',
+    adding: '添加中…',
     editTitle: '编辑项目',
     directory: '项目目录',
     search: '搜索项目名称、路径或命令…',
@@ -602,7 +646,8 @@ export default {
       "kind": "资源类型",
       "kinds": {
         "setting": "配置",
-        "skill": "技能"
+        "skill": "技能",
+        "mcpServer": "MCP"
       },
       "name": "名称",
       "description": "描述",
@@ -614,17 +659,17 @@ export default {
       "scan": "扫描资源",
       "scanErrors": {
         "setting": "配置扫描失败：{message}",
-        "skill": "技能扫描失败：{message}"
+        "skill": "技能 / MCP 扫描失败：{message}"
       },
       "scanRun": {
         "progressTitle": "扫描进度",
         "resultTitle": "扫描结果",
         "preparing": "正在准备当前阶段",
         "processed": "已处理 {count} 项",
-        "pendingTargets": "{count} 个待注册管理位置",
+        "pendingTargets": "{count} 个目录待导入技能",
         "importedStatus": "已导入",
         "existingStatus": "已存在",
-        "pendingStatus": "待注册",
+        "pendingStatus": "待导入技能",
         "phaseStatus": {
           "idle": "{phase}未开始",
           "pending": "{phase}等待中",
@@ -668,8 +713,8 @@ export default {
         "assets": "资源文件",
         "other": "其他文件"
       },
-      "candidates": "待注册管理位置",
-      "register": "注册",
+      "candidates": "待导入技能的目录",
+      "register": "导入所选技能",
       "ignore": "忽略",
       "importSkill": "导入 {name}",
       "imported": "已导入 {count} 项"
@@ -699,6 +744,8 @@ export default {
         "description": "描述"
       },
       "actions": {
+        "revealValue": "显示配置值",
+        "hideValue": "隐藏配置值",
         "new": "新建配置项",
         "scan": "扫描本地配置",
         "edit": "编辑配置项",
@@ -785,7 +832,7 @@ export default {
       },
       "scanDialog": {
         "advanced": "高级选项",
-        "depth": "最大深度",
+        "depth": "Skills / MCP 最大深度",
         "oneTime": "单次目录",
         "addOneTime": "添加单次目录",
         "title": "扫描范围",
@@ -876,7 +923,7 @@ export default {
       "userNative": "用户规则",
       "systemNative": "系统规则",
       "legacyDefaults": "目录默认值（兼容）",
-      "userNativeHint": "管理当前用户的 Git、Codex 和 Skills。选择预设，也可以单独调整下方配置。",
+      "userNativeHint": "管理当前用户的 Git、Codex、Claude Code、Antigravity CLI 和 Skills。选择预设，也可以单独调整下方配置。",
       "systemNativeHint": "管理所有用户的 Git、Codex 和 Skills，应用时需要系统授权。",
       "presetSkillsHint": "Skills 来自所选预设，可在预设管理中调整。",
       "noPresetSkills": "当前预设没有 Skills，选择包含 Skills 的预设即可一起应用。",
@@ -904,6 +951,11 @@ export default {
       "noPreset": "不使用预设"
     },
     "repositoryStatus": {
+      "viewMode": "仓库展示方式",
+      "listView": "列表",
+      "treeView": "目录树",
+      "expandDirectory": "展开 {path}",
+      "collapseDirectory": "收起 {path}",
       "configurationTypes": "配置类型",
       "packageSkillCount": "{count} 个技能",
       "standaloneSkills": "独立技能",

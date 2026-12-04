@@ -4,9 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -25,35 +23,17 @@ func (a *Adapter) Inspect(ctx context.Context, target projectenv.Target) (projec
 		Fingerprint: hex.EncodeToString(sum[:]),
 		Issues:      []projectenv.Issue{},
 	}
+	stdout, stderr, runErr := a.runner.Run(ctx, target.WorktreePath, "config", "--local", "--includes", "--show-origin", "--null", "--list")
+	if runErr != nil {
+		return projectenv.Snapshot{}, &projectenv.Error{Code: projectenv.ErrInvalidGitConfig, Message: "inspect Git configuration", Detail: strings.TrimSpace(stderr), Cause: runErr}
+	}
+	snapshot.Values = parseGitList(stdout, target, true)
 	for _, key := range projectenv.SupportedGitKeys {
-		stdout, stderr, runErr := a.runner.Run(ctx, target.WorktreePath, "config", "--local", "--includes", "--show-origin", "--get-all", key)
-		if runErr != nil {
-			var exitErr *exec.ExitError
-			if errors.As(runErr, &exitErr) && exitErr.ExitCode() == 1 && strings.TrimSpace(stdout) == "" {
-				snapshot.Values[key] = []projectenv.OriginValue{}
-				continue
+		for _, value := range snapshot.Values[key] {
+			if !value.MainConfig {
+				snapshot.Issues = append(snapshot.Issues, externalOriginIssue(target, key, value.Origin))
+				break
 			}
-			detail := strings.TrimSpace(stderr)
-			if detail == "" {
-				detail = runErr.Error()
-			}
-			return projectenv.Snapshot{}, &projectenv.Error{Code: projectenv.ErrInvalidGitConfig, Message: "inspect Git configuration", Detail: detail, Cause: runErr}
-		}
-		values := parseOriginValues(stdout, target)
-		snapshot.Values[key] = values
-		for _, value := range values {
-			if value.MainConfig {
-				continue
-			}
-			snapshot.Issues = append(snapshot.Issues, projectenv.Issue{
-				Code:     projectenv.ErrExternalLocalOrigin,
-				Message:  "managed Git value originates from an included local file",
-				Detail:   value.Origin,
-				Path:     target.WorktreePath,
-				Key:      key,
-				Blocking: true,
-			})
-			break
 		}
 	}
 	return snapshot, nil
@@ -63,47 +43,12 @@ func (a *Adapter) Inspect(ctx context.Context, target projectenv.Target) (projec
 // included values, solely for the repository's current configuration view.
 func (a *Adapter) InspectCurrent(ctx context.Context, target projectenv.Target) (projectenv.Snapshot, error) {
 	snapshot := projectenv.Snapshot{Target: target, Values: map[string][]projectenv.OriginValue{}, Issues: []projectenv.Issue{}}
-	for _, key := range projectenv.SupportedGitKeys {
-		stdout, stderr, err := a.runner.Run(ctx, target.WorktreePath, "config", "--includes", "--show-origin", "--null", "--get-all", key)
-		if err != nil {
-			var exitErr *exec.ExitError
-			if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 && strings.TrimSpace(stdout) == "" {
-				continue
-			}
-			return projectenv.Snapshot{}, &projectenv.Error{Code: projectenv.ErrInvalidGitConfig, Message: "inspect current Git configuration", Detail: strings.TrimSpace(stderr), Cause: err}
-		}
-		values := parsePoolDefaultValues(stdout, target.WorktreePath)
-		for i := range values {
-			values[i].MainConfig = samePath(values[i].Origin, target.ConfigPath)
-		}
-		snapshot.Values[key] = values
+	stdout, stderr, err := a.runner.Run(ctx, target.WorktreePath, "config", "--includes", "--show-origin", "--null", "--list")
+	if err != nil {
+		return projectenv.Snapshot{}, &projectenv.Error{Code: projectenv.ErrInvalidGitConfig, Message: "inspect current Git configuration", Detail: strings.TrimSpace(stderr), Cause: err}
 	}
+	snapshot.Values = parseGitList(stdout, target, true)
 	return snapshot, nil
-}
-
-func parseOriginValues(output string, target projectenv.Target) []projectenv.OriginValue {
-	lines := strings.Split(strings.TrimSuffix(output, "\n"), "\n")
-	if len(lines) == 1 && lines[0] == "" {
-		return []projectenv.OriginValue{}
-	}
-	values := make([]projectenv.OriginValue, 0, len(lines))
-	for _, line := range lines {
-		origin, value, ok := strings.Cut(line, "\t")
-		if !ok {
-			origin, value, ok = strings.Cut(line, " ")
-		}
-		if !ok {
-			continue
-		}
-		origin = strings.TrimPrefix(origin, "file:")
-		canonical := canonicalOriginPath(target.WorktreePath, origin)
-		values = append(values, projectenv.OriginValue{
-			Value:      value,
-			Origin:     canonical,
-			MainConfig: samePath(canonical, target.ConfigPath),
-		})
-	}
-	return values
 }
 
 func canonicalOriginPath(base, path string) string {
@@ -127,4 +72,46 @@ func samePath(left, right string) bool {
 		return os.SameFile(leftInfo, rightInfo)
 	}
 	return filepath.Clean(left) == filepath.Clean(right)
+}
+
+// --null --list uses key\nvalue\0; --show-origin prefixes origin\0.
+func parseGitList(output string, target projectenv.Target, origins bool) map[string][]projectenv.OriginValue {
+	values := map[string][]projectenv.OriginValue{}
+	records := strings.Split(strings.TrimSuffix(output, "\x00"), "\x00")
+	for i := 0; i < len(records); i++ {
+		origin := target.ConfigPath
+		if origins {
+			origin = canonicalOriginPath(target.WorktreePath, strings.TrimPrefix(records[i], "file:"))
+			i++
+			if i >= len(records) {
+				break
+			}
+		}
+		key, value, _ := strings.Cut(records[i], "\n")
+		if key == "" {
+			continue
+		}
+		key = canonicalGitKey(key)
+		values[key] = append(values[key], projectenv.OriginValue{Value: value, Origin: origin, MainConfig: samePath(origin, target.ConfigPath)})
+	}
+	return values
+}
+
+func canonicalGitKey(key string) string {
+	// Git folds section and variable case while preserving subsection case.
+	first, last := strings.IndexByte(key, '.'), strings.LastIndexByte(key, '.')
+	if first < 0 {
+		return key
+	}
+	key = strings.ToLower(key[:first]) + key[first:last+1] + strings.ToLower(key[last+1:])
+	for _, builtin := range projectenv.SupportedGitKeys {
+		if strings.EqualFold(key, builtin) {
+			return builtin
+		}
+	}
+	return key
+}
+
+func externalOriginIssue(target projectenv.Target, key, origin string) projectenv.Issue {
+	return projectenv.Issue{Code: projectenv.ErrExternalLocalOrigin, Message: "managed Git value originates from an included local file", Detail: origin, Path: target.WorktreePath, Key: key, Blocking: true}
 }

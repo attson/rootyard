@@ -1,0 +1,261 @@
+# Launch ENV presets and native AI tools
+
+## Ownership and launch behavior
+
+`internal/projectenv` owns additive schema-v3 `Preset.launchEnv`, `resources.mcpServers`, and
+`Preset.tools` in `environments.json`. Existing documents without these optional fields remain valid.
+The offline environment service can read/save these records; launch configuration remains owned by
+`internal/store` and native tool operations remain behind generated Wails bindings in the desktop UI.
+
+A Preset can contain a string-valued launch environment map alongside Git, Codex, Skills and tools.
+`launchEnv: null` means unconfigured; `{}` means an explicit empty snapshot and survives reload/clone.
+ENV-enabled Presets have unique trimmed single-line names.
+Keys follow `[A-Za-z_][A-Za-z0-9_]*`; values support empty strings and literal `=`
+but reject NUL and line breaks. Every mutation uses the document revision and existing config lock.
+
+The Environment workspace edits ENV under Presets → Fields → ENV, beside Git and Codex. There is no
+separate ENV sidebar entry. Existing top-level `launchEnvPresets` records migrate into normal Presets
+in memory on read; the next explicit config mutation persists the unified document. Reads preserve
+disk bytes and their revision. ID/name collisions receive deterministic suffixes without overwriting
+either record. Compatibility ENV save updates only name/ENV; compatibility deletion clears ENV and
+preserves other Preset fields. Ordinary Preset deletion retains existing reference protection.
+Omitting ENV in a normal Preset save preserves it; an explicitly provided map replaces it.
+
+The existing `CommandRow` textarea has a preset
+selector and save-as action. Choosing a preset replaces its text with a sorted, independent snapshot;
+users can keep editing. Save-as stores the current variables without rewriting the textarea or saving
+the command. Command save still round-trips through `LaunchCommand.Env` and the existing parser,
+including its whitespace trimming. Preset edits/deletion never change existing command variables.
+This flow never reads/writes project `.env` files and adds no runtime preset reference or project-detail
+environment selector. Existing runner environment precedence and expansion are unchanged.
+
+## MCP resources and tool configurations
+
+Field presentation and interaction follow the **Environment field editor consistency contract** in
+`FRONTEND_STYLE.md`, using the existing Git/Codex row editors as the reference. Client-specific native
+formats do not justify a different form layout. Current tool settings are direct JSON values and inline
+overrides replace a whole client configuration; they do not implement per-field FieldIntent inheritance
+or native clear operations. Adding those controls requires a matching saved-data and exact-plan contract,
+not a cosmetic dropdown. The shared row UI supports Not managed / Set: omitting a key preserves native content; it does not
+clear native content or inherit that field independently from a Preset. Native observations are not
+available for these client fields and the UI labels that state explicitly.
+
+`MCPServer` is inert configuration: stable ID, unique portable native name (letters, digits, `_`, `-`),
+description, transport, command/args/env or HTTP(S) URL/headers. Transports are `stdio` and `http`;
+irrelevant transport fields must be empty. Environment variables and HTTP header names/values are
+validated. Import, planning and application never run a server or probe remote endpoints.
+
+`Preset.tools` maps `codex`, `claude`, or `antigravity` to a `ToolConfiguration`: exact MCP resource IDs
+a JSON settings object, and optional independent connection credentials. Clone/save preserve the complete configuration. Referenced MCP resources
+cannot be deleted. Missing/duplicate references block saving. Existing Settings/Skills resource
+relationships remain available alongside MCP relationships. Each tool tab directly displays MCP
+choices (and Claude settings) without an enable switch. Viewing a tab does not create a tool
+configuration; the first edit does. Clearing the last MCP choice retains an explicit empty selection,
+and invalid settings drafts block Preset save even before a tool configuration has been created.
+
+Resource Pool → MCP provides resource CRUD and the shared Scan resources action. The primary surface
+is a full-width table with name, description, transport, command/URL and distinct Preset reference count.
+The toolbar matches Settings/Skills with search and scan, plus manual Add. Clicking a row or Add opens
+a right-side editor drawer; no editor permanently consumes table width. The drawer traps focus, closes
+with Escape/backdrop/Close and restores focus to its opener; pending mutations disable dismissal.
+Save failures retain drafts; referenced resources cannot be deleted. Compact tables hide secondary
+description/endpoint columns while keeping names, transports and reference counts accessible.
+The UI has no separate native-import action or tool/scope selector; discovery uses the shared scan
+dialog. The compatibility native-import binding remains available. Imports are revision checked,
+preserve native files, and keep an existing same-name resource. Presets edit
+their tool selections in an AI tools / MCP tab. Directory Rules → AI tools / MCP selects one saved Preset,
+tool and destination, previews native files, requires confirmation, then applies that exact preview.
+Existing Directory Rules application continues to cover its stated Git/Codex/Skills providers;
+tool configuration uses the explicit AI tools application flow. MCP has no separate sidebar entry;
+the sidebar remains Resource Pool, Presets, Directory Rules and Repository Status.
+
+The shared Scan resources action is available from Settings, Skills and MCP. Its native resource
+phase reads MCP for all three clients from the included user scope, selected registered directory
+scopes and bounded traversal of explicitly selected roots (same depth/exclusions as Skill discovery).
+It reuses native tool path resolution, including CODEX_HOME and CLAUDE_CONFIG_DIR, and the bounded,
+link-rejecting reader. Missing files are skipped; malformed/unsafe files and invalid servers produce
+MCP warnings while other files continue. Scanning never executes servers or changes native files.
+Discovered MCP resources publish with Skills in one revision-checked environment update; cancellation
+or stale revisions before publication import nothing. Existing same-name resources are retained;
+different configurations produce a conflict warning. Safe native MCP/configuration directories and discovered repositories register as ManagedTargets atomically with scan publication. New scan-created directories retain pending Skill-import consent across rescans/restarts; acceptance clears that marker and imports only checked Skills. Global native sources do not become directory targets.
+Results expose `mcpImported`, `mcpExisting` and `mcpWarnings` alongside existing Skill results. The
+dialog shows separate Settings, Skills and MCP results, names/transports and warnings; it omits secret
+ENV/header values. Skills and MCP share one native scan job and its lifecycle status.
+
+## Local context Token estimates
+
+`EstimateEnvironmentTokens` is a read-only estimate of Skill artifacts, saved managed projections, or
+observed native context. It accepts exact resource IDs or one Application Scope ID plus an optional
+document revision. Repository Current configuration uses `scope: "available"`; an omitted scope retains
+the managed projection API. Unsupported scopes fail. It never walks repository source files, invokes a
+model, executes Skill code, publishes native settings, or reads credential stores.
+
+Skill estimates separate the name/description catalog entry, `SKILL.md` body without frontmatter,
+and additional readable text files. Additional files form an explicit all-files scenario; they do
+not imply that an agent loads every file on each request. Binary files are excluded and reported.
+Unavailable, changed or over-limit artifacts produce an incomplete result rather than measured zero.
+Reads retain the artifact path protections and are bounded to 32 MiB per artifact, 64 MiB per request
+and 256 distinct Skill IDs or observed native paths.
+
+Repository `available` estimates use the same actual project/user/system/built-in Skill paths as
+Current configuration, including unbound repositories. Distinct same-name paths remain separate; no
+runtime precedence is inferred. Full text reads happen lazily on Skills selection and use held no-follow
+directory handles after resolving only the Skill root. Native metadata/source changes, unsafe inner
+links and unavailable or over-limit trees produce incomplete results. No import or configuration
+migration is persisted. Native Codex non-sensitive observed settings are estimated separately from
+Skills; native Git identity is excluded. Responses identify this source as `available` and carry
+path/scope/description alongside each Skill estimate. UI checks target, revision and observed metadata
+before displaying results and ignores responses after refresh or selection changes.
+
+The retained managed projection uses `EffectivePreset` for the selected Skill set and exact resource
+references. An explicit scope binding selects only its Preset and scope overrides. Otherwise managed
+AI configuration is projected from Defaults followed by matching Directory Rules in resolver order,
+applying each layer's Preset then whole-client inline overrides; this projection does not establish
+what was last applied to native files. Legacy Codex FieldIntents retain resolver precedence and count even when Defaults/rules do not select a Preset; they do not select Skills or imply native publication. Each
+client's configuration text is shown separately. Git identity, launch ENV, connection credentials,
+sensitive custom settings, MCP environment/header values and URL credentials/query strings are
+excluded. MCP settings text is not an estimate of tools/list schemas, which require a live server.
+
+Method `local-text-v1` is an offline multilingual heuristic: ASCII characters count as one quarter
+of a token, CJK characters as 1.5, and other Unicode as half their UTF-8 byte length, rounded once
+per text. It is not a model tokenizer or a measurement of request usage. Responses contain counts,
+resource identifiers and status only. No estimate is persisted into configuration or artifact hashes.
+
+## Native locations and supported fields
+
+### Settings resource discovery and references
+
+The Settings pool's **Managed fields** drawer selects built-in fields and registers custom native keys
+for Git, Codex, Claude and Antigravity. Optional `Config.settingFields` stores adapter/key/type/enabled/
+sensitive/custom metadata. Without a saved selection, only Git `user.name`/`user.email` and the three
+AI clients' `connection.apiKey`/`connection.token`/`connection.baseUrl` are enabled. Other built-ins
+remain available and unchecked by default; explicit saved selections take precedence. Built-in identities, types and
+sensitivity are fixed; enabled selection is editable. Custom values support string, boolean, number and
+JSON, with explicit sensitivity. Git uses valid native section keys, including subsections; AI clients
+use dot-separated object paths. Arrays are values, not indexable path segments. Duplicate, overlapping,
+reserved MCP/connection paths and unsafe JavaScript object keys are rejected. Git section/variable
+aliases cannot create duplicate managed fields.
+Typed browser edits reject numbers that would change when serialized, including unsafe integers,
+decimal precision loss and underflow; invalid number/JSON text stays in the draft. Pool metadata edits
+retain canonical numeric text without passing it through JavaScript floating-point conversion.
+
+Selection saves managed data only. Disabled fields are omitted from subsequent scans and unconfigured
+form rows; existing resources, Preset references and inline values remain intact and editable. The pool
+defaults to managed fields, with an All fields scope for retained resources. A used custom definition
+cannot be removed or change its type/sensitivity while active/ignored values or inline references exist.
+Saving is revision checked and stale/invalid drafts remain open. No registry save writes native files.
+
+Custom Git values use existing FieldIntents and exact repository/user plans. Custom Codex values use
+typed `ToolConfiguration.settings`, alongside the unchanged five legacy Codex FieldIntents. Claude and
+Antigravity custom values use the same typed tool configuration and reference mechanism. Native JSON
+updates only the chosen object paths and preserves siblings. Codex custom writes replace selected TOML
+value spans or insert missing assignments while preserving unrelated bytes/comments; ambiguous inline
+parents and array-table paths block preview. TOML-unrepresentable nulls and integers beyond signed
+64-bit range also block preview. Additional custom keys still use the documented native scopes; agy
+CLI settings remain user-only. Custom keys never change the files or credential stores being scanned.
+
+Resource Pool → Settings supports Git, Codex, Claude and Antigravity, with all four adapters always
+available in filters. Claude and Antigravity use supported native field names; existing Git/Codex
+FieldIntents remain unchanged. All three AI clients additionally support `connection.apiKey`,
+`connection.token` and `connection.baseUrl`. Strings remain literal strings, booleans use `true`/`false`,
+and structured values are canonical JSON objects so equivalent objects share a resource identity.
+Standalone connection resources must be nonempty and retain connection validation.
+
+`ToolConfiguration.poolItemIds` maps fields to exact matching resource IDs. During preview and editing,
+references override cached direct values. Manual edits detach only the edited reference, including
+individual changed fields in advanced JSON. Inline overrides replace a whole client configuration and
+suppress that client's inherited references. Presets, defaults, rules and targets all protect referenced
+resources against deletion, ignoring or identity changes. Replacement migrates only selected Presets;
+inline references must be changed explicitly before deleting their resource.
+
+Settings scans include native user sources, registered directories, discovered repositories and bounded
+traversal of selected roots (up to three levels). The advanced scan-depth option is labeled for Skills/MCP
+and applies only to that phase. Claude reads user `settings.json`, directory `.claude/settings.json` and
+`settings.local.json`; recognized ANTHROPIC connection entries are extracted from its native `env`.
+Antigravity reads only user `~/.gemini/antigravity-cli/settings.json`. Codex reads the root configuration
+and the selected `model_providers[model_provider]` connection fields; user `auth.json` contributes only
+`OPENAI_API_KEY`. Unselected providers, OAuth stores, keychains, process ENV and project `.env` files
+are not scanned. Readers reject symlinks and oversized files; missing sources add no invented values,
+while malformed/unsafe sources produce value-free warnings. Settings publication and discovered
+directory registration use the existing revision-checked additive scan update.
+
+Every pool surface, including scan results, titles and confirmation dialogs, masks connection and
+structured configuration values by default. Explicit reveal is scoped to the current editor; changing
+selection resets it. A scan remains read-only toward native configuration and never activates credentials.
+
+| Tool | Current user | Directory |
+| --- | --- | --- |
+| Codex MCP | `$CODEX_HOME/config.toml`, otherwise `~/.codex/config.toml` | `.codex/config.toml` |
+| Claude MCP | `~/.claude.json` | `.mcp.json` |
+| Claude settings | `~/.claude/settings.json` | `.claude/settings.local.json` |
+| Antigravity MCP | `~/.gemini/config/mcp_config.json` | `.agents/mcp_config.json` |
+
+Absolute `CLAUDE_CONFIG_DIR` uses `<dir>/.claude.json` and `<dir>/settings.json`; relative overrides
+block. System publication is unsupported for these tools. Native formats/scopes were checked against
+[Claude configuration](https://code.claude.com/docs/en/claude-directory),
+[Claude MCP](https://code.claude.com/docs/en/mcp), and
+[Antigravity MCP](https://antigravity.google/docs/mcp) on 2026-12-03.
+
+Claude supports `model`, `env`, `permissions`, `hooks`, `language`, `alwaysThinkingEnabled`, and
+`effortLevel`, with JSON type validation. Other keys block preview. Codex settings retain the existing
+field editor and transaction; its new tool configuration manages MCP only. Antigravity CLI user settings support model, modelProvider (gemini), agentMode, toolPermission,
+artifactReviewPolicy, enableTerminalSandbox, allowNonWorkspaceAccess, notifications, verbosity and
+validated permission rule arrays. They publish to `~/.gemini/antigravity-cli/settings.json` independently
+of MCP. Directory settings are unsupported; these are CLI settings, not IDE preferences. This feature does not publish Skills into additional client-native directories.
+
+JSON uses `mcpServers`; Antigravity HTTP uses `serverUrl`; Codex TOML uses `mcp_servers` and
+`http_headers`. Unselected entries and unrelated settings survive. Selected entries preserve
+client-specific fields while owned transport fields change. Unselected TOML bytes/comments remain
+unchanged. Selected inline/dotted TOML layouts block rather than silently rewrite unrelated data.
+Malformed/duplicate JSON keys, unsafe paths and unavailable destinations block.
+
+## Exact preview, publication and rollback
+
+`ToolPlan` binds its ID, config revision, destination/Preset/tool, canonical files, original existence,
+mode, content/fingerprint, missing parents, exact proposed content and blockers. An in-memory digest
+authorizes only the exact displayed plan. It expires when consumed or when the service restarts;
+users must preview again. A changed destination, Preset, document revision or superseding UI request
+invalidates the frontend preview and confirmation.
+
+Apply holds the environment config lock and sorted adapter/path transaction locks. Codex settings
+and MCP use a shared canonical-file lock. It verifies the document, native bytes/modes and parent
+state again, then publishes through the existing guarded atomic native writer. New files use `0600`.
+Each native file is an independent transaction with an independently reported outcome; there is no
+cross-file atomicity claim. No hidden re-plan substitutes for displayed content.
+
+Private retained records in `environment-resources/tool-history` capture the original plan/bytes/mode
+before native writes. Pending records allow recovery after a crash/history update failure. History
+survives restart. Explicit rollback revalidates allowed paths, archives and current published content;
+later external changes block restoration. It restores original files, removes originally absent files,
+and removes only recorded empty parent directories. Symlinks and special paths are rejected.
+
+## Verification
+
+Focused Go tests exercise revision/reference safety, official-format fixtures, preservation, forged
+plans, native/config/parent staleness, unsafe links, permissions, restart recovery and rollback.
+Mounted Vue tests cover editable command snapshots, save-as, stale saves, exact-plan confirmation and
+superseded requests. Generated bindings preserve arbitrary JSON settings and existing history arrays.
+Both locales and themes must remain usable at 1440x900, 1024x768 and 640x800.
+
+## Inline tools and connection ENV
+
+Defaults, Directory Rules and ManagedTargets also hold optional per-client `tools` overrides. An omitted
+map preserves saved data; a supplied map replaces it. In rule mode, the saved rule/default tool entry
+overrides its selected Preset per client. Preview binds RuleID, inferred PresetID, destination and exact
+saved source; destinations must be authorized by that rule. Dirty drafts require saving before preview.
+All inline MCP references participate in deletion protection.
+
+Connection fields are API Key, Token and HTTP(S) Base URL; key and token are mutually exclusive. They
+remain managed metadata and never modify project `.env`, shell profiles or system credential stores.
+Codex exports OPENAI_API_KEY / OPENAI_BASE_URL; Claude exports ANTHROPIC_API_KEY or
+ANTHROPIC_AUTH_TOKEN and ANTHROPIC_BASE_URL; Antigravity exports GEMINI_API_KEY /
+GOOGLE_GEMINI_BASE_URL. Antigravity key export requires modelProvider=gemini; custom OAuth token
+activation is unsupported because account tokens belong to its keyring. A stored token blocks preview.
+ENV snapshots can be copied or merged into Preset launch ENV, replacing that client's prior auth fields
+while preserving other variables. Native Apply never claims to activate process ENV; an ENV-only plan
+has no native Apply action. ToolPlan environment snapshots are digest-bound.
+
+Official Antigravity CLI settings and auth references checked 2026-12-03:
+https://antigravity.google/schemas/v1/settings.json,
+https://antigravity.google/docs/settings/?tab=cli,
+https://antigravity.google/docs/install/#using-a-gemini-api-key.

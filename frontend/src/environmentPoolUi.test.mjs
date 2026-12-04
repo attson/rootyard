@@ -1,3 +1,6 @@
+import * as tokenEstimateUi from './tokenEstimateUi.js'
+import * as settingFields from './settingFields.js'
+import * as dialogFocus from './dialogFocus.js'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import test from 'node:test'
@@ -6,6 +9,9 @@ import { createI18n, useI18n } from 'vue-i18n'
 import * as icons from 'lucide-vue-next'
 import * as projectEnvironmentUi from './projectEnvironmentUi.js'
 import * as skillFileBrowser from './skillFileBrowser.js'
+import * as toolPoolUi from './toolPoolUi.js'
+import * as toolPresetUi from './toolPresetUi.js'
+import * as launchEnvPresets from './launchEnvPresets.js'
 import en from './i18n/messages/en.js'
 import zhCN from './i18n/messages/zh-CN.js'
 import { compileComponent, mountVueComponent } from './testUtils/vueComponentHarness.mjs'
@@ -36,7 +42,11 @@ const appButton = compileComponent(read('./components/ui/AppButton.vue'), { vue 
 const appIcon = compileComponent(read('./components/ui/AppIcon.vue'), { vue })
 const scanDialog = compileComponent(read('./components/environments/EnvironmentPoolScanDialog.vue'), {
   vue,
-  '../../projectEnvironmentUi.js': projectEnvironmentUi,
+  '../../settingFields.js': settingFields, '../../dialogFocus.js': dialogFocus, '../../projectEnvironmentUi.js': projectEnvironmentUi,
+  '../../toolPoolUi.js': toolPoolUi,
+    '../../toolPresetUi.js': toolPresetUi,
+    '../../launchEnvPresets.js': launchEnvPresets,
+    '../../../wailsjs/go/main/App': {},
   'vue-i18n': { useI18n },
   'lucide-vue-next': icons,
   '../ui/AppButton.vue': appButton,
@@ -48,22 +58,35 @@ const dialog = compileComponent(read('./components/environments/EnvironmentPoolI
   'lucide-vue-next': icons,
   '../ui/AppButton.vue': appButton,
   '../ui/AppIcon.vue': appIcon,
-  '../../projectEnvironmentUi.js': projectEnvironmentUi,
+  '../../settingFields.js': settingFields, '../../dialogFocus.js': dialogFocus, '../../projectEnvironmentUi.js': projectEnvironmentUi,
+  '../../toolPoolUi.js': toolPoolUi,
+    '../../toolPresetUi.js': toolPresetUi,
+    '../../launchEnvPresets.js': launchEnvPresets,
+    '../../../wailsjs/go/main/App': {},
 })
 const manager = compileComponent(read('./components/environments/EnvironmentPoolManager.vue'), {
   vue,
   'vue-i18n': { useI18n },
   'lucide-vue-next': icons,
-  '../../projectEnvironmentUi.js': projectEnvironmentUi,
+  '../../settingFields.js': settingFields, '../../dialogFocus.js': dialogFocus, '../../projectEnvironmentUi.js': projectEnvironmentUi,
+  '../../toolPoolUi.js': toolPoolUi,
+    '../../toolPresetUi.js': toolPresetUi,
+    '../../launchEnvPresets.js': launchEnvPresets,
+    '../../../wailsjs/go/main/App': {},
   '../ui/AppButton.vue': appButton,
   '../ui/AppIcon.vue': appIcon,
+  './EnvironmentSettingFieldsDrawer.vue': compileComponent(read('./components/environments/EnvironmentSettingFieldsDrawer.vue'), { vue, 'vue-i18n': { useI18n }, 'lucide-vue-next': icons, '../ui/AppButton.vue': appButton, '../ui/AppIcon.vue': appIcon, '../../settingFields.js': settingFields, '../../dialogFocus.js': dialogFocus, '../../toolPoolUi.js': toolPoolUi }),
   './EnvironmentPoolItemDialog.vue': dialog,
   './EnvironmentPoolScanDialog.vue': scanDialog,
   './EnvironmentPoolReplaceDialog.vue': compileComponent(read('./components/environments/EnvironmentPoolReplaceDialog.vue'), {
     vue,
     'vue-i18n': { useI18n },
     'lucide-vue-next': icons,
-    '../../projectEnvironmentUi.js': projectEnvironmentUi,
+    '../../settingFields.js': settingFields, '../../dialogFocus.js': dialogFocus, '../../projectEnvironmentUi.js': projectEnvironmentUi,
+  '../../toolPoolUi.js': toolPoolUi,
+    '../../toolPresetUi.js': toolPresetUi,
+    '../../launchEnvPresets.js': launchEnvPresets,
+    '../../../wailsjs/go/main/App': {},
     '../ui/AppButton.vue': appButton,
     '../ui/AppIcon.vue': appIcon,
   }),
@@ -71,7 +94,11 @@ const manager = compileComponent(read('./components/environments/EnvironmentPool
     vue,
     'vue-i18n': { useI18n },
     'lucide-vue-next': icons,
-    '../../projectEnvironmentUi.js': projectEnvironmentUi,
+    '../../settingFields.js': settingFields, '../../dialogFocus.js': dialogFocus, '../../projectEnvironmentUi.js': projectEnvironmentUi,
+  '../../toolPoolUi.js': toolPoolUi,
+    '../../toolPresetUi.js': toolPresetUi,
+    '../../launchEnvPresets.js': launchEnvPresets,
+    '../../../wailsjs/go/main/App': {},
     '../ui/AppButton.vue': appButton,
     '../ui/AppIcon.vue': appIcon,
   }),
@@ -190,7 +217,11 @@ function mountPresetFieldEditor(props) {
     vue,
     'vue-i18n': { useI18n },
     'lucide-vue-next': icons,
-    '../../projectEnvironmentUi.js': projectEnvironmentUi,
+    '../../settingFields.js': settingFields, '../../dialogFocus.js': dialogFocus, '../../projectEnvironmentUi.js': projectEnvironmentUi,
+  '../../toolPoolUi.js': toolPoolUi,
+    '../../toolPresetUi.js': toolPresetUi,
+    '../../launchEnvPresets.js': launchEnvPresets,
+    '../../../wailsjs/go/main/App': {},
     '../ui/AppButton.vue': appButton,
     '../ui/AppIcon.vue': appIcon,
   })
@@ -238,7 +269,11 @@ test('preset manager inline creation selects the newly saved pool item', async (
     vue,
     'vue-i18n': { useI18n },
     'lucide-vue-next': icons,
-    '../../projectEnvironmentUi.js': projectEnvironmentUi,
+    '../../settingFields.js': settingFields, '../../dialogFocus.js': dialogFocus, '../../projectEnvironmentUi.js': projectEnvironmentUi,
+  '../../toolPoolUi.js': toolPoolUi,
+    '../../toolPresetUi.js': toolPresetUi,
+    '../../launchEnvPresets.js': launchEnvPresets,
+    '../../../wailsjs/go/main/App': {},
     '../ui/AppButton.vue': appButton,
     '../ui/AppIcon.vue': appIcon,
   })
@@ -246,11 +281,16 @@ test('preset manager inline creation selects the newly saved pool item', async (
     vue,
     'vue-i18n': { useI18n },
     'lucide-vue-next': icons,
-    '../../projectEnvironmentUi.js': projectEnvironmentUi,
+    '../../settingFields.js': settingFields, '../../dialogFocus.js': dialogFocus, '../../projectEnvironmentUi.js': projectEnvironmentUi,
+  '../../toolPoolUi.js': toolPoolUi,
+    '../../toolPresetUi.js': toolPresetUi,
+    '../../launchEnvPresets.js': launchEnvPresets,
+    '../../../wailsjs/go/main/App': {},
     '../ui/AppButton.vue': appButton,
     '../ui/AppIcon.vue': appIcon,
     './EnvironmentPresetFieldEditor.vue': presetFieldEditor,
-    './EnvironmentPoolItemDialog.vue': dialog,
+    './EnvironmentSettingFieldsDrawer.vue': compileComponent(read('./components/environments/EnvironmentSettingFieldsDrawer.vue'), { vue, 'vue-i18n': { useI18n }, 'lucide-vue-next': icons, '../ui/AppButton.vue': appButton, '../ui/AppIcon.vue': appIcon, '../../settingFields.js': settingFields, '../../dialogFocus.js': dialogFocus, '../../toolPoolUi.js': toolPoolUi }),
+  './EnvironmentPoolItemDialog.vue': dialog,
   })
   const original = poolDocument({ used: true })
   const added = projectEnvironmentUi.normalizeEnvironmentDocument(JSON.parse(JSON.stringify(original)))
@@ -283,7 +323,11 @@ test('replacement dialog enables source deletion only after every referencing pr
     vue,
     'vue-i18n': { useI18n },
     'lucide-vue-next': icons,
-    '../../projectEnvironmentUi.js': projectEnvironmentUi,
+    '../../settingFields.js': settingFields, '../../dialogFocus.js': dialogFocus, '../../projectEnvironmentUi.js': projectEnvironmentUi,
+  '../../toolPoolUi.js': toolPoolUi,
+    '../../toolPresetUi.js': toolPresetUi,
+    '../../launchEnvPresets.js': launchEnvPresets,
+    '../../../wailsjs/go/main/App': {},
     '../ui/AppButton.vue': appButton,
     '../ui/AppIcon.vue': appIcon,
   })
@@ -321,7 +365,11 @@ test('add-to-preset dialog requires confirmation before replacing an existing re
     vue,
     'vue-i18n': { useI18n },
     'lucide-vue-next': icons,
-    '../../projectEnvironmentUi.js': projectEnvironmentUi,
+    '../../settingFields.js': settingFields, '../../dialogFocus.js': dialogFocus, '../../projectEnvironmentUi.js': projectEnvironmentUi,
+  '../../toolPoolUi.js': toolPoolUi,
+    '../../toolPresetUi.js': toolPresetUi,
+    '../../launchEnvPresets.js': launchEnvPresets,
+    '../../../wailsjs/go/main/App': {},
     '../ui/AppButton.vue': appButton,
     '../ui/AppIcon.vue': appIcon,
   })
@@ -571,6 +619,7 @@ test('pool item copy requires a changed identity and exposes adapter-specific fi
     props: {
       open: true,
       mode: 'copy',
+      settingFields: settingFields.builtinSettingFields.map(field => ({ ...field, enabled: true })),
       item: { id: 'pool-email', adapter: 'git', field: 'user.email', value: 'dev@example.com', name: 'Company' },
       saving: false,
       onSave: (item) => saves.push(item),
@@ -598,11 +647,18 @@ function compileResourceComponent(name, extras = {}) {
   assert.ok(fs.existsSync(new URL(path, import.meta.url)), `${name} must exist for the Resource Pool surface`)
   return compileComponent(read(path), {
     vue, 'vue-i18n': { useI18n }, 'lucide-vue-next': icons,
-    '../../projectEnvironmentUi.js': projectEnvironmentUi,
+    '../../tokenEstimateUi.js': tokenEstimateUi,
+    '../../settingFields.js': settingFields, '../../dialogFocus.js': dialogFocus, '../../projectEnvironmentUi.js': projectEnvironmentUi,
+  '../../toolPoolUi.js': toolPoolUi,
+    '../../toolPresetUi.js': toolPresetUi,
+    '../../launchEnvPresets.js': launchEnvPresets,
+    '../../../wailsjs/go/main/App': {},
     '../../skillFileBrowser.js': skillFileBrowser,
     '../../../wailsjs/runtime/runtime': { BrowserOpenURL() {} },
     '../ui/AppButton.vue': appButton, '../ui/AppIcon.vue': appIcon,
     './EnvironmentPoolManager.vue': manager, './EnvironmentPoolScanDialog.vue': scanDialog,
+    './EnvironmentTokenEstimate.vue': name === 'EnvironmentSkillDrawer' ? compileResourceComponent('EnvironmentTokenEstimate', extras) : null,
+    './EnvironmentMCPManager.vue': name === 'EnvironmentResourcePoolManager' ? compileResourceComponent('EnvironmentMCPManager', extras) : null,
     ...extras,
   })
 }
@@ -658,8 +714,81 @@ function mountResourceManager(callbacks = {}) {
   }), i18n }
 }
 
+test('MCP management is available inside the resource pool', async () => {
+  const host = mountResourceManager()
+  try {
+    const tab = host.find((element) => element.type === 'button' && element.props['aria-label'] === 'MCP')
+    assert.ok(tab)
+    tab.props.onClick()
+    await vue.nextTick()
+    const manager = host.find((element) => String(element.props.class).includes('mcp-manager'))
+    assert.equal(manager?.type, 'section')
+    const containsScan = (element) => element?.props?.['aria-label'] === 'Scan resources' || (element?.children || []).some(containsScan)
+    assert.ok(containsScan(manager), 'MCP panel must expose its own unified scan button')
+    assert.ok(host.find((element) => element.type === 'input' && element.props['aria-label'] === en.environmentTools.search))
+    assert.ok(host.find((element) => element.props.role === 'table' && element.props['aria-label'] === en.environmentTools.resources))
+    assert.equal(host.find((element) => element.props.role === 'dialog'), undefined, 'editing must not permanently consume the list')
+    assert.doesNotMatch(host.visibleText(), /Import native MCP/)
+  } finally { host.unmount() }
+})
+
+test('MCP rows open an editor drawer and save preserves the selected resource arguments', async () => {
+  const document = resourceDocument()
+  const server = { id: 'mcp-test', name: 'context', description: 'Local context', transport: 'stdio', command: 'node', args: ['', 'line1\nline2'], env: { TOKEN: 'private' } }
+  document.config.resources.mcpServers = [server]
+  document.config.presets[0].tools = { claude: { mcpServerIds: [server.id], settings: {} } }
+  const requests = []
+  const component = compileResourceComponent('EnvironmentMCPManager', {
+    '../../../wailsjs/go/main/App': { SaveEnvironmentMCPServer: async (request) => {
+      requests.push(request)
+      return { ...document, config: { ...document.config, resources: { ...document.config.resources, mcpServers: [request.server] } } }
+    } },
+  })
+  const i18n = createI18n({ legacy: false, locale: 'en', messages: { en, 'zh-CN': zhCN } })
+  const host = mountVueComponent(component, { props: { document }, i18n })
+  try {
+    assert.equal(host.find((element) => element.props.role === 'dialog'), undefined)
+    assert.doesNotMatch(host.visibleText(), /private|Import native MCP/)
+    const open = host.find((element) => element.type === 'button' && element.text === 'context')
+    assert.ok(open)
+    open.props.onClick({ stopPropagation() {} })
+    await vue.nextTick()
+    assert.ok(host.find((element) => element.props.role === 'dialog' && element.props['aria-modal'] === 'true'))
+    assert.equal(host.state.references.length, 1)
+    assert.ok(host.find((element) => element.type === 'button' && element.props['aria-label'] === 'Remove').props.disabled)
+    host.state.draft.description = 'Edited description'
+    await host.state.save()
+    assert.deepEqual(requests[0].server.args, server.args)
+    assert.equal(requests[0].server.description, 'Edited description')
+    assert.equal(server.description, 'Local context')
+    host.find((element) => element.type === 'button' && element.props['aria-label'] === 'Close').props.onClick()
+    await vue.nextTick()
+    assert.equal(host.find((element) => element.props.role === 'dialog'), undefined)
+  } finally { host.unmount() }
+})
+
+test('MCP Add opens an empty drawer and failed saves retain the entered values', async () => {
+  const component = compileResourceComponent('EnvironmentMCPManager', {
+    '../../../wailsjs/go/main/App': { SaveEnvironmentMCPServer: async () => { throw new Error('Unable to save') } },
+  })
+  const host = mountVueComponent(component, { props: { document: resourceDocument() }, i18n: createI18n({ legacy: false, locale: 'en', messages: { en } }) })
+  try {
+    const add = host.find((element) => element.type === 'button' && element.props['aria-label'] === 'Add')
+    assert.ok(add)
+    add.props.onClick()
+    await vue.nextTick()
+    assert.ok(host.find((element) => element.props.role === 'dialog'))
+    host.state.draft.name = 'new-context'
+    host.state.draft.command = 'node'
+    await host.state.save()
+    assert.match(host.visibleText(), /Unable to save/)
+    assert.equal(host.state.draft.name, 'new-context')
+    assert.ok(host.find((element) => element.props.role === 'dialog'))
+  } finally { host.unmount() }
+})
+
 // Production break: scan behavior follows the visible segment, forcing users to scan Settings and Skills separately.
-test('resource pool uses one full-scope scan action from settings and skills', async () => {
+test('resource pool uses one full-scope scan action from settings, skills and MCP', async () => {
   const scans = []
   const host = mountResourceManager({
     startScan: async (request) => { scans.push(request) },
@@ -687,6 +816,11 @@ test('resource pool uses one full-scope scan action from settings and skills', a
     await openAndSubmit()
     assert.equal(scans.length, 2)
     assert.deepEqual(scans[1], scans[0])
+    host.find((element) => element.type === 'button' && element.props['aria-label'] === 'MCP').props.onClick()
+    await flush()
+    await openAndSubmit()
+    assert.equal(scans.length, 3)
+    assert.deepEqual(scans[2], scans[0])
   } finally { host.unmount() }
 })
 
@@ -724,6 +858,9 @@ test('resource scan dialog transitions from phase progress to a written-result p
       existing: [{ id: 'existing-skill', name: 'Existing Skill', description: 'Already present', contentHash: 'b'.repeat(64), files: ['SKILL.md'] }],
       candidates: [{ id: 'candidate', path: '/unregistered', skills: [{ path: '/unregistered/.agents/skills/review', name: 'Candidate Skill', description: 'Needs registration', contentHash: 'c'.repeat(64), files: ['SKILL.md'] }] }],
       warnings: [{ message: 'Invalid Skill', path: '/workspace/invalid' }],
+      mcpImported: [{ id: 'mcp-new', name: 'Scanned MCP', transport: 'stdio', command: 'never-run', env: { TOKEN: 'must-not-display-in-summary' } }],
+      mcpExisting: [{ id: 'mcp-old', name: 'Existing MCP', transport: 'http', url: 'https://example.test/mcp' }],
+      mcpWarnings: [{ message: 'MCP name conflict; kept existing resource', path: '/workspace/.mcp.json' }],
     }
     await flush()
     assert.match(host.visibleText(), /Scan results/)
@@ -735,6 +872,10 @@ test('resource scan dialog transitions from phase progress to a written-result p
     assert.match(host.visibleText(), /Candidate Skill/)
     assert.match(host.visibleText(), /Unreadable config/)
     assert.match(host.visibleText(), /Invalid Skill/)
+    assert.match(host.visibleText(), /Scanned MCP/)
+    assert.match(host.visibleText(), /Existing MCP/)
+    assert.match(host.visibleText(), /MCP name conflict/)
+    assert.doesNotMatch(host.visibleText(), /must-not-display-in-summary/)
   } finally { host.unmount() }
 })
 
@@ -976,7 +1117,7 @@ test('scan completion exposes register and ignore candidate actions', async () =
     ] } })
   try {
     host.state.kind = 'skill'; await vue.nextTick()
-    assert.match(host.visibleText(), /Register/)
+    assert.match(host.visibleText(), /Import selected Skills/)
     assert.match(host.visibleText(), /Ignore/)
     assert.equal(host.find((e) => e.type === 'input' && e.props['aria-label'] === 'Import Broken')?.props.disabled, true)
     host.state.dismissCandidate('ignored')
@@ -1007,12 +1148,12 @@ test('skill scan scope automatically includes native and registered sources with
     assert.equal(host.find((e) => e.type === 'input' && e.props['aria-label'] === 'User-level Skills'), undefined)
     assert.equal(host.find((e) => e.type === 'input' && e.props['aria-label'] === 'System-level Skills'), undefined)
     assert.equal(host.find((e) => e.type === 'input' && e.props['aria-label'] === 'Scan application scope /known'), undefined)
-    assert.equal(host.find((e) => e.type === 'input' && e.props['aria-label'] === 'Maximum depth'), undefined)
+    assert.equal(host.find((e) => e.type === 'input' && e.props['aria-label'] === 'Skills / MCP maximum depth'), undefined)
     const advanced = host.find((e) => e.type === 'button' && e.props['aria-label'] === 'Advanced options')
     assert.ok(advanced)
     advanced.props.onClick()
     await vue.nextTick()
-    assert.ok(host.find((e) => e.type === 'input' && e.props['aria-label'] === 'Maximum depth'))
+    assert.ok(host.find((e) => e.type === 'input' && e.props['aria-label'] === 'Skills / MCP maximum depth'))
     assert.equal(host.find((e) => e.type === 'input' && e.props['aria-label'] === 'Scan /missing')?.props.disabled, true)
     host.state.maxDepth = 99
     await host.state.addOneTimeFolder()
@@ -1049,4 +1190,197 @@ test('resource pool forwards template-style scan root bindings into Skill scope'
     assert.deepEqual(loads, [true])
     assert.match(host.visibleText(), /\/saved-template-root/)
   } finally { host.unmount() }
+})
+
+
+test('pool adapters default to AI connections and expose native settings after opting in', async () => {
+  const host = mountVueComponent(dialog, { props: { open: true }, i18n: createI18n({ legacy: false, locale: 'en', messages: { en } }) })
+  try {
+    const adapter = host.find((element) => element.type === 'select' && element.props['aria-label'] === 'Adapter')
+    assert.deepEqual(adapter.options.map((option) => option.props.value), ['git', 'codex', 'claude', 'antigravity'])
+    for (const client of ['codex', 'claude', 'antigravity']) {
+      host.state.draft.adapter = client
+      await vue.nextTick()
+      assert.ok(host.state.fieldOptions.includes('connection.apiKey'))
+      assert.ok(!host.state.fieldOptions.includes('model'))
+    }
+    host.props.settingFields = settingFields.builtinSettingFields.map(field => ({ ...field, enabled: true }))
+    for (const client of ['codex', 'claude', 'antigravity']) {
+      host.state.draft.adapter = client
+      await vue.nextTick()
+      assert.ok(host.state.fieldOptions.includes('model'))
+    }
+  } finally { host.unmount() }
+})
+
+test('pool secrets stay masked in table, accessible props, drawer and edit dialog until explicit reveal', async () => {
+  const secret = 'synthetic-private-key'
+  const item = { id: 'private', adapter: 'claude', field: 'connection.apiKey', value: secret }
+  const document = projectEnvironmentUi.normalizeEnvironmentDocument({ config: { resources: { settings: [item] } } })
+  const host = mountPoolManager(document)
+  try {
+    assert.ok(!host.visibleText().includes(secret))
+    assert.equal(host.find((element) => Object.entries(element.props).some(([key, value]) => /title|aria|data-/.test(key) && String(value).includes(secret))), undefined)
+    host.state.selectEntry(host.state.entries[0])
+    await vue.nextTick()
+    assert.ok(!host.visibleText().includes(secret))
+    const reveal = host.find((element) => element.type === 'button' && element.props['aria-label'] === 'Show value')
+    assert.ok(reveal)
+    reveal.props.onClick()
+    await vue.nextTick()
+    assert.ok(host.visibleText().includes(secret))
+    host.state.closeDetails()
+    host.state.selectEntry(host.state.entries[0])
+    await vue.nextTick()
+    assert.ok(!host.visibleText().includes(secret))
+  } finally { host.unmount() }
+  const editor = mountVueComponent(dialog, { props: { open: true, mode: 'edit', item }, i18n: createI18n({ legacy: false, locale: 'en', messages: { en } }) })
+  try {
+    assert.equal(editor.find((element) => element.type === 'input' && element.props['aria-label'] === 'Value').props.type, 'password')
+    assert.ok(!editor.visibleText().includes(secret))
+  } finally { editor.unmount() }
+})
+
+test('tool pool references protect delete and ignore and open replacement', async () => {
+  const document = projectEnvironmentUi.normalizeEnvironmentDocument({ config: {
+    settingFields: settingFields.builtinSettingFields.map(field => ({ ...field, enabled: true })),
+    resources: { settings: [{ id: 'model', adapter: 'claude', field: 'model', value: 'sonnet' }] },
+    presets: [{ id: 'preset', name: 'Claude preset', tools: { claude: { poolItemIds: { model: 'model' } } } }],
+  } })
+  const host = mountPoolManager(document)
+  try {
+    host.state.selectEntry(host.state.entries[0])
+    await vue.nextTick()
+    assert.equal(host.find((element) => element.type === 'button' && element.props['aria-label'] === 'Delete pool item').props.disabled, true)
+    assert.equal(host.find((element) => element.type === 'button' && element.props['aria-label'] === 'Ignore pool item').props.disabled, true)
+    host.state.openEdit()
+    assert.equal(host.state.replaceOpen, true)
+  } finally { host.unmount() }
+})
+
+test('replacement and add-to-preset dialogs mask structured values and protect inline owners', async () => {
+  const secret = 'structured-private-value'
+  const item = { id: 'env', adapter: 'claude', field: 'env', value: JSON.stringify({ PRIVATE: secret }) }
+  const dependencies = { vue, 'vue-i18n': { useI18n }, 'lucide-vue-next': icons,
+    '../../settingFields.js': settingFields, '../../dialogFocus.js': dialogFocus, '../../projectEnvironmentUi.js': projectEnvironmentUi, '../../toolPoolUi.js': toolPoolUi,
+    '../ui/AppButton.vue': appButton, '../ui/AppIcon.vue': appIcon }
+  const replacement = compileComponent(read('./components/environments/EnvironmentPoolReplaceDialog.vue'), dependencies)
+  const host = mountVueComponent(replacement, { props: { open: true, source: item,
+    usage: { presets: [{ id: 'preset' }], rules: [{ id: 'direct' }], targets: [], directReferences: 1 } },
+    i18n: createI18n({ legacy: false, locale: 'en', messages: { en } }) })
+  try {
+    assert.ok(!host.visibleText().includes(secret))
+    assert.equal(host.find((element) => element.type === 'input' && element.props['aria-label'] === 'Value').props.type, 'password')
+    host.state.togglePreset('preset')
+    assert.equal(host.state.canDeleteSource, false)
+    host.state.draft.value = '{"PRIVATE":"other"}'
+    host.state.submit()
+  } finally { host.unmount() }
+  const add = compileComponent(read('./components/environments/EnvironmentPoolAddToPresetDialog.vue'), dependencies)
+  const picker = mountVueComponent(add, { props: { open: true, items: [item], presets: [] },
+    i18n: createI18n({ legacy: false, locale: 'en', messages: { en } }) })
+  try {
+    assert.ok(!picker.visibleText().includes(secret))
+    assert.ok(picker.visibleText().includes('••••'))
+    picker.state.newName = 'Private preset'
+    picker.state.submit()
+    assert.deepEqual(picker.state.pending.preset.tools.claude.settings.env, { PRIVATE: secret })
+    assert.equal(picker.state.pending.preset.tools.claude.poolItemIds.env, 'env')
+  } finally { picker.unmount() }
+})
+
+test('inline-only pool references open protected replacement rather than editing the shared resource', () => {
+  const document = projectEnvironmentUi.normalizeEnvironmentDocument({ config: {
+    settingFields: settingFields.builtinSettingFields.map(field => ({ ...field, enabled: true })),
+    resources: { settings: [{ id: 'model', adapter: 'claude', field: 'model', value: 'sonnet' }] },
+    defaults: { tools: { claude: { poolItemIds: { model: 'model' } } } },
+  } })
+  const host = mountPoolManager(document)
+  try {
+    host.state.selectEntry(host.state.entries[0])
+    host.state.openEdit()
+    assert.equal(host.state.replaceOpen, true)
+  } finally { host.unmount() }
+})
+
+test('scan result settings hide credential and structured values from text and title attributes', async () => {
+  const secret = 'scan-private-value'
+  const settings = [
+    { id: 'key', adapter: 'codex', field: 'connection.apiKey', value: secret },
+    { id: 'env', adapter: 'claude', field: 'env', value: JSON.stringify({ PRIVATE: secret }) },
+    { id: 'url', adapter: 'antigravity', field: 'connection.baseUrl', value: `https://example.com/?token=${secret}` },
+    { id: 'model', adapter: 'claude', field: 'model', value: 'visible-model' },
+  ]
+  const host = mountVueComponent(scanDialog, { props: {
+    open: true, resourceMode: true, runStarted: true, scanning: false, settings,
+    settingsResult: { poolImport: { addedItemIds: settings.map((item) => item.id) } },
+    loadRoots: async () => [], saveRoots: async () => {}, deleteRoot: async () => {}, pickDirectory: async () => '',
+  }, i18n: createI18n({ legacy: false, locale: 'en', messages: { en } }) })
+  try {
+    await vue.nextTick()
+    assert.ok(!host.visibleText().includes(secret))
+    assert.ok(host.visibleText().includes('visible-model'))
+    assert.equal(host.find((element) => String(element.props.title || '').includes(secret)), undefined)
+  } finally { host.unmount() }
+})
+
+test('add-to-preset confirms manual tool replacement without exposing the prior credential', () => {
+  const secret = 'manual-credential-private'
+  const component = compileComponent(read('./components/environments/EnvironmentPoolAddToPresetDialog.vue'), {
+    vue, 'vue-i18n': { useI18n }, 'lucide-vue-next': icons,
+    '../../settingFields.js': settingFields, '../../dialogFocus.js': dialogFocus, '../../projectEnvironmentUi.js': projectEnvironmentUi, '../../toolPoolUi.js': toolPoolUi,
+    '../ui/AppButton.vue': appButton, '../ui/AppIcon.vue': appIcon,
+  })
+  const host = mountVueComponent(component, { props: { open: true,
+    items: [{ id: 'pool-key', adapter: 'claude', field: 'connection.apiKey', value: 'pool-private-key' }],
+    presets: [{ id: 'preset', name: 'Manual connection', tools: { claude: { connection: { apiKey: secret } } } }],
+  }, i18n: createI18n({ legacy: false, locale: 'en', messages: { en } }) })
+  try {
+    assert.equal(host.state.conflicts.length,1)
+    assert.equal(host.state.valid,false)
+    assert.ok(!host.visibleText().includes(secret))
+    assert.ok(!host.visibleText().includes('pool-private-key'))
+    host.state.confirmReplacements = true
+    assert.equal(host.state.valid,true)
+    assert.equal(host.state.pending.preset.tools.claude.poolItemIds['connection.apiKey'],'pool-key')
+  } finally { host.unmount() }
+})
+
+test('pool item dialog can save native empty Antigravity model and provider values', async () => {
+  for (const field of ['model', 'modelProvider', 'agentMode']) {
+    const saved = []
+    const host = mountVueComponent(dialog, { props: { open: true, item: { adapter: 'antigravity', field, value: '' }, onSave: (item) => saved.push(item) },
+      i18n: createI18n({ legacy: false, locale: 'en', messages: { en } }) })
+    try {
+      assert.equal(host.state.valid,true)
+      host.state.submit()
+      assert.equal(saved.length,1)
+      assert.equal(saved[0].field,field)
+      assert.equal(saved[0].value,'')
+    } finally { host.unmount() }
+  }
+})
+
+test('field drawer keeps the draft on revision errors and blocks pending dismissal', async () => {
+  const component = compileComponent(read('./components/environments/EnvironmentSettingFieldsDrawer.vue'), { vue, 'vue-i18n': { useI18n }, 'lucide-vue-next': icons, '../ui/AppButton.vue': appButton, '../ui/AppIcon.vue': appIcon, '../../settingFields.js': settingFields, '../../dialogFocus.js': dialogFocus, '../../toolPoolUi.js': toolPoolUi })
+  let finish, request, closed = 0
+  const host = mountVueComponent(component, { props: { open: true, document: poolDocument(), saveFields: (value) => { request = value; return new Promise((resolve, reject) => { finish = reject }) }, onClose: () => { closed++ } }, i18n: createI18n({ legacy: false, locale: 'en', messages: { en } }) })
+  try {
+    host.state.key = 'core.autocrlf'; host.state.type = 'boolean'; host.state.add()
+    assert.equal(host.state.fields.find(field => field.key === 'core.autocrlf').custom, true)
+    const pending = host.state.save()
+    host.state.close(); assert.equal(closed, 0)
+    assert.equal(request.revision, 'rev-1')
+    finish(new Error('stale revision')); await pending; await vue.nextTick()
+    assert.match(host.visibleText(), /stale revision/)
+    assert.equal(host.state.fields.find(field => field.key === 'core.autocrlf').type, 'boolean')
+    host.state.close(); assert.equal(closed, 1)
+  } finally { host.unmount() }
+})
+
+test('metadata-only saves retain custom JSON numeric text for the backend canonicalizer', () => {
+  const raw = '{"limit":9007199254740993}'
+  const fields = [{ adapter: 'claude', key: 'custom.limit', type: 'json', enabled: true, custom: true }]
+  const host = mountVueComponent(dialog, { props: { open: true, mode: 'edit', settingFields: fields, item: { id: 'large', adapter: 'claude', field: 'custom.limit', value: raw }, onSave: (value) => { assert.equal(value.value, raw) } }, i18n: createI18n({ legacy: false, locale: 'en', messages: { en } }) })
+  try { host.state.draft.name = 'New label'; host.state.submit() } finally { host.unmount() }
 })

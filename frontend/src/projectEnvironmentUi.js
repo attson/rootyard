@@ -1,3 +1,5 @@
+import { settingFieldFor } from './settingFields.js'
+import { isToolPoolField, poolToolValue, validToolPoolValue } from './toolPoolUi.js'
 export { activateDialogFocus } from './dialogFocus.js'
 export const environmentGitKeys = [
   'user.name',
@@ -163,6 +165,8 @@ function normalizePreset(preset) {
     skillIds: [...(valueFor(preset, 'skillIds', 'SkillIDs', []) || [])],
     git: normalizeFields(valueFor(preset, 'git', 'Git', {})),
     codex: normalizeFields(valueFor(preset, 'codex', 'Codex', {})),
+    tools: JSON.parse(JSON.stringify(valueFor(preset, 'tools', 'Tools', {}) || {})),
+    launchEnv: valueFor(preset, 'launchEnv', 'LaunchEnv', null) == null ? null : { ...valueFor(preset, 'launchEnv', 'LaunchEnv', {}) },
   }
 }
 
@@ -176,6 +180,7 @@ function normalizeRule(rule) {
     presetId: valueFor(rule, 'presetId', 'PresetID', ''),
     git: normalizeFields(valueFor(rule, 'git', 'Git', {})),
     codex: normalizeFields(valueFor(rule, 'codex', 'Codex', {})),
+    tools: JSON.parse(JSON.stringify(valueFor(rule, 'tools', 'Tools', {}) || {})),
   }
 }
 
@@ -235,6 +240,7 @@ function normalizeTarget(target) {
     presetId: valueFor(target, 'presetId', 'PresetID', ''),
     git: normalizeFields(valueFor(target, 'git', 'Git', {})),
     codex: normalizeFields(valueFor(target, 'codex', 'Codex', {})),
+    tools: JSON.parse(JSON.stringify(valueFor(target, 'tools', 'Tools', {}) || {})),
     createdAt: valueFor(target, 'createdAt', 'CreatedAt', ''),
   }
 }
@@ -254,18 +260,22 @@ export function normalizeEnvironmentDocument(document = {}) {
     revision: valueFor(document, 'revision', 'Revision', ''),
     config: {
       version: 3,
+      ...(valueFor(config, 'settingFields', 'SettingFields', null) != null ? { settingFields: JSON.parse(JSON.stringify(valueFor(config, 'settingFields', 'SettingFields', []))) } : {}),
       resources: {
         settings,
         ignoredSettings,
         skills: (valueFor(resources, 'skills', 'Skills', []) || []).map(normalizeSkill),
         skillPackages: (valueFor(resources, 'skillPackages', 'SkillPackages', []) || []).map(normalizeSkillPackage),
+        mcpServers: JSON.parse(JSON.stringify(valueFor(resources, 'mcpServers', 'MCPServers', []) || [])),
       },
+      launchEnvPresets: JSON.parse(JSON.stringify(valueFor(config, 'launchEnvPresets', 'LaunchEnvPresets', []) || [])),
       pool: { items: settings, ignored: ignoredSettings },
       targets: (valueFor(config, 'targets', 'Targets', []) || []).map(normalizeTarget),
       defaults: {
         presetId: valueFor(defaults, 'presetId', 'PresetID', ''),
         git: normalizeFields(valueFor(defaults, 'git', 'Git', {})),
         codex: normalizeFields(valueFor(defaults, 'codex', 'Codex', {})),
+        tools: JSON.parse(JSON.stringify(valueFor(defaults, 'tools', 'Tools', {}) || {})),
       },
       presets: (valueFor(config, 'presets', 'Presets', []) || []).map(normalizePreset),
       rules: (valueFor(config, 'rules', 'Rules', []) || []).map(normalizeRule),
@@ -371,7 +381,12 @@ export function selectSkillVersion(skillIds = [], selectedId, skills = []) {
 export function presetResourceCounts(preset = {}) {
   return {
     settings: [preset.git, preset.codex].flatMap((fields) => Object.values(fields || {}))
-      .filter((intent) => intent?.mode === 'set' || intent?.mode === 'clear').length,
+      .filter((intent) => intent?.mode === 'set' || intent?.mode === 'clear').length +
+      Object.values(preset.tools || {}).reduce((count, tool) => count + new Set([
+        ...Object.keys(tool.settings || {}),
+        ...Object.keys(tool.connection || {}).map((key) => `connection.${key}`),
+        ...Object.keys(tool.poolItemIds || {}),
+      ]).size, 0),
     skills: (preset.skillIds || []).length,
   }
 }
@@ -408,7 +423,8 @@ export function poolIdentity(item = {}) {
   ].join('\u0000')
 }
 
-function poolLayerDoesNotOverride(layer, item) {
+function poolLayerDoesNotOverride(layer, item, definitions) {
+  if (isToolPoolField(item.adapter, item.field, definitions)) return layer?.tools?.[item.adapter] == null
   const fields = item.adapter === 'codex' ? layer?.codex : layer?.git
   const intent = fields?.[item.field]
   return !intent || normalizeIntent(intent).mode === 'inherit'
@@ -419,23 +435,30 @@ export function poolItemUsage(document, poolItemID) {
   const item = normalized.config.pool.items.find((candidate) => candidate.id === poolItemID)
   if (!item) return { presets: [], defaults: false, rules: [], total: 0 }
 
+  const definitions = normalized.config.settingFields
+  const exactReference = (owner) => isToolPoolField(item.adapter, item.field, definitions)
+    ? owner?.tools?.[item.adapter]?.poolItemIds?.[item.field] === poolItemID
+    : owner?.[item.adapter]?.[item.field]?.poolItemId === poolItemID
   const presets = normalized.config.presets
     .filter((preset) => {
+      if (isToolPoolField(item.adapter, item.field, definitions)) return exactReference(preset)
       const fields = item.adapter === 'codex' ? preset.codex : preset.git
       return fields?.[item.field]?.poolItemId === poolItemID
     })
     .map((preset) => ({ id: preset.id, name: preset.name }))
   const presetIDs = new Set(presets.map((preset) => preset.id))
-  const defaults = presetIDs.has(normalized.config.defaults.presetId) &&
-    poolLayerDoesNotOverride(normalized.config.defaults, item)
+  const defaults = exactReference(normalized.config.defaults) || (presetIDs.has(normalized.config.defaults.presetId) &&
+    poolLayerDoesNotOverride(normalized.config.defaults, item, definitions))
   const rules = normalized.config.rules
-    .filter((rule) => presetIDs.has(rule.presetId) && poolLayerDoesNotOverride(rule, item))
+    .filter((rule) => exactReference(rule) || (presetIDs.has(rule.presetId) && poolLayerDoesNotOverride(rule, item, definitions)))
     .map((rule) => ({ id: rule.id, name: rule.name, path: rule.path }))
+  const targets = normalized.config.targets.filter((target) => exactReference(target) ||
+    (presetIDs.has(target.presetId) && poolLayerDoesNotOverride(target, item, definitions)))
+    .map((target) => ({ id: target.id, kind: target.kind, name: target.name, path: target.path }))
+  const directReferences = [normalized.config.defaults, ...normalized.config.rules, ...normalized.config.targets].filter(exactReference).length
   return {
-    presets,
-    defaults,
-    rules,
-    total: presets.length + Number(defaults) + rules.length,
+    presets, defaults, rules, targets, directReferences,
+    total: presets.length + Number(defaults) + rules.length + targets.length,
   }
 }
 
@@ -447,6 +470,7 @@ export function filterPoolEntries(document, filters = {}) {
   ]
   const search = String(filters.search || '').trim().toLowerCase()
   return entries.filter((entry) => {
+    if (filters.scope === 'managed' && !settingFieldFor(normalized.config.settingFields, entry.adapter, entry.field)?.enabled) return false
     if (filters.status && filters.status !== 'all' && entry.status !== filters.status) return false
     if (filters.adapter && filters.adapter !== 'all' && entry.adapter !== filters.adapter) return false
     if (filters.field && filters.field !== 'all' && entry.field !== filters.field) return false
@@ -465,7 +489,9 @@ export function filterPoolEntries(document, filters = {}) {
 export function poolSelectionConflicts(items = []) {
   const groups = new Map()
   for (const item of items) {
-    const key = `${valueFor(item, 'adapter', 'Adapter', '')}\u0000${valueFor(item, 'field', 'Field', '')}`
+    const field = valueFor(item, 'field', 'Field', '')
+    const groupField = ['connection.apiKey', 'connection.token'].includes(field) ? 'connection.auth' : field
+    const key = `${valueFor(item, 'adapter', 'Adapter', '')}\u0000${groupField}`
     const group = groups.get(key) || []
     group.push(item)
     groups.set(key, group)
@@ -482,20 +508,50 @@ export function poolSelectionConflicts(items = []) {
   return conflicts
 }
 
-export function applyPoolItemsToPreset(preset = {}, items = [], confirmReplacements = false) {
+export function applyPoolItemsToPreset(preset = {}, items = [], confirmReplacements = false, definitions) {
   const next = {
     ...preset,
     git: { ...(preset.git || {}) },
     codex: { ...(preset.codex || {}) },
+    ...(preset.tools ? { tools: JSON.parse(JSON.stringify(preset.tools)) } : {}),
   }
   const selectionConflicts = poolSelectionConflicts(items)
-  const blockedFields = new Set(selectionConflicts.map((conflict) => `${conflict.adapter}\u0000${conflict.field}`))
+  const blockedIDs = new Set(selectionConflicts.flatMap((conflict) => conflict.itemIds))
   const conflicts = [...selectionConflicts]
   for (const item of items) {
     const adapter = valueFor(item, 'adapter', 'Adapter', '')
     const field = valueFor(item, 'field', 'Field', '')
     const id = valueFor(item, 'id', 'ID', '')
-    if (!id || blockedFields.has(`${adapter}\u0000${field}`)) continue
+    if (!id || blockedIDs.has(id)) continue
+    if (isToolPoolField(adapter, field, definitions)) {
+      next.tools ||= {}
+      const tool = next.tools[adapter] ||= { settings: {}, mcpServerIds: [] }
+      const oppositeField = field === 'connection.apiKey' ? 'connection.token' : field === 'connection.token' ? 'connection.apiKey' : ''
+      const currentID = tool.poolItemIds?.[field] || (oppositeField && tool.poolItemIds?.[oppositeField])
+      const value = poolToolValue(field, valueFor(item, 'value', 'Value', ''), settingFieldFor(definitions, adapter, field))
+      const currentValues = field.startsWith('connection.') ? tool.connection || {} : tool.settings || {}
+      const currentKey = field.startsWith('connection.') ? field.slice('connection.'.length) : field
+      const oppositeKey = oppositeField.slice('connection.'.length)
+      const manualKey = Object.hasOwn(currentValues, currentKey) && currentValues[currentKey] !== '' ? currentKey : oppositeKey
+      const replacesManual = !currentID && Object.hasOwn(currentValues, manualKey) &&
+        currentValues[manualKey] !== '' && (manualKey !== currentKey || JSON.stringify(currentValues[manualKey]) !== JSON.stringify(value))
+      if (currentID && currentID !== id) {
+        conflicts.push({ adapter, field, currentPoolItemId: currentID, nextPoolItemId: id })
+        if (!confirmReplacements) continue
+      } else if (replacesManual) {
+        conflicts.push({ adapter, field, currentValue: currentValues[manualKey], nextPoolItemId: id })
+        if (!confirmReplacements) continue
+      }
+      if (oppositeField) {
+        if (tool.connection) delete tool.connection[oppositeField.slice('connection.'.length)]
+        if (tool.poolItemIds) delete tool.poolItemIds[oppositeField]
+      }
+      if (field.startsWith('connection.')) {
+        tool.connection = { ...tool.connection, [field.slice('connection.'.length)]: value }
+      } else tool.settings = { ...tool.settings, [field]: value }
+      tool.poolItemIds = { ...tool.poolItemIds, [field]: id }
+      continue
+    }
     const fields = adapter === 'codex' ? next.codex : next.git
     const current = normalizeIntent(fields[field])
     if (current.mode === 'set' && current.poolItemId && current.poolItemId !== id) {
@@ -722,9 +778,12 @@ export function presetUsage(document, state = {}, presetID) {
   return { defaults, rules, repositories, total: Number(defaults) + rules.length + repositories.length }
 }
 
-function validateFields(fields, errors) {
+function validateFields(fields, errors, definitions, adapter) {
   for (const [key, intent] of Object.entries(fields || {})) {
-    if (intent?.mode === 'set' && !String(intent.value || '').trim()) errors[key] = 'A value is required'
+    if (intent?.mode !== 'set') continue
+    if (settingFieldFor(definitions, adapter, key)?.custom) {
+      if (!validToolPoolValue({ adapter, field: key, value: intent.value }, definitions)) errors[key] = 'A valid typed value is required'
+    } else if (!String(intent.value || '').trim()) errors[key] = 'A value is required'
   }
 }
 
@@ -759,18 +818,18 @@ export function validatePresetDraft(draft = {}, skills) {
   return { valid: Object.keys(errors).length === 0, errors }
 }
 
-export function validateDefaultsDraft(draft = {}) {
+export function validateDefaultsDraft(draft = {}, definitions) {
   const errors = {}
-  validateFields(draft.git, errors)
+  validateFields(draft.git, errors, definitions, 'git')
   validateCodexFields(draft.codex, errors)
   return { valid: Object.keys(errors).length === 0, errors }
 }
 
-export function validateRuleDraft(draft = {}) {
+export function validateRuleDraft(draft = {}, definitions) {
   const errors = {}
   if (!String(draft.name || '').trim()) errors.name = 'Name is required'
   if (!String(draft.path || '').trim()) errors.path = 'Directory is required'
-  validateFields(draft.git, errors)
+  validateFields(draft.git, errors, definitions, 'git')
   validateCodexFields(draft.codex, errors)
   return { valid: Object.keys(errors).length === 0, errors }
 }
@@ -958,12 +1017,12 @@ export function currentTargetSkillGroups(inspection = {}) {
   })
 }
 
-export function currentTargetConfiguration(inspection = {}) {
+export function currentTargetConfiguration(inspection = {}, definitions) {
   return (valueFor(inspection, 'settings', 'Settings', []) || []).map((snapshot) => {
     const target = valueFor(snapshot, 'target', 'Target', {})
     return {
       adapter: valueFor(target, 'adapter', 'Adapter', ''), path: valueFor(target, 'configPath', 'ConfigPath', ''),
-      fields: Object.entries(valueFor(snapshot, 'values', 'Values', {}) || {}).filter(([, values]) => values?.length).map(([key, values]) => {
+      fields: Object.entries(valueFor(snapshot, 'values', 'Values', {}) || {}).filter(([key, values]) => values?.length && settingFieldFor(definitions, valueFor(target, 'adapter', 'Adapter', ''), key)).map(([key, values]) => {
         const current = values.at(-1)
         return { key, value: valueFor(current, 'value', 'Value', ''), origin: valueFor(current, 'origin', 'Origin', '') }
       }),
@@ -971,14 +1030,14 @@ export function currentTargetConfiguration(inspection = {}) {
   })
 }
 
-export function nativeRuleFieldObservations(inspection, systemInspection) {
-  const local = currentTargetConfiguration(inspection || {})
-  const system = currentTargetConfiguration(systemInspection || {})
+export function nativeRuleFieldObservations(inspection, systemInspection, definitions) {
+  const local = currentTargetConfiguration(inspection || {}, definitions)
+  const system = currentTargetConfiguration(systemInspection || {}, definitions)
   const readable = (source, setting) => setting && !(valueFor(source || {}, 'issues', 'Issues', []) || []).some(issue => valueFor(issue, 'blocking', 'Blocking', false))
   return Object.fromEntries([['git', environmentGitKeys], ['codex', environmentCodexKeys]].map(([adapter, keys]) => {
     const own = local.find(setting => setting.adapter === adapter)
     const fallback = system.find(setting => setting.adapter === adapter)
-    return [adapter, Object.fromEntries(keys.map(key => {
+    return [adapter, Object.fromEntries([...new Set([...keys, ...(own?.fields || []).map(field => field.key), ...(fallback?.fields || []).map(field => field.key)])].map(key => {
       const current = own?.fields.find(field => field.key === key)
       const inherited = readable(inspection, own) && readable(systemInspection, fallback) && fallback.fields.find(field => field.key === key)
       if (current || inherited) {
@@ -1095,3 +1154,4 @@ export function environmentIssueMessage(issue, t) {
   const code = valueFor(issue, 'code', 'Code', '')
   return Object.hasOwn(environmentIssueKeys, code) ? t(environmentIssueKeys[code]) : valueFor(issue, 'message', 'Message', '')
 }
+export { buildRepositoryTree, flattenRepositoryTree, readRepositoryView, writeRepositoryView } from './repositoryTree.js'

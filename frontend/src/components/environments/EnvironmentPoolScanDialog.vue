@@ -2,6 +2,7 @@
 import { onBeforeUnmount, computed, ref, watch } from 'vue'
 import { CircleCheck, CircleDashed, CircleX, FolderPlus, LoaderCircle, Radar, SlidersHorizontal, Trash2, TriangleAlert, X } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
+import { poolDisplayValue } from '../../toolPoolUi.js'
 import { activateDialogFocus } from '../../projectEnvironmentUi.js'
 import AppButton from '../ui/AppButton.vue'
 import AppIcon from '../ui/AppIcon.vue'
@@ -9,6 +10,7 @@ import AppIcon from '../ui/AppIcon.vue'
 const { t } = useI18n()
 
 const props = defineProps({
+  settingFields: { type: Array, default: undefined },
   open: { type: Boolean, default: false },
   scanning: { type: Boolean, default: false },
   resourceMode: { type: Boolean, default: false },
@@ -44,8 +46,8 @@ const canScan = computed(() => !loading.value && !submitting.value && !props.sca
 const dialogTitle = computed(() => props.runStarted
   ? t(props.scanning ? 'environments.resources.scanRun.progressTitle' : 'environments.resources.scanRun.resultTitle')
   : t('environments.pool.scanDialog.title'))
-const phaseRows = computed(() => ['setting', 'skill'].map((kind) => {
-  const status = props.phases[kind] || 'pending'
+const phaseRows = computed(() => ['setting', 'skill', 'mcpServer'].map((kind) => {
+  const status = props.phases[kind === 'mcpServer' ? 'skill' : kind] || 'pending'
   const phase = t(`environments.resources.kinds.${kind}`)
   return { kind, status, icon: phaseIcons[status] || CircleDashed, text: t(`environments.resources.scanRun.phaseStatus.${status}`, { phase }) }
 }))
@@ -61,6 +63,9 @@ const addedSettings = computed(() => {
 const settingsWarnings = computed(() => props.settingsResult?.warnings || props.settingsResult?.Warnings || [])
 const importedSkills = computed(() => props.skillResult?.imported || props.skillResult?.Imported || [])
 const existingSkills = computed(() => props.skillResult?.existing || props.skillResult?.Existing || [])
+const importedMCP = computed(() => props.skillResult?.mcpImported || props.skillResult?.MCPImported || [])
+const existingMCP = computed(() => props.skillResult?.mcpExisting || props.skillResult?.MCPExisting || [])
+const mcpWarnings = computed(() => props.skillResult?.mcpWarnings || props.skillResult?.MCPWarnings || [])
 const skillWarnings = computed(() => props.skillResult?.warnings || props.skillResult?.Warnings || [])
 const candidateGroups = computed(() => (props.skillResult?.candidates || props.skillResult?.Candidates || []).map((candidate) => ({
   path: candidate.path ?? candidate.Path,
@@ -70,6 +75,10 @@ const candidateGroups = computed(() => (props.skillResult?.candidates || props.s
 function resultValue(source, key) {
   if (!source) return ''
   return source[key] ?? source[key[0].toUpperCase() + key.slice(1)] ?? ''
+}
+
+function settingDisplayValue(item) {
+  return poolDisplayValue({ adapter: resultValue(item, 'adapter'), field: resultValue(item, 'field'), value: resultValue(item, 'value') }, false, props.settingFields)
 }
 
 function warningText(warning) {
@@ -269,7 +278,7 @@ onBeforeUnmount(() => releaseFocus())
             <div v-if="addedSettings.length" class="resource-result-list">
               <div v-for="item in addedSettings" :key="resultValue(item, 'id')" class="resource-result-row">
                 <code>{{ resultValue(item, 'adapter') }} · {{ resultValue(item, 'field') }}</code>
-                <span :title="resultValue(item, 'value')">{{ resultValue(item, 'value') }}</span>
+                <span :title="settingDisplayValue(item)">{{ settingDisplayValue(item) }}</span>
               </div>
             </div>
             <p v-for="(warning, index) in settingsWarnings" :key="`setting-warning-${index}`" class="resource-result-warning">{{ warningText(warning) }}</p>
@@ -305,6 +314,24 @@ onBeforeUnmount(() => releaseFocus())
             </div>
             <p v-for="(warning, index) in skillWarnings" :key="`skill-warning-${index}`" class="resource-result-warning">{{ warningText(warning) }}</p>
           </section>
+
+          <section class="resource-result-section">
+            <h3>{{ t('environments.resources.kinds.mcpServer') }}</h3>
+            <div class="resource-result-counts">
+              <span>{{ t('environments.pool.scan.added', { count: importedMCP.length }) }}</span>
+              <span>{{ t('environments.pool.scan.existing', { count: existingMCP.length }) }}</span>
+              <span>{{ t('environments.overview.warningCount', { count: mcpWarnings.length }) }}</span>
+            </div>
+            <div class="resource-result-list">
+              <div v-for="server in importedMCP" :key="`mcp-imported-${resultValue(server, 'id')}`" class="resource-result-row resource-result-skill">
+                <strong>{{ resultValue(server, 'name') }}</strong><span>{{ resultValue(server, 'transport') }}</span><small>{{ t('environments.resources.scanRun.importedStatus') }}</small>
+              </div>
+              <div v-for="server in existingMCP" :key="`mcp-existing-${resultValue(server, 'id')}`" class="resource-result-row resource-result-skill">
+                <strong>{{ resultValue(server, 'name') }}</strong><span>{{ resultValue(server, 'transport') }}</span><small>{{ t('environments.resources.scanRun.existingStatus') }}</small>
+              </div>
+            </div>
+            <p v-for="(warning, index) in mcpWarnings" :key="`mcp-warning-${index}`" class="resource-result-warning">{{ warningText(warning) }}</p>
+          </section>
         </div>
 
         <p v-if="settingsError" class="pool-scan-error" role="alert">{{ settingsError }}</p>
@@ -338,7 +365,7 @@ onBeforeUnmount(() => releaseFocus())
 .pool-scan-empty { margin: 0; padding: var(--space-8); color: var(--text-muted); text-align: center; font-size: var(--fs-sm); }
 .pool-scan-error { margin: 0; color: var(--danger); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .resource-scan-run { min-width: 0; display: grid; gap: var(--space-6); }
-.resource-scan-phases { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }
+.resource-scan-phases { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-4); }
 .resource-scan-phase { min-width: 0; display: flex; align-items: center; gap: var(--space-3); padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--text-muted); font-size: var(--fs-sm); }
 .resource-scan-phase.running { border-color: var(--accent); color: var(--text); }
 .resource-scan-phase.running :deep(svg) { animation: resource-scan-spin 1s linear infinite; }

@@ -1,3 +1,4 @@
+import * as settingFields from '../settingFields.js'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
@@ -5,6 +6,9 @@ import * as vue from 'vue'
 import { createI18n, useI18n } from 'vue-i18n'
 import * as icons from 'lucide-vue-next'
 import * as environmentUi from '../projectEnvironmentUi.js'
+import * as toolPoolUi from '../toolPoolUi.js'
+import * as toolPresetUi from '../toolPresetUi.js'
+import * as launchEnvPresets from '../launchEnvPresets.js'
 import en from './messages/en.js'
 import zhCN from './messages/zh-CN.js'
 import { compileComponent, mountVueComponent } from '../testUtils/vueComponentHarness.mjs'
@@ -14,14 +18,17 @@ const flush = async () => { await new Promise((resolve) => setImmediate(resolve)
 function mountEnvironment(file, props, native = {}, runtime = {}) {
   const dependencies = {
     vue, 'vue-i18n': { useI18n }, 'lucide-vue-next': icons,
+    '../../settingFields.js': settingFields,
     '../../projectEnvironmentUi.js': environmentUi,
+    '../../toolPresetUi.js': toolPresetUi, '../../toolPoolUi.js': toolPoolUi,
+    '../../launchEnvPresets.js': launchEnvPresets,
     '../../../wailsjs/go/main/App': native,
     '../../../wailsjs/runtime/runtime': { EventsOn() {}, EventsOff() {}, ...runtime },
   }
   for (const name of ['AppButton', 'AppIcon']) {
     dependencies[`../ui/${name}.vue`] = compileComponent(read(`ui/${name}.vue`), dependencies)
   }
-  for (const name of ['EnvironmentFieldEditor', 'CodexEnvironmentFieldEditor', 'EnvironmentDiffPanel', 'EnvironmentOverview', 'EnvironmentPoolItemDialog', 'EnvironmentPresetFieldEditor', 'EnvironmentPresetManager', 'EnvironmentRepositoryManager', 'EnvironmentTargetHistory', 'EnvironmentRuleApplication', 'EnvironmentRuleManager']) {
+  for (const name of ['EnvironmentFieldEditor', 'CodexEnvironmentFieldEditor', 'EnvironmentDiffPanel', 'EnvironmentOverview', 'EnvironmentPoolItemDialog', 'EnvironmentPresetFieldEditor', 'EnvironmentToolPresetEditor', 'EnvironmentPresetManager', 'EnvironmentRepositoryManager', 'EnvironmentTargetHistory', 'EnvironmentRuleApplication', 'EnvironmentRuleManager']) {
     dependencies[`./${name}.vue`] = compileComponent(read(`environments/${name}.vue`), dependencies)
   }
   const i18n = createI18n({ legacy: false, locale: 'en', messages: { en, 'zh-CN': zhCN } })

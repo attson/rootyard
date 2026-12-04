@@ -5,18 +5,30 @@ import { useI18n } from 'vue-i18n'
 import { activateDialogFocus, skillPackageDisplayName } from '../../projectEnvironmentUi.js'
 import { skillFileTree, visibleSkillFiles, isBinarySkillPath, isBinarySkillContent, renderSkillMarkdown, skillMarkdownLink } from '../../skillFileBrowser.js'
 import { BrowserOpenURL } from '../../../wailsjs/runtime/runtime'
+import EnvironmentTokenEstimate from './EnvironmentTokenEstimate.vue'
 import AppButton from '../ui/AppButton.vue'
 import AppIcon from '../ui/AppIcon.vue'
 
 const { t } = useI18n()
 const props = defineProps({
   skill: { type: Object, required: true },
+  tokenState: { type: Object, default: null },
+  retryTokens: { type: Function, default: () => {} },
   skillPackage: { type: Object, default: null },
   usage: { type: Object, default: () => ({ presets: [], targets: [] }) },
   readSkillFile: { type: Function, required: true },
   openSkillArtifact: { type: Function, required: true },
 })
 const emit = defineEmits(['close'])
+const detailTabs = ['files', 'details']
+const activeTab = ref('files')
+function tabKeydown(event) {
+  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+  event.preventDefault()
+  const index = detailTabs.indexOf(activeTab.value)
+  activeTab.value = event.key === 'Home' ? detailTabs[0] : event.key === 'End' ? detailTabs.at(-1) : detailTabs[(index + (event.key === 'ArrowRight' ? 1 : -1) + detailTabs.length) % detailTabs.length]
+  drawerRef.value?.querySelector(`[data-skill-tab="${activeTab.value}"]`)?.focus()
+}
 const selectedPath = ref('')
 const viewMode = ref('preview')
 const fileContent = ref('')
@@ -78,6 +90,7 @@ function followMarkdownLink(event) {
 }
 
 watch(() => props.skill.id, () => {
+  activeTab.value = 'files'
   ++generation
   expanded.value = new Set()
   selectedPath.value = ''
@@ -111,7 +124,10 @@ onBeforeUnmount(() => { ++generation; releaseFocus() })
   <div class="skill-backdrop" @click.self="emit('close')">
     <section ref="drawerRef" class="skill-drawer" tabindex="-1" role="dialog" aria-modal="true" :aria-label="t('environments.resources.skillDetails')">
       <header>
-        <h2>{{ skill.name }}</h2>
+        <div class="skill-heading">
+          <h2 :title="skill.name">{{ skill.name }}</h2>
+          <EnvironmentTokenEstimate compact :estimate="tokenState?.estimate" :loading="Boolean(tokenState?.loading)" :error="tokenState?.error" @retry="retryTokens" />
+        </div>
         <AppButton icon-only size="sm" :title="t('environments.resources.openArtifact')" :aria-label="t('environments.resources.openArtifact')" @click="openArtifact">
           <template #icon><AppIcon :icon="FolderOpen" :size="14" /></template>
         </AppButton>
@@ -119,7 +135,12 @@ onBeforeUnmount(() => { ++generation; releaseFocus() })
           <template #icon><AppIcon :icon="X" :size="14" /></template>
         </AppButton>
       </header>
-      <div class="skill-summary">
+      <nav class="skill-tabs app-tabs" role="tablist" :aria-label="t('skillDetails.tabs')" @keydown="tabKeydown">
+        <button v-for="tab in detailTabs" :id="`skill-${skill.id}-${tab}-tab`" :key="tab" type="button" role="tab" :data-skill-tab="tab" :aria-selected="activeTab === tab" :aria-controls="`skill-${skill.id}-${tab}`" :tabindex="activeTab === tab ? 0 : -1" @click="activeTab = tab">{{ t(`skillDetails.${tab}`) }}</button>
+      </nav>
+      <p v-if="artifactError" role="alert" class="skill-artifact-error skill-error">{{ artifactError }}</p>
+      <section v-show="activeTab === 'details'" :id="`skill-${skill.id}-details`" class="skill-info-panel" role="tabpanel" :aria-labelledby="`skill-${skill.id}-details-tab`" tabindex="0">
+        <h3 v-if="skill.description">{{ t('skillDetails.description') }}</h3>
         <p v-if="skill.description" class="skill-description">{{ skill.description }}</p>
         <dl class="skill-metadata">
           <dt>{{ t('environments.resources.hash') }}</dt><dd><code>{{ skill.contentHash }}</code></dd>
@@ -129,9 +150,17 @@ onBeforeUnmount(() => { ++generation; releaseFocus() })
             <dt v-if="skillPackage.version">{{ t('environments.resources.packageVersion') }}</dt><dd v-if="skillPackage.version"><code>{{ skillPackage.version }}</code></dd>
           </template>
         </dl>
-        <p v-if="artifactError" role="alert" class="skill-error">{{ artifactError }}</p>
-      </div>
-      <div class="skill-browser">
+        <h3>{{ t('skillDetails.references') }}</h3>
+        <div class="skill-usage-content">
+        <h3>{{ t('environments.resources.presets') }}</h3>
+        <ul v-if="usage.presets.length"><li v-for="preset in usage.presets" :key="preset.id">{{ preset.name || preset.id }}</li></ul>
+        <p v-else class="skill-muted">{{ t('environments.resources.noPresets') }}</p>
+        <h3>{{ t('environments.resources.targets') }}</h3>
+        <ul v-if="usage.targets.length"><li v-for="target in usage.targets" :key="target.id"><span v-if="target.name">{{ target.name }} · </span><code>{{ target.path }}</code></li></ul>
+        <p v-else class="skill-muted">{{ t('environments.resources.noTargets') }}</p>
+        </div>
+      </section>
+      <div v-show="activeTab === 'files'" :id="`skill-${skill.id}-files`" class="skill-browser" role="tabpanel" :aria-labelledby="`skill-${skill.id}-files-tab`">
         <nav class="skill-files" :aria-label="t('environments.resources.fileBrowser')">
           <h3>{{ t('environments.resources.fileBrowser') }} <span class="skill-muted">{{ skill.files.length }}</span></h3>
           <div class="skill-file-list">
@@ -153,7 +182,7 @@ onBeforeUnmount(() => { ++generation; releaseFocus() })
         <section class="skill-preview" :aria-label="t('environments.resources.filePreview')" :aria-busy="loading">
           <div class="skill-preview-header">
             <code :title="selectedPath">{{ selectedPath || t('environments.resources.files') }}</code>
-            <div v-if="isMarkdown" class="skill-view-modes" :aria-label="t('environments.resources.filePreview')">
+            <div v-if="isMarkdown" class="skill-view-modes app-tabs" :aria-label="t('environments.resources.filePreview')">
               <button type="button" :aria-pressed="viewMode === 'preview'" :aria-label="t('files.previewRendered')" @click="viewMode = 'preview'">{{ t('environments.resources.previewMode') }}</button>
               <button type="button" :aria-pressed="viewMode === 'source'" :aria-label="t('files.viewSource')" @click="viewMode = 'source'">{{ t('environments.resources.sourceMode') }}</button>
             </div>
@@ -174,38 +203,33 @@ onBeforeUnmount(() => { ++generation; releaseFocus() })
           <p v-else class="skill-message skill-muted">{{ t('environments.resources.noFiles') }}</p>
         </section>
       </div>
-      <details class="skill-usage">
-        <summary>{{ t('environments.resources.presets') }} · {{ usage.presets.length }} / {{ t('environments.resources.targets') }} · {{ usage.targets.length }}</summary>
-        <div class="skill-usage-content">
-        <h3>{{ t('environments.resources.presets') }}</h3>
-        <ul v-if="usage.presets.length"><li v-for="preset in usage.presets" :key="preset.id">{{ preset.name || preset.id }}</li></ul>
-        <p v-else class="skill-muted">{{ t('environments.resources.noPresets') }}</p>
-        <h3>{{ t('environments.resources.targets') }}</h3>
-        <ul v-if="usage.targets.length"><li v-for="target in usage.targets" :key="target.id"><span v-if="target.name">{{ target.name }} · </span><code>{{ target.path }}</code></li></ul>
-        <p v-else class="skill-muted">{{ t('environments.resources.noTargets') }}</p>
-        </div>
-      </details>
+
     </section>
   </div>
 </template>
 
 <style scoped>
 .skill-backdrop { position: fixed; inset: 0; z-index: 35; background: var(--overlay); display: flex; justify-content: flex-end; }
-.skill-drawer { width: min(1040px, 100%); height: 100%; min-width: 0; display: flex; flex-direction: column; background: var(--surface); border-left: 1px solid var(--border); outline: none; font-size: var(--fs-sm); }
+.skill-drawer { box-sizing: border-box; width: min(1040px, 100%); height: 100%; min-width: 0; display: flex; flex-direction: column; background: var(--surface); border-left: 1px solid var(--border); outline: none; font-size: var(--fs-sm); }
 .skill-drawer header { display: flex; flex-shrink: 0; align-items: center; gap: var(--space-3); padding: var(--space-6); border-bottom: 1px solid var(--border); }
-.skill-drawer h2 { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-md); overflow-wrap: anywhere; }
-.skill-summary { flex: 0 1 auto; max-height: 25%; min-height: 0; overflow: auto; padding: var(--space-6); overflow-wrap: anywhere; }
-.skill-description { margin: 0 0 var(--space-5); }
+.skill-heading { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-8); }
+.skill-drawer h2 { flex: 0 1 auto; max-width: 100%; min-width: 0; margin: 0; font-size: var(--fs-md); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.skill-tabs { flex-shrink: 0; padding-inline: var(--space-6); border-bottom: 1px solid var(--border); }
+.skill-info-panel { min-width: 0; flex: 1; min-height: 0; overflow: auto; padding: var(--space-7) var(--space-8); overflow-wrap: anywhere; }
+.skill-info-panel > h3 { margin: 0 0 var(--space-5); font-size: var(--fs-sm); }
+.skill-info-panel > h3:not(:first-child) { margin-top: var(--space-9); }
+.skill-description { margin: 0 0 var(--space-7); line-height: 1.65; }
+.skill-artifact-error { margin: 0; padding: var(--space-4) var(--space-6); }
 .skill-metadata { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-3) var(--space-5); margin: 0; }
 .skill-metadata dt, .skill-muted { color: var(--text-muted); }
 .skill-metadata dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
-.skill-browser { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(180px, 26%) minmax(0, 1fr); border-block: 1px solid var(--border); }
+.skill-browser { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(180px, 26%) minmax(0, 1fr); }
 .skill-files, .skill-preview { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .skill-files { border-right: 1px solid var(--border); }
 .skill-files h3, .skill-preview-header { flex-shrink: 0; min-height: 36px; box-sizing: border-box; padding: var(--space-5) var(--space-6); margin: 0; font-size: var(--fs-xs); border-bottom: 1px solid var(--border); }
 .skill-files h3 { display: flex; justify-content: space-between; gap: var(--space-4); }
 .skill-file-list { flex: 1; min-height: 0; overflow: auto; padding-block: var(--space-2); }
-.skill-file-row { width: 100%; min-width: 0; display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--space-4); padding-left: calc(var(--space-4) + var(--depth) * 12px); border: 0; color: var(--text-secondary); background: transparent; text-align: left; font: inherit; font-size: var(--fs-xs); cursor: pointer; }
+.skill-file-row { box-sizing: border-box; width: 100%; min-width: 0; display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--space-4); padding-left: calc(var(--space-4) + var(--depth) * 12px); border: 0; color: var(--text-secondary); background: transparent; text-align: left; font: inherit; font-size: var(--fs-xs); cursor: pointer; }
 .skill-file-row:hover { background: var(--elevated); }
 .skill-file-row.selected { background: var(--success-soft); color: var(--accent-strong); }
 .skill-file-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
@@ -216,9 +240,8 @@ onBeforeUnmount(() => { ++generation; releaseFocus() })
 .skill-preview-header { display: flex; align-items: center; gap: var(--space-5); }
 .skill-preview-header code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .skill-preview-header span { flex-shrink: 0; color: var(--text-muted); }
-.skill-view-modes { display: flex; flex-shrink: 0; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); overflow: hidden; }
-.skill-view-modes button { border: 0; background: transparent; color: var(--text-muted); font: inherit; padding: var(--space-2) var(--space-4); cursor: pointer; }
-.skill-view-modes button[aria-pressed='true'] { background: var(--selection-bg); color: var(--selection-fg); box-shadow: inset 0 -2px var(--selection-border); font-weight: var(--fw-semibold); }
+.skill-view-modes { flex-shrink: 0; gap: var(--space-4); }
+.skill-view-modes > button { padding-block: var(--space-2); font-size: var(--fs-xs); }
 .skill-markdown { flex: 1; min-height: 0; min-width: 0; overflow: auto; padding: var(--space-6) var(--space-8); line-height: 1.65; overflow-wrap: anywhere; }
 .skill-markdown :deep(h1), .skill-markdown :deep(h2), .skill-markdown :deep(h3), .skill-markdown :deep(h4) { margin: 1.2em 0 .6em; font-size: 1.15em; }
 .skill-markdown :deep(h1) { font-size: 1.65em; }
@@ -236,15 +259,13 @@ onBeforeUnmount(() => { ++generation; releaseFocus() })
 .skill-message { margin: 0; padding: var(--space-6); overflow: auto; overflow-wrap: anywhere; }
 .skill-message p { margin: 0 0 var(--space-5); }
 .skill-error { color: var(--danger); overflow-wrap: anywhere; }
-.skill-usage { flex: 0 0 auto; max-height: 22%; overflow: auto; padding: var(--space-5) var(--space-6); overflow-wrap: anywhere; }
-.skill-usage summary { cursor: pointer; color: var(--text-secondary); }
 .skill-usage-content { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-4) var(--space-6); padding-top: var(--space-5); }
-.skill-usage h3, .skill-usage p { margin: 0; font-size: var(--fs-xs); }
-.skill-usage ul { margin: 0; padding-left: var(--space-7); }
+.skill-usage-content h3, .skill-usage-content p { margin: 0; font-size: var(--fs-xs); }
+.skill-usage-content ul { margin: 0; padding-left: var(--space-7); }
 @media (max-width: 680px) {
   .skill-browser { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(90px, 32%) minmax(0, 1fr); }
   .skill-files { border-right: 0; border-bottom: 1px solid var(--border); }
-  .skill-summary { max-height: 23%; }
+  .skill-info-panel { padding: var(--space-6); }
   .skill-usage-content { grid-template-columns: minmax(0, 1fr); }
 }
 </style>

@@ -115,6 +115,7 @@ func (a *serviceAdapter) Doctor(context.Context, Target, ResolvedEnvironment) []
 
 func newTestEnvironmentService(t *testing.T, adapters ...Adapter) (*Service, string) {
 	t.Helper()
+	isolatePoolScanHome(t)
 	configPath := filepath.Join(t.TempDir(), "config.json")
 	service := NewService(configPath, adapters...)
 	next := 0
@@ -144,6 +145,7 @@ func newPoolScanService(t *testing.T, snapshots map[string]Snapshot) (*Service, 
 	if err != nil {
 		t.Fatal(err)
 	}
+	doc = enableAllTestSettingFields(t, service, doc)
 	name := "Root"
 	autoDiscover := true
 	doc, err = service.SaveRule(context.Background(), SaveRuleRequest{
@@ -555,6 +557,7 @@ func TestServiceScanImportsOnlyWhitelistedMainConfigValues(t *testing.T) {
 	service, _ := newTestEnvironmentService(t, gitAdapter, codexAdapter)
 	ctx := context.Background()
 	doc, _ := service.GetDocument(ctx)
+	doc = enableAllTestSettingFields(t, service, doc)
 	name := "Root"
 	doc, err := service.SaveRule(ctx, SaveRuleRequest{
 		Revision:  doc.Revision,
@@ -851,6 +854,9 @@ func TestServiceScanCancellationDoesNotMutatePool(t *testing.T) {
 	if len(doc.Config.Resources.Settings) != 0 {
 		t.Fatalf("pool items = %+v", doc.Config.Resources.Settings)
 	}
+	if len(directoryScanPaths(doc.Config)) != 0 {
+		t.Fatal("canceled Settings scan registered a repository")
+	}
 }
 
 func TestServiceScanRejectsStaleRevisionWithoutPoolAdditions(t *testing.T) {
@@ -880,6 +886,9 @@ func TestServiceScanRejectsStaleRevisionWithoutPoolAdditions(t *testing.T) {
 	}
 	if len(doc.Config.Resources.Settings) != 1 || doc.Config.Resources.Settings[0].Field != field {
 		t.Fatalf("pool items = %+v", doc.Config.Resources.Settings)
+	}
+	if len(directoryScanPaths(doc.Config)) != 0 {
+		t.Fatal("stale Settings scan registered a repository")
 	}
 }
 
@@ -1301,4 +1310,14 @@ func TestServiceHonorsCanceledContext(t *testing.T) {
 	if _, err := service.GetDocument(ctx); !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v", err)
 	}
+}
+
+// Pool fixtures must not import the developer's native credentials or settings.
+func isolatePoolScanHome(t *testing.T) {
+	t.Helper()
+	home := canonicalTestPath(t, t.TempDir())
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("CODEX_HOME", filepath.Join(home, ".codex"))
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude"))
 }

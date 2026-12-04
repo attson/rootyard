@@ -208,24 +208,30 @@ func TestResourceScanRetainsSkillPackageAfterRecognizerFailure(t *testing.T) {
 
 // Break: unbounded traversal, missing root checks, or failure to prune build trees exposes unwanted candidates.
 func TestResourceScanRootFindsNestedAgentsSkillsWithinDepth(t *testing.T) {
-	s, doc := targetTestService(t)
-	root := targetTestDirectory(t)
-	for _, rel := range []string{".", "one", "one/two", "one/two/three", "one/two/three/four", "node_modules/package", "build/generated", "vendor/package", ".git/private"} {
-		scanSkill(t, filepath.Join(root, rel, ".agents", "skills"), "skill", strings.ReplaceAll(rel, "/", "-"))
+	for _, mode := range []string{"depth-one", "default", "native-root"} {
+		t.Run(mode, func(t *testing.T) {
+			s, doc := targetTestService(t)
+			root := targetTestDirectory(t)
+			for _, rel := range []string{".", "one", "one/two", "one/two/three", "one/two/three/four", "node_modules/package", "build/generated", "vendor/package", ".git/private"} {
+				scanSkill(t, filepath.Join(root, rel, ".agents", "skills"), "skill", strings.ReplaceAll(rel, "/", "-"))
+			}
+			request := ResourceScanRequest{Revision: doc.Revision, Roots: []string{root}}
+			want := 4
+			if mode == "depth-one" {
+				request.MaxDepth, want = 1, 2
+			} else if mode == "native-root" {
+				request.Roots, want = []string{filepath.Join(root, "one", ".agents", "skills")}, 1
+			}
+			result := scanResources(t, s, request)
+			if len(result.Candidates) != want {
+				t.Fatalf("%s: %+v", mode, result)
+			}
+			if mode == "native-root" && result.Candidates[0].Path != filepath.Join(root, "one") {
+				t.Fatalf("native root: %+v", result)
+			}
+			noScanArtifacts(t, s)
+		})
 	}
-	result := scanResources(t, s, ResourceScanRequest{Revision: doc.Revision, Roots: []string{root}, MaxDepth: 1})
-	if len(result.Candidates) != 2 {
-		t.Fatalf("depth 1: %+v", result)
-	}
-	result = scanResources(t, s, ResourceScanRequest{Revision: doc.Revision, Roots: []string{root}})
-	if len(result.Candidates) != 4 {
-		t.Fatalf("default depth: %+v", result)
-	}
-	result = scanResources(t, s, ResourceScanRequest{Revision: doc.Revision, Roots: []string{filepath.Join(root, "one", ".agents", "skills")}})
-	if len(result.Candidates) != 1 || result.Candidates[0].Path != filepath.Join(root, "one") {
-		t.Fatalf("native root: %+v", result)
-	}
-	noScanArtifacts(t, s)
 }
 
 // Break: following descendant or .agents links discovers external directories; rejecting Skill leaf links loses valid Skills.
@@ -284,7 +290,7 @@ func TestResourceScanImportsKnownTargetSkills(t *testing.T) {
 	}
 }
 
-// Break: unknown paths must not become durable or create artifacts until accepted.
+// Break: discovering an unknown Skill directory must register its scope without importing artifacts.
 func TestResourceScanReturnsUnknownDirectoryCandidate(t *testing.T) {
 	s, doc := targetTestService(t)
 	root := targetTestDirectory(t)
@@ -298,8 +304,8 @@ func TestResourceScanReturnsUnknownDirectoryCandidate(t *testing.T) {
 		t.Fatalf("candidate: %+v", candidate)
 	}
 	after, _ := s.GetDocument(context.Background())
-	if !reflect.DeepEqual(doc, after) {
-		t.Fatalf("candidate persisted: %+v", after)
+	if got := directoryScanPaths(after.Config); !reflect.DeepEqual(got, []string{root}) || len(after.Config.Resources.Skills) != 0 {
+		t.Fatalf("scan did not register only the directory: %+v", after)
 	}
 	noScanArtifacts(t, s)
 }
@@ -329,20 +335,22 @@ func TestResourceScanContinuesAfterMalformedSibling(t *testing.T) {
 	}
 }
 
-// Break: acceptance must use cached paths and publish registration and selected Skills together.
-func TestAcceptTargetCandidateRegistersAndImportsAtomically(t *testing.T) {
+// Break: acceptance must import only selected cached Skills and retain the directory registered by scan.
+func TestAcceptTargetCandidateImportsSelectedSkillsAtomically(t *testing.T) {
 	s, doc := targetTestService(t)
 	root := targetTestDirectory(t)
 	location := filepath.Join(root, ".agents", "skills")
 	selected := scanSkill(t, location, "selected", "selected")
 	unselected := scanSkill(t, location, "other", "other")
 	candidate := scanResources(t, s, ResourceScanRequest{Revision: doc.Revision, Roots: []string{root}}).Candidates[0]
+	doc, _ = s.GetDocument(context.Background())
 	artifactWrite(t, unselected, "SKILL.md", "now invalid", 0644)
 	accepted, err := s.AcceptTargetCandidate(context.Background(), AcceptTargetCandidateRequest{Revision: doc.Revision, CandidateID: candidate.ID, Name: "Notes", SkillPaths: []string{selected}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(accepted.Config.Targets) != 3 || accepted.Config.Targets[2].Path != root || accepted.Config.Targets[2].Name != "Notes" || len(accepted.Config.Resources.Skills) != 1 || accepted.Config.Resources.Skills[0].Name != "selected" {
+	doc.Config.Targets[2].PendingSkillImport = false
+	if len(accepted.Config.Targets) != 3 || !reflect.DeepEqual(accepted.Config.Targets, doc.Config.Targets) || len(accepted.Config.Resources.Skills) != 1 || accepted.Config.Resources.Skills[0].Name != "selected" {
 		t.Fatalf("accepted: %+v", accepted)
 	}
 	if _, err := s.AcceptTargetCandidate(context.Background(), AcceptTargetCandidateRequest{Revision: accepted.Revision, CandidateID: candidate.ID, SkillPaths: []string{selected}}); !IsCode(err, ErrTargetNotFound) {
@@ -397,6 +405,7 @@ func TestAcceptTargetCandidateRejectsUnknownChangedAndStale(t *testing.T) {
 			root := targetTestDirectory(t)
 			skill := scanSkill(t, filepath.Join(root, ".agents", "skills"), "one", "one")
 			candidate := scanResources(t, s, ResourceScanRequest{Revision: doc.Revision, Roots: []string{root}}).Candidates[0]
+			doc, _ = s.GetDocument(context.Background())
 			request := AcceptTargetCandidateRequest{Revision: doc.Revision, CandidateID: candidate.ID, SkillPaths: []string{skill}}
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
@@ -412,7 +421,14 @@ func TestAcceptTargetCandidateRejectsUnknownChangedAndStale(t *testing.T) {
 			case "write-failure":
 				s.store.writeFile = func(string, []byte, os.FileMode) error { return errors.New("disk full") }
 			case "cancel-after-import":
-				s.idGenerator = func(prefix string) (string, error) { cancel(); return prefix + "canceled", nil }
+				s.store.writeFile = func(string, []byte, os.FileMode) error {
+					entries, err := os.ReadDir(s.store.paths.Skills)
+					if err != nil || len(entries) != 1 {
+						t.Fatalf("selected Skill was not staged: %v %v", entries, err)
+					}
+					cancel()
+					return ctx.Err()
+				}
 			}
 			if _, err := s.AcceptTargetCandidate(ctx, request); err == nil {
 				t.Fatal("invalid acceptance succeeded")
@@ -447,13 +463,22 @@ func TestResourceScanCandidateCacheConcurrentAndDefensive(t *testing.T) {
 	wg.Wait()
 	close(results)
 	close(errs)
+	succeeded := 0
 	for err := range errs {
-		if err != nil {
+		if err == nil {
+			succeeded++
+		} else if !IsCode(err, ErrEnvironmentStale) {
 			t.Fatal(err)
 		}
 	}
+	if succeeded != 1 {
+		t.Fatalf("concurrent scans published the same revision %d times", succeeded)
+	}
 	ids := map[string]bool{}
 	for r := range results {
+		if len(r.Candidates) == 0 {
+			continue
+		}
 		c := r.Candidates[0]
 		if ids[c.ID] {
 			t.Fatal("duplicate candidate ID")
@@ -463,6 +488,10 @@ func TestResourceScanCandidateCacheConcurrentAndDefensive(t *testing.T) {
 		c.Skills[0].ContentHash = "tampered"
 		c.Skills[0].Files[0] = "tampered"
 	}
+	if len(ids) != 1 {
+		t.Fatalf("successful scan candidates = %d", len(ids))
+	}
+	doc, _ = s.GetDocument(context.Background())
 	for id := range ids {
 		if _, err := s.AcceptTargetCandidate(context.Background(), AcceptTargetCandidateRequest{Revision: doc.Revision, CandidateID: id, SkillPaths: []string{skill}}); err != nil {
 			t.Fatal(err)
@@ -513,14 +542,14 @@ func TestResourceScanBuiltInDoesNotFollowAgentsLink(t *testing.T) {
 
 // Break: values outside the documented range must clamp, without widening normal scans.
 func TestResourceScanDepthClamps(t *testing.T) {
-	s, doc := targetTestService(t)
-	root := targetTestDirectory(t)
-	path := root
-	for i := 0; i < 8; i++ {
-		scanSkill(t, filepath.Join(path, ".agents", "skills"), "one", "one")
-		path = filepath.Join(path, "child")
-	}
 	for _, tc := range []struct{ depth, want int }{{-4, 2}, {6, 7}, {99, 7}} {
+		s, doc := targetTestService(t)
+		root := targetTestDirectory(t)
+		path := root
+		for i := 0; i < 8; i++ {
+			scanSkill(t, filepath.Join(path, ".agents", "skills"), "one", "one")
+			path = filepath.Join(path, "child")
+		}
 		got := scanResources(t, s, ResourceScanRequest{Revision: doc.Revision, Roots: []string{root}, MaxDepth: tc.depth})
 		if len(got.Candidates) != tc.want {
 			t.Fatalf("depth %d: %d candidates, want %d", tc.depth, len(got.Candidates), tc.want)
@@ -556,6 +585,7 @@ func TestAcceptTargetCandidateChangedLaterSelectionCleansEarlierImport(t *testin
 	first := scanSkill(t, location, "a-first", "first")
 	second := scanSkill(t, location, "b-second", "second")
 	candidate := scanResources(t, s, ResourceScanRequest{Revision: doc.Revision, Roots: []string{root}}).Candidates[0]
+	doc, _ = s.GetDocument(context.Background())
 	artifactWrite(t, second, "change.txt", "changed", 0644)
 	_, err := s.AcceptTargetCandidate(context.Background(), AcceptTargetCandidateRequest{Revision: doc.Revision, CandidateID: candidate.ID, SkillPaths: []string{first, second}})
 	if !IsCode(err, ErrInvalidSkill) {

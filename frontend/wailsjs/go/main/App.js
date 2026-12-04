@@ -30,6 +30,10 @@ export function ApplyEnvironmentTargetPlans(arg1) {
   return window['go']['main']['App']['ApplyEnvironmentTargetPlans'](arg1);
 }
 
+export function ApplyEnvironmentToolPlan(arg1) {
+  return window['go']['main']['App']['ApplyEnvironmentToolPlan'](arg1);
+}
+
 export function CancelEnvironmentScan(arg1) {
   return window['go']['main']['App']['CancelEnvironmentScan'](arg1);
 }
@@ -82,6 +86,14 @@ export function CreateProjectFile(arg1, arg2) {
   return window['go']['main']['App']['CreateProjectFile'](arg1, arg2);
 }
 
+export function DeleteEnvironmentLaunchEnvPreset(arg1) {
+  return window['go']['main']['App']['DeleteEnvironmentLaunchEnvPreset'](arg1);
+}
+
+export function DeleteEnvironmentMCPServer(arg1, arg2) {
+  return window['go']['main']['App']['DeleteEnvironmentMCPServer'](arg1, arg2);
+}
+
 export function DeleteEnvironmentPoolItem(arg1) {
   return window['go']['main']['App']['DeleteEnvironmentPoolItem'](arg1);
 }
@@ -112,6 +124,10 @@ export function DoctorEnvironments(arg1) {
 
 export function DownloadContainerFile(arg1, arg2) {
   return window['go']['main']['App']['DownloadContainerFile'](arg1, arg2);
+}
+
+export function EstimateEnvironmentTokens(arg1) {
+  return window['go']['main']['App']['EstimateEnvironmentTokens'](arg1);
 }
 
 export function FollowComposeLogs(arg1, arg2) {
@@ -146,6 +162,10 @@ export function GetEnvironmentTargets() {
   return window['go']['main']['App']['GetEnvironmentTargets']();
 }
 
+export function GetEnvironmentToolHistory(arg1, arg2) {
+  return window['go']['main']['App']['GetEnvironmentToolHistory'](arg1, arg2);
+}
+
 export function GetLogs(arg1) {
   return window['go']['main']['App']['GetLogs'](arg1);
 }
@@ -168,6 +188,10 @@ export function GetWorkspaces() {
 
 export function IgnoreEnvironmentPoolItem(arg1) {
   return window['go']['main']['App']['IgnoreEnvironmentPoolItem'](arg1);
+}
+
+export function ImportEnvironmentToolMCPServers(arg1) {
+  return window['go']['main']['App']['ImportEnvironmentToolMCPServers'](arg1);
 }
 
 export function InspectEnvironmentTargets(arg1) {
@@ -258,6 +282,10 @@ export function PlanEnvironmentTargets(arg1) {
   return window['go']['main']['App']['PlanEnvironmentTargets'](arg1);
 }
 
+export function PlanEnvironmentTool(arg1) {
+  return window['go']['main']['App']['PlanEnvironmentTool'](arg1);
+}
+
 export function ProjectAbsPath(arg1, arg2) {
   return window['go']['main']['App']['ProjectAbsPath'](arg1, arg2);
 }
@@ -346,12 +374,24 @@ export function RollbackEnvironmentTarget(arg1) {
   return window['go']['main']['App']['RollbackEnvironmentTarget'](arg1);
 }
 
+export function RollbackEnvironmentTool(arg1) {
+  return window['go']['main']['App']['RollbackEnvironmentTool'](arg1);
+}
+
 export function SaveAppSettings(arg1) {
   return window['go']['main']['App']['SaveAppSettings'](arg1);
 }
 
 export function SaveEnvironmentDefaults(arg1) {
   return window['go']['main']['App']['SaveEnvironmentDefaults'](arg1);
+}
+
+export function SaveEnvironmentLaunchEnvPreset(arg1) {
+  return window['go']['main']['App']['SaveEnvironmentLaunchEnvPreset'](arg1);
+}
+
+export function SaveEnvironmentMCPServer(arg1) {
+  return window['go']['main']['App']['SaveEnvironmentMCPServer'](arg1);
 }
 
 export function SaveEnvironmentPoolItem(arg1) {
@@ -368,6 +408,10 @@ export function SaveEnvironmentPreset(arg1) {
 
 export function SaveEnvironmentRule(arg1) {
   return window['go']['main']['App']['SaveEnvironmentRule'](arg1);
+}
+
+export function SaveEnvironmentSettingFields(arg1) {
+  return window['go']['main']['App']['SaveEnvironmentSettingFields'](arg1);
 }
 
 export function SaveGroup(arg1) {

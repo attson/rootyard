@@ -22,6 +22,8 @@ export function ApplyEnvironmentRulePlans(arg1:projectenv.RuleApplyRequest):Prom
 
 export function ApplyEnvironmentTargetPlans(arg1:Array<projectenv.TargetPlan>):Promise<Array<projectenv.TargetApplyResult>>;
 
+export function ApplyEnvironmentToolPlan(arg1:projectenv.ToolPlan):Promise<projectenv.ToolApplyResult>;
+
 export function CancelEnvironmentScan(arg1:string):Promise<boolean>;
 
 export function CheckoutProjectBranch(arg1:string,arg2:string):Promise<git.Branches>;
@@ -48,6 +50,10 @@ export function CreateProjectBranch(arg1:string,arg2:string,arg3:string):Promise
 
 export function CreateProjectFile(arg1:string,arg2:string):Promise<void>;
 
+export function DeleteEnvironmentLaunchEnvPreset(arg1:projectenv.DeleteLaunchEnvPresetRequest):Promise<projectenv.Document>;
+
+export function DeleteEnvironmentMCPServer(arg1:string,arg2:string):Promise<projectenv.Document>;
+
 export function DeleteEnvironmentPoolItem(arg1:projectenv.DeletePoolItemRequest):Promise<projectenv.Document>;
 
 export function DeleteEnvironmentPoolScanRoot(arg1:string):Promise<void>;
@@ -63,6 +69,8 @@ export function DockerAvailable():Promise<docker.Info>;
 export function DoctorEnvironments(arg1:projectenv.DoctorRequest):Promise<Array<projectenv.Issue>>;
 
 export function DownloadContainerFile(arg1:string,arg2:string):Promise<main.ContainerFileTransfer>;
+
+export function EstimateEnvironmentTokens(arg1:projectenv.TokenEstimateRequest):Promise<projectenv.TokenEstimateResult>;
 
 export function FollowComposeLogs(arg1:string,arg2:string):Promise<void>;
 
@@ -80,6 +88,8 @@ export function GetEnvironmentTargetHistory(arg1:main.EnvironmentTargetHistoryRe
 
 export function GetEnvironmentTargets():Promise<Array<projectenv.TargetView>>;
 
+export function GetEnvironmentToolHistory(arg1:string,arg2:string):Promise<Array<projectenv.ToolHistoryEntry>>;
+
 export function GetLogs(arg1:string):Promise<Array<string>>;
 
 export function GetProjectBranch(arg1:string):Promise<string>;
@@ -91,6 +101,8 @@ export function GetStatuses(arg1:Array<string>):Promise<Record<string, runner.St
 export function GetWorkspaces():Promise<Array<string>>;
 
 export function IgnoreEnvironmentPoolItem(arg1:projectenv.IgnorePoolItemRequest):Promise<projectenv.Document>;
+
+export function ImportEnvironmentToolMCPServers(arg1:projectenv.ImportToolMCPServersRequest):Promise<projectenv.Document>;
 
 export function InspectEnvironmentTargets(arg1:projectenv.TargetPlanRequest):Promise<Array<projectenv.TargetInspection>>;
 
@@ -136,6 +148,8 @@ export function PlanEnvironmentRule(arg1:projectenv.RulePlanRequest):Promise<Arr
 
 export function PlanEnvironmentTargets(arg1:projectenv.TargetPlanRequest):Promise<Array<projectenv.TargetPlan>>;
 
+export function PlanEnvironmentTool(arg1:projectenv.ToolPlanRequest):Promise<projectenv.ToolPlan>;
+
 export function ProjectAbsPath(arg1:string,arg2:string):Promise<string>;
 
 export function ProjectAssetURL(arg1:string,arg2:string):Promise<string>;
@@ -180,9 +194,15 @@ export function RevealProjectPath(arg1:string,arg2:string):Promise<void>;
 
 export function RollbackEnvironmentTarget(arg1:projectenv.RollbackTargetRequest):Promise<projectenv.TargetApplyResult>;
 
+export function RollbackEnvironmentTool(arg1:string):Promise<projectenv.ToolApplyResult>;
+
 export function SaveAppSettings(arg1:main.AppSettings):Promise<main.AppSettings>;
 
 export function SaveEnvironmentDefaults(arg1:projectenv.SaveDefaultsRequest):Promise<projectenv.Document>;
+
+export function SaveEnvironmentLaunchEnvPreset(arg1:projectenv.SaveLaunchEnvPresetRequest):Promise<projectenv.Document>;
+
+export function SaveEnvironmentMCPServer(arg1:projectenv.SaveMCPServerRequest):Promise<projectenv.Document>;
 
 export function SaveEnvironmentPoolItem(arg1:projectenv.SavePoolItemRequest):Promise<projectenv.Document>;
 
@@ -191,6 +211,8 @@ export function SaveEnvironmentPoolScanRoots(arg1:Array<main.EnvironmentPoolScan
 export function SaveEnvironmentPreset(arg1:projectenv.SavePresetRequest):Promise<projectenv.Document>;
 
 export function SaveEnvironmentRule(arg1:projectenv.SaveRuleRequest):Promise<projectenv.Document>;
+
+export function SaveEnvironmentSettingFields(arg1:projectenv.SaveSettingFieldsRequest):Promise<projectenv.Document>;
 
 export function SaveGroup(arg1:store.LaunchGroup):Promise<store.LaunchGroup>;
 

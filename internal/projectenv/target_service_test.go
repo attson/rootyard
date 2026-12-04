@@ -14,6 +14,10 @@ import (
 func targetTestService(t *testing.T) (*Service, Document) {
 	t.Helper()
 	root := targetTestDirectory(t)
+	t.Setenv("HOME", filepath.Join(root, "home"))
+	t.Setenv("USERPROFILE", filepath.Join(root, "home"))
+	t.Setenv("CODEX_HOME", filepath.Join(root, "home", ".codex"))
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	s := NewService(filepath.Join(root, "config.json"))
 	s.store = NewStore(filepath.Join(root, "config.json"), TargetPaths{
 		UserSkills: filepath.Join(root, "home", ".agents", "skills"),
@@ -22,6 +26,7 @@ func targetTestService(t *testing.T) (*Service, Document) {
 			filepath.Join(root, "home", ".codex", "skills"),
 		},
 		SystemSkills: filepath.Join(root, "system", "skills"),
+		UserCodex:    filepath.Join(root, "home", ".codex", "config.toml"),
 	})
 	s.skillPackageCatalog = func(context.Context) ([]recognizedSkillPackage, []Issue) { return nil, nil }
 	doc, err := s.GetDocument(context.Background())

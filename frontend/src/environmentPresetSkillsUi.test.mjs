@@ -1,3 +1,6 @@
+import * as tokenEstimateUi from './tokenEstimateUi.js'
+import * as settingFields from './settingFields.js'
+import * as dialogFocus from './dialogFocus.js'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import test from 'node:test'
@@ -6,6 +9,9 @@ import { createI18n, useI18n } from 'vue-i18n'
 import * as icons from 'lucide-vue-next'
 import * as ui from './projectEnvironmentUi.js'
 import * as skillFileBrowser from './skillFileBrowser.js'
+import * as toolPoolUi from './toolPoolUi.js'
+import * as toolPresetUi from './toolPresetUi.js'
+import * as launchEnvPresets from './launchEnvPresets.js'
 import en from './i18n/messages/en.js'
 import zhCN from './i18n/messages/zh-CN.js'
 import { compileComponent, mountVueComponent } from './testUtils/vueComponentHarness.mjs'
@@ -30,7 +36,7 @@ function compile(name, cache = new Map(), external = {}) {
   if (cache.has(url.href)) return cache.get(url.href)
   assert.ok(fs.existsSync(url), `${name} implements the Skills editor`)
   const source = fs.readFileSync(url, 'utf8')
-  const deps = { vue, 'vue-i18n': { useI18n }, 'lucide-vue-next': icons, '../../projectEnvironmentUi.js': ui, '../../skillFileBrowser.js': skillFileBrowser, '../../../wailsjs/runtime/runtime': { BrowserOpenURL() {} }, ...external }
+  const deps = { vue, 'vue-i18n': { useI18n }, 'lucide-vue-next': icons, '../../settingFields.js': settingFields, '../../dialogFocus.js': dialogFocus, '../../tokenEstimateUi.js': tokenEstimateUi, '../../projectEnvironmentUi.js': ui, '../../skillFileBrowser.js': skillFileBrowser, '../../toolPresetUi.js': toolPresetUi, '../../toolPoolUi.js': toolPoolUi, '../../launchEnvPresets.js': launchEnvPresets, '../../../wailsjs/go/main/App': {}, '../../../wailsjs/runtime/runtime': { BrowserOpenURL() {} }, ...external }
   for (const [, path] of source.matchAll(/import \w+ from '([^']+\.vue)'/g)) {
     const childUrl = new URL(path, url)
     deps[path] = compile(childUrl.pathname.split('/components/')[1], cache, external)
@@ -53,6 +59,7 @@ function mountSkills(selection = ['review-a', 'build'], skillPackages = []) {
 
 function mountManager(selection = ['review-a', 'build'], skillPackages = []) {
   const document = ui.normalizeEnvironmentDocument({ revision: 'rev-7', config: {
+    settingFields: settingFields.builtinSettingFields.map(field => ({ ...field, enabled: true })),
     resources: { skills, skillPackages },
     pool: { items: [{ id: 'email', adapter: 'git', field: 'user.email', value: 'dev@example.com' }] },
     presets: [{ id: 'work', name: 'Work', git: { 'user.email': { mode: 'set', poolItemId: 'email' } }, codex: { model: { mode: 'clear' } }, skillIds: selection }],
@@ -68,6 +75,53 @@ function mountManager(selection = ['review-a', 'build'], skillPackages = []) {
   return { host, saves, clones, i18n, document }
 }
 
+test('switching preset tabs keeps invalid tool text and Save remains blocked until repaired', async () => {
+  const { host } = mountManager()
+  try {
+    await click(host, 'AI tools / MCP')
+    let editor = host.find((element) => element.type === 'textarea' && element.props['aria-invalid'] !== undefined)
+    assert.ok(editor, 'Claude settings are editable without enabling the tool')
+    editor.props['onUpdate:modelValue']('{"model":"unfinished",')
+    editor.props.onInput()
+    await flush()
+    assert.equal(button(host, 'Save').props.disabled, true)
+    await click(host, 'Skills')
+    assert.equal(button(host, 'Save').props.disabled, true)
+    await click(host, 'AI tools / MCP')
+    await click(host, 'Show values')
+    editor = host.find((element) => element.type === 'textarea' && element.props['aria-invalid'] !== undefined)
+    assert.equal(editor.props.value, '{"model":"unfinished",')
+    editor.props['onUpdate:modelValue']('{"model":"repaired"}')
+    editor.props.onInput()
+    await flush()
+    assert.equal(button(host, 'Save').props.disabled, false)
+  } finally { host.unmount() }
+})
+
+test('Claude and Antigravity field tabs share tool drafts with the MCP editor and save them with the preset', async () => {
+  const { host, saves } = mountManager()
+  try {
+    await click(host, 'Claude Code')
+    assert.equal(host.state.fieldTab, 'claude')
+    const editor = host.find((e) => e.type === 'textarea' && e.props['aria-invalid'] !== undefined)
+    assert.ok(editor)
+    editor.props['onUpdate:modelValue']('{"model":"sonnet","language":"zh-CN"}')
+    editor.props.onInput()
+    await flush()
+    await click(host, 'Antigravity (agy)')
+    assert.equal(host.state.fieldTab, 'antigravity')
+    assert.match(host.visibleText(), /MCP servers/)
+    await click(host, 'AI tools / MCP')
+    await click(host, 'Fields')
+    await click(host, 'Claude Code')
+    assert.equal(host.find((e) => e.type === 'textarea' && e.props['aria-invalid'] !== undefined).props.value, '{"model":"sonnet","language":"zh-CN"}')
+    await click(host, 'Save')
+    assert.deepEqual(saves[0].tools.claude.settings, { model: 'sonnet', language: 'zh-CN' })
+    assert.equal(saves[0].git['user.email'].poolItemId, 'email')
+    assert.equal(saves[0].tools.antigravity, undefined, 'viewing a tool does not create configuration')
+  } finally { host.unmount() }
+})
+
 const packages = [{
   id: 'toolchain', name: 'Toolchain', source: 'test:toolchain', version: '2.0.0',
   members: [
@@ -76,6 +130,46 @@ const packages = [{
     { name: 'Missing', skillId: '' },
   ],
 }]
+
+test('ENV is a field tab in the shared preset and saving retains its other configuration', async () => {
+  const { host, saves } = mountManager()
+  try {
+    await click(host, 'ENV')
+    let editor = host.find((e) => e.type === 'textarea' && e.props['aria-label'] === 'Environment variables')
+    assert.ok(editor)
+    editor.props['onUpdate:modelValue']('APP_ENV=test\nEMPTY=\nTOKEN=a=b')
+    editor.props.onInput()
+    await flush()
+    await click(host, 'Codex')
+    await click(host, 'ENV')
+    editor = host.find((e) => e.type === 'textarea' && e.props['aria-label'] === 'Environment variables')
+    assert.equal(editor.props.value, 'APP_ENV=test\nEMPTY=\nTOKEN=a=b')
+    await click(host, 'Save')
+    assert.deepEqual(saves[0].launchEnv, { APP_ENV: 'test', EMPTY: '', TOKEN: 'a=b' })
+    assert.equal(saves[0].git['user.email'].poolItemId, 'email')
+    assert.equal(saves[0].git['user.email'].mode, 'set')
+    assert.deepEqual(saves[0].skillIds, ['review-a', 'build'])
+  } finally { host.unmount() }
+})
+
+test('invalid ENV stays editable across preset tabs and blocks saving until repaired', async () => {
+  const { host, saves } = mountManager()
+  try {
+    await click(host, 'ENV')
+    const editor = () => host.find((e) => e.type === 'textarea' && e.props['aria-label'] === 'Environment variables')
+    editor().props['onUpdate:modelValue']('APP_ENV=test\nAPP_ENV=duplicate')
+    await flush()
+    assert.equal(button(host, 'Save').props.disabled, true)
+    await click(host, 'Skills')
+    await host.state.save()
+    assert.deepEqual(saves, [])
+    await click(host, 'Fields')
+    assert.equal(editor().props.value, 'APP_ENV=test\nAPP_ENV=duplicate')
+    editor().props['onUpdate:modelValue']('APP_ENV=valid')
+    await flush()
+    assert.equal(button(host, 'Save').props.disabled, false)
+  } finally { host.unmount() }
+})
 
 // Production break: a package checkbox can lose native indeterminate state,
 // persist a package ID, retain an old same-name version, or remove unrelated IDs.
@@ -301,6 +395,7 @@ test('Skills controls and counts react to locale changes without losing draft se
 // Production break: the real manager/workspace boundary can omit an empty selection, use a stale revision, or imply apply.
 test('real workspace saves selected and empty Skill arrays with fields in one revision-checked request', async () => {
   let document = { revision: 'rev-7', config: {
+    settingFields: settingFields.builtinSettingFields.map(field => ({ ...field, enabled: true })),
     resources: { skills }, presets: [{ id: 'work', name: 'Work', git: {}, codex: {}, skillIds: ['review-a'] }],
   } }
   const requests = [], applies = []
@@ -330,7 +425,7 @@ test('real workspace saves selected and empty Skill arrays with fields in one re
     input(host, 'Review · fedcba987654').props.onChange({ target: { checked: true } }); await flush()
     assert.deepEqual(requests, [])
     await click(host, 'Save')
-    assert.deepEqual(requests, [{ revision: 'rev-7', id: 'work', name: 'Work', description: '', skillIds: ['review-b'], git: { 'user.name': { mode: 'clear' } }, codex: { model: { mode: 'clear' } } }])
+    assert.deepEqual(requests, [{ revision: 'rev-7', id: 'work', name: 'Work', description: '', skillIds: ['review-b'], git: { 'user.name': { mode: 'clear' } }, codex: { model: { mode: 'clear' } }, tools: {} }])
     input(host, 'Include Review').props.onChange({ target: { checked: false } }); await flush()
     assert.equal(requests.length, 1)
     await click(host, 'Save')

@@ -9,6 +9,7 @@ import { planChangeCount, plansHaveIssueCode, sharedTargetConflict, summarizeApp
 const { t } = useI18n()
 
 const props = defineProps({
+  settingFields: { type: Array, default: () => [] },
   plans: { type: Array, required: true },
   results: { type: Array, default: () => [] },
   applying: { type: Boolean, default: false },
@@ -22,6 +23,8 @@ function close() { if (!props.applying) emit('close') }
 let releaseFocus = () => {}
 watch(dialogRef, (element) => { releaseFocus(); if (props.modal && element) releaseFocus = activateDialogFocus(element, close) }, { flush: 'post' })
 onBeforeUnmount(() => releaseFocus())
+const showValues = ref(false)
+const sensitiveValue = (change, plan) => !showValues.value && props.settingFields.some(field => field.adapter === planAdapter(plan) && field.key === valueFor(change, 'key', 'Key', '') && field.sensitive)
 const confirmed = ref(false)
 const dangerousConfirmed = ref(false)
 const isTargetPlan = (plan) => Object.hasOwn(plan, 'settingPlans') || Object.hasOwn(plan, 'SettingPlans')
@@ -59,7 +62,8 @@ const reviewGroups = computed(() => selectedGroup.value ? [selectedGroup.value] 
 const directoryName = (path) => path.split(/[\\/]/).filter(Boolean).at(-1) || path
 const relativePath = (path, directory) => path.startsWith(`${directory}/`) ? path.slice(directory.length + 1) : path
 const usefulPlans = (group) => group.plans.filter((plan) => displayChanges(plan).length || (plan.blockers || plan.Blockers || []).length || (plan.warnings || plan.Warnings || []).length)
-function desiredValue(change) {
+function desiredValue(change, plan) {
+  if (sensitiveValue(change, plan)) return '••••'
   const desired = valueFor(change, 'desired', 'Desired', {})
   return valueFor(change, 'operation', 'Operation', '') === 'clear' ? t('environments.diff.clear') : valueFor(desired, 'value', 'Value', '') || t('environments.diff.emptyValue')
 }
@@ -103,6 +107,7 @@ function targetLabel(plan) {
 }
 
 function currentValues(change, plan) {
+  if (sensitiveValue(change, plan)) return '••••'
   const current = valueFor(change, 'current', 'Current', []) || []
   if (!current.length) return t(planAdapter(plan) === 'git' ? 'environments.diff.localUnset' : 'environments.diff.absent')
   return current.map((item) => valueFor(item, 'value', 'Value', '')).join(', ') || t('environments.diff.emptyValue')
@@ -139,6 +144,7 @@ function apply() {
 }
 
 watch(() => props.plans, () => {
+  showValues.value = false;
   confirmed.value = false
   dangerousConfirmed.value = false
 }, { deep: true })
@@ -152,6 +158,7 @@ watch(() => props.plans, () => {
       <button type="button" :disabled="applying" :title="t('environments.diff.close')" :aria-label="t('environments.diff.close')" @click="close"><AppIcon :icon="X" :size="16" /></button>
     </div>
 
+    <AppButton v-if="settingFields.some(field => field.sensitive)" size="sm" @click="showValues = !showValues">{{ t(showValues ? 'environments.pool.actions.hideValue' : 'environments.pool.actions.revealValue') }}</AppButton>
     <div v-if="blockers.length" class="diff-blockers" :aria-label="t('environments.diff.blockers')">
       <AppIcon :icon="ShieldAlert" :size="16" />
       <div>
@@ -197,7 +204,7 @@ watch(() => props.plans, () => {
               <div class="change-key" role="cell"><code>{{ change.key || change.Key }}</code><small v-if="sourceLabel(change)" class="change-source">{{ t('environments.diff.fromPreset', { name: sourceLabel(change) }) }}</small></div>
               <span class="current-value" role="cell">{{ currentValues(change, plan) }}</span>
               <span class="change-operation" :class="change.operation || change.Operation" role="cell">{{ operationLabel(change.operation || change.Operation) }}</span>
-              <strong class="desired-value" role="cell">{{ desiredValue(change) }}</strong>
+              <strong class="desired-value" role="cell">{{ desiredValue(change, plan) }}</strong>
             </div>
           </div>
           <details v-if="(plan.nativeDiff || plan.NativeDiff || []).length" class="native-diff-details"><summary>{{ t('environments.diff.fileDiff') }}</summary><pre class="native-diff"><code>{{ (plan.nativeDiff || plan.NativeDiff).join('\n') }}</code></pre></details>

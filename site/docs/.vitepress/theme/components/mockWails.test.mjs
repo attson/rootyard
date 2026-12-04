@@ -471,12 +471,10 @@ test('mock environment scans complete asynchronously and support cancellation', 
     const poolScanId = await mock.StartEnvironmentPoolScan(['/Users/demo/workspaces'], document.revision)
     const poolPayload = await poolCompletion
     assert.equal(poolPayload.scanId, poolScanId)
-    assert.deepEqual(poolPayload.result.poolImport, {
-      addedItemIds: [],
-      existing: 0,
-      ignored: 0,
-      invalid: 0,
-    })
+    assert.ok(poolPayload.result.poolImport.addedItemIds.length > 0)
+    const imported = (await mock.GetEnvironmentDocument()).config.resources.settings
+    assert.ok(poolPayload.result.poolImport.addedItemIds.every((id) => imported.some((item) => item.id === id)))
+    assert.equal(poolPayload.result.poolImport.invalid, 0)
   } finally {
     stop()
   }
@@ -531,7 +529,7 @@ test('mock resource scans emit shared envelopes, cancel, and accept authoritativ
     assert.equal(payload.result.candidates.length, 1)
     await assert.rejects(mock.AcceptEnvironmentTargetCandidate({ revision: document.revision, candidateId: 'forged', skillPaths: [] }))
     const candidate = payload.result.candidates[0]
-    const accepted = await mock.AcceptEnvironmentTargetCandidate({ revision: document.revision, candidateId: candidate.id, skillPaths: candidate.skills.map((item) => item.path) })
+    const accepted = await mock.AcceptEnvironmentTargetCandidate({ revision: (await mock.GetEnvironmentDocument()).revision, candidateId: candidate.id, skillPaths: candidate.skills.map((item) => item.path) })
     assert.ok(accepted.config.targets.some((item) => item.path === candidate.path))
   } finally { stop(); stopProgress() }
 })
@@ -560,7 +558,7 @@ test('mock resource cancellation emits a terminal ResourceScanResult', async () 
     const payload = await Promise.race([complete, new Promise((resolve) => setTimeout(() => resolve(null), 100))])
     assert.ok(payload, 'canceled resource scan must emit completion')
     assert.equal(payload.scanId, scanId)
-    assert.deepEqual(payload.result, { imported: [], existing: [], candidates: [], warnings: [], canceled: true })
+    assert.deepEqual(payload.result, { imported: [], existing: [], candidates: [], warnings: [], mcpImported: [], mcpExisting: [], mcpWarnings: [], canceled: true })
     assert.equal(mock.CancelEnvironmentScan(scanId), false)
   } finally { stop() }
 })

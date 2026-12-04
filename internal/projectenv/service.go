@@ -13,20 +13,23 @@ import (
 )
 
 type SaveDefaultsRequest struct {
-	Revision string   `json:"revision"`
-	PresetID *string  `json:"presetId,omitempty"`
-	Git      FieldMap `json:"git,omitempty"`
-	Codex    FieldMap `json:"codex,omitempty"`
+	Tools    map[string]ToolConfiguration `json:"tools,omitempty"`
+	Revision string                       `json:"revision"`
+	PresetID *string                      `json:"presetId,omitempty"`
+	Git      FieldMap                     `json:"git,omitempty"`
+	Codex    FieldMap                     `json:"codex,omitempty"`
 }
 
 type SavePresetRequest struct {
-	Revision    string    `json:"revision"`
-	ID          string    `json:"id,omitempty"`
-	Name        *string   `json:"name,omitempty"`
-	Description *string   `json:"description,omitempty"`
-	Git         FieldMap  `json:"git,omitempty"`
-	Codex       FieldMap  `json:"codex,omitempty"`
-	SkillIDs    *[]string `json:"skillIds,omitempty"`
+	LaunchEnv   *map[string]string           `json:"launchEnv,omitempty"`
+	Tools       map[string]ToolConfiguration `json:"tools,omitempty"`
+	Revision    string                       `json:"revision"`
+	ID          string                       `json:"id,omitempty"`
+	Name        *string                      `json:"name,omitempty"`
+	Description *string                      `json:"description,omitempty"`
+	Git         FieldMap                     `json:"git,omitempty"`
+	Codex       FieldMap                     `json:"codex,omitempty"`
+	SkillIDs    *[]string                    `json:"skillIds,omitempty"`
 }
 
 type ClonePresetRequest struct {
@@ -41,15 +44,16 @@ type DeletePresetRequest struct {
 }
 
 type SaveRuleRequest struct {
-	Revision     string   `json:"revision"`
-	ID           string   `json:"id,omitempty"`
-	Name         *string  `json:"name,omitempty"`
-	Path         *string  `json:"path,omitempty"`
-	Recursive    *bool    `json:"recursive,omitempty"`
-	AutoDiscover *bool    `json:"autoDiscover,omitempty"`
-	PresetID     *string  `json:"presetId,omitempty"`
-	Git          FieldMap `json:"git,omitempty"`
-	Codex        FieldMap `json:"codex,omitempty"`
+	Tools        map[string]ToolConfiguration `json:"tools,omitempty"`
+	Revision     string                       `json:"revision"`
+	ID           string                       `json:"id,omitempty"`
+	Name         *string                      `json:"name,omitempty"`
+	Path         *string                      `json:"path,omitempty"`
+	Recursive    *bool                        `json:"recursive,omitempty"`
+	AutoDiscover *bool                        `json:"autoDiscover,omitempty"`
+	PresetID     *string                      `json:"presetId,omitempty"`
+	Git          FieldMap                     `json:"git,omitempty"`
+	Codex        FieldMap                     `json:"codex,omitempty"`
 }
 
 type DeleteRuleRequest struct {
@@ -92,6 +96,8 @@ type Service struct {
 	now                 func() time.Time
 	skillPackageCatalog func(context.Context) ([]recognizedSkillPackage, []Issue)
 
+	toolMu              sync.Mutex
+	toolPlans           map[string]string
 	pendingCandidatesMu sync.Mutex
 	pendingCandidates   map[string]PendingTargetCandidate
 }
@@ -120,6 +126,9 @@ func (s *Service) SaveDefaults(ctx context.Context, request SaveDefaultsRequest)
 	return s.store.Update(ctx, request.Revision, func(cfg *Config) error {
 		if request.PresetID != nil {
 			cfg.Defaults.PresetID = *request.PresetID
+		}
+		if request.Tools != nil {
+			cfg.Defaults.Tools = cloneToolConfigurations(request.Tools)
 		}
 		cfg.Defaults.Git = mergeFieldMap(cfg.Defaults.Git, request.Git)
 		cfg.Defaults.Codex = mergeFieldMap(cfg.Defaults.Codex, request.Codex)
@@ -175,6 +184,8 @@ func (s *Service) ClonePreset(ctx context.Context, request ClonePresetRequest) (
 			clone.Git = cloneFieldMap(preset.Git)
 			clone.Codex = cloneFieldMap(preset.Codex)
 			clone.SkillIDs = append([]string{}, preset.SkillIDs...)
+			clone.Tools = cloneToolConfigurations(preset.Tools)
+			clone.LaunchEnv = cloneLaunchEnv(preset.LaunchEnv)
 			cfg.Presets = append(cfg.Presets, clone)
 			return nil
 		}
@@ -252,13 +263,16 @@ func (s *Service) Scan(ctx context.Context, request ScanRequest, emit func(ScanP
 		if result.Canceled {
 			return result, nil
 		}
-		poolCandidates, warnings := s.collectPoolCandidates(ctx, result.Repositories)
+		poolCandidates, warnings := s.collectPoolCandidates(ctx, result.Repositories, doc.Config)
+		nativeCandidates, nativeWarnings, nativePaths := s.collectNativeToolPoolCandidates(ctx, doc.Config, result.Repositories, request.RepositoryRoots)
+		poolCandidates = filterManagedPoolCandidates(doc.Config, deduplicatePoolCandidates(append(poolCandidates, nativeCandidates...)))
+		warnings = append(warnings, nativeWarnings...)
 		result.Warnings = append(result.Warnings, warnings...)
 		if ctx.Err() != nil {
 			result.Canceled = true
 			return result, ctx.Err()
 		}
-		poolImport, err := s.importPoolCandidates(ctx, request.Revision, poolCandidates, result.Warnings)
+		poolImport, err := s.importPoolCandidates(ctx, request.Revision, poolCandidates, result.Warnings, result.Repositories, nativePaths)
 		if err != nil {
 			return result, err
 		}
@@ -444,6 +458,12 @@ func (s *Service) Doctor(ctx context.Context, request DoctorRequest) ([]Issue, e
 }
 
 func applyPresetRequest(preset *Preset, request SavePresetRequest) {
+	if request.LaunchEnv != nil {
+		preset.LaunchEnv = cloneLaunchEnv(*request.LaunchEnv)
+	}
+	if request.Tools != nil {
+		preset.Tools = cloneToolConfigurations(request.Tools)
+	}
 	if request.SkillIDs != nil {
 		preset.SkillIDs = append([]string{}, (*request.SkillIDs)...)
 	}
@@ -470,8 +490,9 @@ func (s *Service) normalizePresetRequestFields(cfg *Config, adapter AdapterName,
 		if intent.Value != "" && intent.PoolItemID != "" {
 			return nil, newError(ErrInvalidEnvironment, "preset set field cannot contain both value and pool reference", key)
 		}
-		if intent.Value != "" {
-			if err := validatePoolValue(adapter, key, intent.Value); err != nil {
+		definition, registered := SettingFieldFor(*cfg, adapter, key)
+		if intent.Value != "" || (registered && definition.Custom && intent.PoolItemID == "") {
+			if err := validatePoolValue(adapter, key, intent.Value, *cfg); err != nil {
 				return nil, err
 			}
 			id, err := s.upsertPoolValue(cfg, adapter, key, intent.Value)
@@ -494,6 +515,11 @@ func (s *Service) normalizePresetRequestFields(cfg *Config, adapter AdapterName,
 }
 
 func (s *Service) upsertPoolValue(cfg *Config, adapter AdapterName, field, value string) (string, error) {
+	canonical, err := canonicalToolPoolValue(adapter, field, value, *cfg)
+	if err != nil {
+		return "", err
+	}
+	value = canonical
 	identity := poolIdentity(adapter, field, value)
 	for _, item := range cfg.Resources.Settings {
 		if poolIdentity(item.Adapter, item.Field, item.Value) == identity {
@@ -514,6 +540,9 @@ func (s *Service) upsertPoolValue(cfg *Config, adapter AdapterName, field, value
 }
 
 func applyRuleRequest(rule *Rule, request SaveRuleRequest) error {
+	if request.Tools != nil {
+		rule.Tools = cloneToolConfigurations(request.Tools)
+	}
 	if request.Name != nil {
 		rule.Name = *request.Name
 	}

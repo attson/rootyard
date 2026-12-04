@@ -7,6 +7,10 @@ import AppIcon from '../ui/AppIcon.vue'
 import EnvironmentPoolItemDialog from './EnvironmentPoolItemDialog.vue'
 import EnvironmentPresetFieldEditor from './EnvironmentPresetFieldEditor.vue'
 import EnvironmentPresetSkills from './EnvironmentPresetSkills.vue'
+import EnvironmentToolPresetEditor from './EnvironmentToolPresetEditor.vue'
+import { visibleSettingFields } from '../../settingFields.js'
+import { toolNames, mergeToolConnectionEnvironment } from '../../toolPresetUi.js'
+import { launchEnvPresetText, parseLaunchEnvText } from '../../launchEnvPresets.js'
 import {
   codexFieldRows,
   environmentCodexKeys,
@@ -35,6 +39,11 @@ const selectedID = ref('')
 const draft = ref(null)
 const tab = ref('fields')
 const fieldTab = ref('git')
+const connectionTools = ['codex', 'claude', 'antigravity']
+const toolValid = ref(true)
+const envText = ref('')
+const envEdited = ref(false)
+const envValidation = computed(() => parseLaunchEnvText(envText.value).issue)
 const saving = ref(false)
 const message = ref('')
 const saveSucceeded = ref(false)
@@ -58,6 +67,10 @@ const validation = computed(() => validatePresetDraft(draft.value || {}, skills.
 function selectPreset(preset) {
   selectedID.value = preset.id
   draft.value = JSON.parse(JSON.stringify(preset))
+  draft.value.tools ||= {}
+  envText.value = launchEnvPresetText({ env: preset.launchEnv })
+  envEdited.value = false
+  toolValid.value = true
   saveSucceeded.value = false
   message.value = ''
   conflict.value = false
@@ -66,20 +79,25 @@ function selectPreset(preset) {
 
 function createPreset() {
   selectedID.value = ''
-  draft.value = { id: '', name: '', description: '', git: {}, codex: {}, skillIds: [] }
+  draft.value = { id: '', name: '', description: '', git: {}, codex: {}, skillIds: [], tools: {} }
+  envText.value = ''
+  envEdited.value = false
+  toolValid.value = true
   tab.value = 'fields'
   saveSucceeded.value = false
   message.value = ''
 }
 
 async function save() {
-  if (!validation.value.valid || saving.value) return
+  if (!validation.value.valid || !toolValid.value || envValidation.value || saving.value) return
   saving.value = true
   saveSucceeded.value = false
   message.value = ''
   conflict.value = false
   try {
-    const saved = await props.savePreset(draft.value)
+    const value = { ...draft.value }
+    if (envEdited.value || draft.value.launchEnv != null) value.launchEnv = parseLaunchEnvText(envText.value).env
+    const saved = await props.savePreset(value)
     const current = saved.config.presets.find((preset) => preset.id === draft.value.id) || saved.config.presets.at(-1)
     if (current) selectPreset(current)
     saveSucceeded.value = true
@@ -90,6 +108,14 @@ async function save() {
   } finally {
     saving.value = false
   }
+}
+function useConnectionEnv(environment) {
+  const parsed = parseLaunchEnvText(envText.value)
+  if (parsed.issue) { message.value = t(parsed.issue); return }
+  envText.value = launchEnvPresetText({ env: mergeToolConnectionEnvironment(parsed.env, environment) })
+  envEdited.value = true
+  tab.value = 'fields'
+  fieldTab.value = 'env'
 }
 
 async function clone() {
@@ -180,7 +206,7 @@ watch(presets, (next) => {
             <template #icon><AppIcon :icon="Trash2" :size="14" /></template>
             {{ confirmDelete ? t('environments.presets.confirmDelete') : t('environments.presets.delete') }}
           </AppButton>
-          <AppButton variant="primary" size="sm" :disabled="!validation.valid || saving" @click="save">
+          <AppButton variant="primary" size="sm" :disabled="!validation.valid || !toolValid || !!envValidation || saving" @click="save">
             <template #icon><AppIcon :icon="Save" :size="14" /></template>
             {{ t('common.save') }}
           </AppButton>
@@ -191,43 +217,53 @@ watch(presets, (next) => {
       <div v-else-if="message || saveSucceeded" class="manager-message">{{ saveSucceeded ? t('environments.saved') : message }}</div>
       <div v-if="missingSkillIDs.length" class="conflict-banner" role="alert">{{ t('environments.presets.unavailableSkillCount', { count: missingSkillIDs.length }) }}</div>
       <textarea v-model="draft.description" rows="2" :placeholder="t('environments.presets.description')"></textarea>
-      <div class="manager-tabs">
+      <div class="manager-tabs app-tabs">
         <button type="button" :class="{ active: tab === 'fields' }" @click="tab = 'fields'">{{ t('environments.presets.fields') }}</button>
         <button type="button" :class="{ active: tab === 'skills' }" @click="tab = 'skills'">{{ t('environments.resources.kinds.skill') }}</button>
+        <button type="button" :class="{ active: tab === 'tools' }" @click="tab = 'tools'">{{ t('environmentTools.title') }}</button>
         <button type="button" :class="{ active: tab === 'usage' }" @click="tab = 'usage'">{{ t('environments.presets.usage') }} <span>{{ usage.total }}</span></button>
       </div>
       <div v-if="tab === 'fields'" class="field-section">
-        <div class="field-tabs" role="tablist" :aria-label="t('environments.fields.label')">
+        <div class="field-tabs app-tabs" role="tablist" :aria-label="t('environments.fields.label')">
           <button type="button" role="tab" :aria-selected="fieldTab === 'git'" :class="{ active: fieldTab === 'git' }" @click="fieldTab = 'git'">{{ t('environments.fields.git') }}</button>
           <button type="button" role="tab" :aria-selected="fieldTab === 'codex'" :class="{ active: fieldTab === 'codex' }" @click="fieldTab = 'codex'">{{ t('environments.fields.codex') }}</button>
+          <button v-for="name in ['claude', 'antigravity']" :key="name" type="button" role="tab" :aria-selected="fieldTab === name" :class="{ active: fieldTab === name }" @click="fieldTab = name">{{ toolNames[name] }}</button>
+          <button type="button" role="tab" :aria-selected="fieldTab === 'env'" :class="{ active: fieldTab === 'env' }" @click="fieldTab = 'env'">{{ t('launchEnv.fieldTab') }}</button>
         </div>
         <EnvironmentPresetFieldEditor
           v-if="fieldTab === 'git'"
           v-model="draft.git"
           adapter="git"
-          :keys="environmentGitKeys"
+          :keys="visibleSettingFields(document.config.settingFields, 'git', draft.git).map((field) => field.key)"
+          :setting-fields="document.config.settingFields"
           :pool-items="poolItems"
           @create-item="openInlineCreate"
         />
         <EnvironmentPresetFieldEditor
-          v-else
+          v-else-if="fieldTab === 'codex'"
           v-model="draft.codex"
           adapter="codex"
-          :keys="environmentCodexKeys"
+          :keys="visibleSettingFields(document.config.settingFields, 'codex', draft.codex).filter((field) => !field.custom && !field.key.startsWith('connection.')).map((field) => field.key)"
+          :setting-fields="document.config.settingFields"
           :pool-items="poolItems"
           :metadata="codexMetadata"
           @create-item="openInlineCreate"
         />
+        <label v-else-if="fieldTab === 'env'" class="env-field">{{ t('launchEnv.variables') }}
+          <textarea v-model="envText" :aria-label="t('launchEnv.variables')" :aria-invalid="!!envValidation" :placeholder="t('commands.environmentHint')" spellcheck="false" @input="envEdited = true" />
+        </label>
+        <p v-if="envValidation" class="conflict-banner" role="alert">{{ t(envValidation) }}</p>
       </div>
       <EnvironmentPresetSkills v-else-if="tab === 'skills'" v-model="draft.skillIds" :skills="skills" :skill-packages="skillPackages" />
-      <div v-else class="usage-list">
+      <div v-else-if="tab === 'usage'" class="usage-list">
         <div><span>{{ t('environments.globalDefaults') }}</span><strong>{{ usage.defaults ? t('environments.presets.referenced') : t('environments.presets.notReferenced') }}</strong></div>
         <div><span>{{ t('environments.directoryRules') }}</span><strong>{{ usage.rules.length }}</strong></div>
         <div><span>{{ t('environments.repositoriesLabel') }}</span><strong>{{ usage.repositories.length }}</strong></div>
       </div>
+      <EnvironmentToolPresetEditor :setting-fields="document.config.settingFields" v-show="tab === 'tools' || tab === 'fields' && connectionTools.includes(fieldTab)" :key="draft.id" v-model="draft.tools" :fixed-tool="tab === 'fields' && connectionTools.includes(fieldTab) ? fieldTab : ''" :show-mcp="tab === 'tools' || fieldTab !== 'codex'" launch-env-enabled :servers="document.config.resources?.mcpServers || []" :pool-items="document.config.pool?.items || document.config.resources?.settings || []" class="tool-preset" @validity="toolValid = $event" @connection-env="useConnectionEnv" />
     </div>
     <div v-else class="manager-empty">{{ t('environments.presets.empty') }}</div>
-    <EnvironmentPoolItemDialog :open="inlineOpen" mode="create" :item="inlineItem" :saving="inlineSaving" @save="saveInlineItem" @close="inlineOpen = false" />
+    <EnvironmentPoolItemDialog :setting-fields="document.config.settingFields" :open="inlineOpen" mode="create" :item="inlineItem" :saving="inlineSaving" @save="saveInlineItem" @close="inlineOpen = false" />
   </section>
 </template>
 
@@ -247,14 +283,12 @@ watch(presets, (next) => {
 .manager-actions { display: flex; align-items: center; gap: var(--space-4); }
 textarea { width: 100%; box-sizing: border-box; margin-top: var(--space-6); padding: var(--space-5); resize: vertical; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--elevated); color: var(--text); font: inherit; }
 .manager-tabs { display: flex; gap: var(--space-2); margin-top: var(--space-7); border-bottom: 1px solid var(--border); }
-.manager-tabs button { height: 32px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--text-muted); cursor: pointer; }
-.manager-tabs button.active { color: var(--text); border-bottom-color: var(--accent); }
 .manager-tabs span { margin-left: var(--space-2); color: var(--text-muted); }
-.field-tabs { width: fit-content; display: flex; margin: var(--space-5) 0; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; }
-.field-tabs button { min-width: 72px; height: 28px; border: 0; border-right: 1px solid var(--border); background: transparent; color: var(--text-muted); cursor: pointer; }
-.field-tabs button:last-child { border-right: 0; }
-.field-tabs button.active { background: var(--selection-bg); color: var(--selection-fg); box-shadow: inset 0 -2px var(--selection-border); font-weight: var(--fw-semibold); }
+.field-tabs { width: fit-content; max-width: 100%; margin: var(--space-5) 0; border-bottom: 1px solid var(--border); }
+.env-field { display: flex; flex-direction: column; color: var(--text-secondary); font-size: var(--fs-sm); }
+.env-field textarea { min-height: 240px; font-family: var(--font-mono); }
 .usage-list > div { display: flex; justify-content: space-between; padding: var(--space-6) 0; border-bottom: 1px solid var(--border); }
+.tool-preset { margin-top: var(--space-6); }
 .usage-list strong { font-weight: var(--fw-medium); }
 .conflict-banner, .manager-message { margin-top: var(--space-5); padding: var(--space-4) var(--space-5); border-left: 2px solid var(--warning); color: var(--text-secondary); }
 .manager-empty { margin: auto; color: var(--text-muted); }

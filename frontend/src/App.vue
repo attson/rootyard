@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted, onUnmounted, provide } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted, provide } from 'vue'
 import { useI18n } from 'vue-i18n'
 import ProjectList from './components/ProjectList.vue'
 import ProjectDetail from './components/ProjectDetail.vue'
@@ -52,6 +52,9 @@ const showEdit = ref(false)
 const showScan = ref(false)
 const showGroup = ref(false)
 const showAddProject = ref(false)
+const addProjectSaving = ref(false)
+const addProjectError = ref('')
+watch(showAddProject, (show) => { if (show) addProjectError.value = '' })
 const showAddToGroup = ref(false)
 const editingGroup = ref(null)
 const statusFilter = ref(null) // null | 'running' | 'exited'
@@ -344,10 +347,18 @@ async function pollStatuses() {
 }
 
 async function onAddProject(dir) {
-  if (!dir) return
-  await AddProject(dir)
-  showAddProject.value = false
-  await refresh()
+  if (!dir || addProjectSaving.value) return
+  addProjectSaving.value = true
+  addProjectError.value = ''
+  try {
+    await AddProject(dir)
+    await refresh()
+    showAddProject.value = false
+  } catch (error) {
+    addProjectError.value = String(error)
+  } finally {
+    addProjectSaving.value = false
+  }
 }
 
 async function onRescanProjects() {
@@ -550,7 +561,7 @@ onUnmounted(() => {
       @close="showEdit = false" @save="onSaveEdit" />
     <GroupDialog :show="showGroup" :group="editingGroup" :projects="projects"
       @close="showGroup = false; editingGroup = null" @save="onSaveGroup" />
-    <AddProjectDialog :show="showAddProject" @close="showAddProject = false" @save="onAddProject" />
+    <AddProjectDialog :show="showAddProject" :saving="addProjectSaving" :error="addProjectError" @close="!addProjectSaving && (showAddProject = false)" @save="onAddProject" />
     <AddToGroupDialog :show="showAddToGroup" :groups="groups" :project="selected" :command="selectedCommand"
       @close="showAddToGroup = false" @save="onAddToGroup" />
     <ContextMenu

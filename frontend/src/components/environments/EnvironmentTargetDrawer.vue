@@ -5,24 +5,51 @@ import { Trash2, X } from 'lucide-vue-next'
 import AppIcon from '../ui/AppIcon.vue'
 import AppButton from '../ui/AppButton.vue'
 import ConfirmDialog from '../ConfirmDialog.vue'
+import { nextTokenEstimateTab, tokenEstimateTabs, availableEstimateForResponse, availableSkillSnapshot } from '../../tokenEstimateUi.js'
 import EnvironmentTargetHistory from './EnvironmentTargetHistory.vue'
 import EnvironmentCurrentConfiguration from './EnvironmentCurrentConfiguration.vue'
 import { normalizeTargetView, targetPlanSummary, isEnvironmentStaleError, activateDialogFocus } from '../../projectEnvironmentUi.js'
-const props = defineProps({ readOnly: Boolean, inspection: { type: Object, default: null }, inspecting: Boolean, view: { type: Object, required: true }, document: { type: Object, required: true }, plan: { type: Object, default: null }, result: { type: Object, default: null }, history: { type: Array, default: () => [] }, save: { type: Function, required: true }, remove: { type: Function, required: true }, rollback: { type: Function, required: true }, historyError: { type: String, default: '' } })
+const props = defineProps({ estimateTokens: { type: Function, default: null }, initialTab: { type: String, default: 'configuration' }, readOnly: Boolean, inspection: { type: Object, default: null }, inspecting: Boolean, view: { type: Object, required: true }, document: { type: Object, required: true }, plan: { type: Object, default: null }, result: { type: Object, default: null }, history: { type: Array, default: () => [] }, save: { type: Function, required: true }, remove: { type: Function, required: true }, rollback: { type: Function, required: true }, historyError: { type: String, default: '' } })
 const emit = defineEmits(['close'])
 const drawerRef = ref(null)
-const activeTab = ref('configuration')
+const activeTab = ref(props.initialTab)
 function tabKeydown(event) {
   if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
   event.preventDefault()
-  activeTab.value = event.key === 'Home' ? 'configuration' : event.key === 'End' ? 'history' : activeTab.value === 'configuration' ? 'history' : 'configuration'
+  activeTab.value = nextTokenEstimateTab(activeTab.value, event.key)
   drawerRef.value?.querySelector(`[data-detail-tab="${activeTab.value}"]`)?.focus()
 }
 const { t } = useI18n()
 const view = computed(() => normalizeTargetView(props.view))
 const name = ref(''), presetId = ref(''), busy = ref(false), removing = ref(false), error = ref('')
 const errorMessage = computed(() => isEnvironmentStaleError(error.value) ? t('environments.pool.errors.stale') : String(error.value?.message || error.value || ''))
-watch(() => view.value.target.id, () => { name.value = view.value.target.name; presetId.value = view.value.target.presetId; error.value = ''; removing.value = false; activeTab.value = 'configuration' }, { immediate: true })
+watch(() => view.value.target.id, () => { name.value = view.value.target.name; presetId.value = view.value.target.presetId; error.value = ''; removing.value = false; activeTab.value = tokenEstimateTabs.includes(props.initialTab) ? props.initialTab : 'configuration' }, { immediate: true })
+const tokenEstimate = ref(null), tokenLoading = ref(false), tokenError = ref(''), skillsActive = ref(false)
+let tokenGeneration = 0
+function invalidateTokens() {
+  ++tokenGeneration
+  tokenEstimate.value = null; tokenError.value = ''; tokenLoading.value = false
+}
+async function loadTokens() {
+  if (!props.readOnly || activeTab.value !== 'configuration' || !skillsActive.value || props.inspecting || !props.inspection || (props.inspection.targetId || props.inspection.TargetID) !== view.value.target.id) return
+  const generation = ++tokenGeneration
+  const targetId = view.value.target.id, revision = props.document.revision, inspection = props.inspection
+  const snapshot = JSON.stringify(availableSkillSnapshot(inspection))
+  const current = () => props.readOnly && skillsActive.value && activeTab.value === 'configuration' && generation === tokenGeneration && targetId === view.value.target.id && revision === props.document.revision && inspection === props.inspection && snapshot === JSON.stringify(availableSkillSnapshot(props.inspection)) && !props.inspecting
+  tokenEstimate.value = null; tokenError.value = ''; tokenLoading.value = true
+  try {
+    if (!props.estimateTokens) throw new Error('token_estimate_unavailable')
+    const response = await props.estimateTokens({ targetId, revision, scope: 'available' })
+    if (current()) tokenEstimate.value = availableEstimateForResponse(response, revision, targetId, inspection)
+  } catch (cause) { if (current()) tokenError.value = cause }
+  finally { if (current()) tokenLoading.value = false }
+}
+watch([() => view.value.target.id, () => props.document.revision, () => props.inspection, () => props.inspecting], invalidateTokens, { immediate: true, deep: true })
+watch([skillsActive, activeTab, () => props.inspection, () => props.inspecting, () => props.document.revision, () => view.value.target.id], () => {
+  if ((!skillsActive.value || activeTab.value !== 'configuration') && tokenLoading.value) invalidateTokens()
+  if (!tokenEstimate.value && !tokenLoading.value && !tokenError.value) loadTokens()
+}, { immediate: true, deep: true })
+watch(() => props.initialTab, tab => { if (tokenEstimateTabs.includes(tab)) activeTab.value = tab })
 const draftName = computed({ get: () => view.value.target.kind === 'directory' ? name.value : t(`environments.targets.${view.value.target.kind}`), set: (value) => { if (view.value.target.kind === 'directory') name.value = value } })
 const source = computed(() => view.value.effectiveSource)
 const sourceRule = computed(() => props.document.config.rules.find((rule) => rule.id === source.value.id))
@@ -48,15 +75,15 @@ async function remove() {
 
 let releaseFocus = () => {}
 watch(drawerRef, (element) => { releaseFocus(); releaseFocus = activateDialogFocus(element, () => emit('close')) }, { flush: 'post' })
-onBeforeUnmount(() => releaseFocus())
+onBeforeUnmount(() => { ++tokenGeneration; releaseFocus() })
 </script>
 <template>
   <div class="target-drawer-mask" @click.self="emit('close')">
     <aside ref="drawerRef" tabindex="-1" class="target-drawer" :class="{ 'repository-drawer': readOnly }" role="dialog" aria-modal="true" :aria-label="t('environments.targets.details')">
       <header><strong>{{ t('environments.targets.details') }}</strong><AppButton icon-only size="sm" :title="t('environments.targets.close')" :aria-label="t('environments.targets.close')" @click="emit('close')"><template #icon><AppIcon :icon="X" :size="15" /></template></AppButton></header>
       <div v-if="readOnly" class="drawer-context"><strong>{{ view.target.name || view.target.path.split(/[\\/]/).filter(Boolean).at(-1) }}</strong><code :title="view.target.path">{{ view.target.path }}</code></div>
-      <nav v-if="readOnly" class="drawer-tabs" role="tablist" :aria-label="t('environments.repositoryStatus.details')" @keydown="tabKeydown">
-        <button v-for="tab in ['configuration', 'history']" :id="`target-${view.target.id}-${tab}-tab`" :key="tab" type="button" role="tab" :data-detail-tab="tab" :aria-selected="activeTab === tab" :aria-controls="`target-${view.target.id}-${tab}`" :tabindex="activeTab === tab ? 0 : -1" @click="activeTab = tab">{{ t(tab === 'configuration' ? 'environments.repositoryStatus.current' : 'environments.rules.applicationHistory') }}</button>
+      <nav v-if="readOnly" class="drawer-tabs app-tabs" role="tablist" :aria-label="t('environments.repositoryStatus.details')" @keydown="tabKeydown">
+        <button v-for="tab in tokenEstimateTabs" :id="`target-${view.target.id}-${tab}-tab`" :key="tab" type="button" role="tab" :data-detail-tab="tab" :aria-selected="activeTab === tab" :aria-controls="`target-${view.target.id}-${tab}`" :tabindex="activeTab === tab ? 0 : -1" @click="activeTab = tab">{{ t(tab === 'configuration' ? 'environments.repositoryStatus.current' : 'environments.rules.applicationHistory') }}</button>
       </nav>
       <div class="drawer-body">
         <template v-if="!readOnly">
@@ -74,7 +101,7 @@ onBeforeUnmount(() => releaseFocus())
         <div v-if="!settings.length && !skills.length" class="muted">{{ t('environments.targets.noResources') }}</div>
         </template>
         <div v-if="readOnly" v-show="activeTab === 'configuration'" :id="`target-${view.target.id}-configuration`" class="configuration-panel" role="tabpanel" :aria-labelledby="`target-${view.target.id}-configuration-tab`" tabindex="0">
-          <EnvironmentCurrentConfiguration :inspection="inspection" :loading="inspecting" />
+          <EnvironmentCurrentConfiguration :setting-fields="document.config.settingFields" :inspection="inspection" :loading="inspecting" :token-estimate="tokenEstimate" :token-loading="tokenLoading" :token-error="tokenError" :request-tokens="loadTokens" @skills-active="skillsActive = $event" />
           <p v-if="!view.capabilities.available" class="issue">{{ t('environments.targets.unavailable') }}</p>
         </div>
         <template v-if="!readOnly">
@@ -101,9 +128,6 @@ onBeforeUnmount(() => releaseFocus())
 .drawer-context strong { font-size: var(--fs-md); overflow-wrap: anywhere; }
 .drawer-context code { color: var(--text-muted); font-size: var(--fs-xs); }
 .drawer-tabs { display: flex; flex-shrink: 0; gap: var(--space-8); padding-inline: var(--space-9); border-bottom: 1px solid var(--border); }
-.drawer-tabs button { position: relative; padding: var(--space-5) var(--space-2); border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--text-muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
-.drawer-tabs button[aria-selected='true'] { border-bottom-color: var(--accent); color: var(--text); font-weight: var(--fw-semibold); }
-.drawer-tabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--radius-sm); }
 .repository-drawer .drawer-body { padding: var(--space-8) var(--space-9); }
 .configuration-panel { min-width: 0; }
 header, footer { display: flex; flex-shrink: 0; justify-content: space-between; align-items: center; gap: var(--space-4); padding: var(--space-5) var(--space-6); border-bottom: 1px solid var(--border); }

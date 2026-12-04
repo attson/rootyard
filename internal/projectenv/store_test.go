@@ -350,7 +350,9 @@ func TestMarshalConfigAlwaysSerializesCollections(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if strings.Contains(string(data), "null") {
+		// An unconfigured ENV snapshot is nullable; required collections are not.
+		collections := strings.ReplaceAll(string(data), `"launchEnv": null`, `"launchEnv": {}`)
+		if strings.Contains(collections, "null") {
 			t.Fatalf("null collection: %s", data)
 		}
 		var raw map[string]json.RawMessage

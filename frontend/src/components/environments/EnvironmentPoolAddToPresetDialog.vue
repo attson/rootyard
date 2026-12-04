@@ -4,11 +4,13 @@ import { Save, X } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
 import AppButton from '../ui/AppButton.vue'
 import AppIcon from '../ui/AppIcon.vue'
+import { poolDisplayValue } from '../../toolPoolUi.js'
 import { applyPoolItemsToPreset } from '../../projectEnvironmentUi.js'
 
 const { t } = useI18n()
 
 const props = defineProps({
+  settingFields: { type: Array, default: undefined },
   open: { type: Boolean, default: false },
   items: { type: Array, default: () => [] },
   presets: { type: Array, default: () => [] },
@@ -24,13 +26,14 @@ const basePreset = computed(() => targetMode.value === 'new'
   ? { id: '', name: newName.value, description: '', git: {}, codex: {} }
   : props.presets.find((preset) => preset.id === selectedPresetID.value) || null)
 const pending = computed(() => basePreset.value
-  ? applyPoolItemsToPreset(basePreset.value, props.items, confirmReplacements.value)
+  ? applyPoolItemsToPreset(basePreset.value, props.items, confirmReplacements.value, props.settingFields)
   : { preset: null, conflicts: [] })
-const conflicts = computed(() => pending.value.conflicts.filter((conflict) => conflict.currentPoolItemId))
+const conflicts = computed(() => pending.value.conflicts.filter((conflict) => conflict.currentPoolItemId || Object.hasOwn(conflict, 'currentValue')))
 const valid = computed(() => Boolean(
   pending.value.preset && props.items.length &&
   (targetMode.value === 'existing' ? selectedPresetID.value : String(newName.value).trim()) &&
-  (!conflicts.value.length || confirmReplacements.value),
+  (!conflicts.value.length || confirmReplacements.value) &&
+  !pending.value.conflicts.some((conflict) => conflict.itemIds),
 ))
 
 function reset() {
@@ -61,7 +64,7 @@ watch(() => [targetMode.value, selectedPresetID.value], () => { confirmReplaceme
           <template #icon><AppIcon :icon="X" :size="14" /></template>
         </AppButton>
       </header>
-      <div class="target-tabs" role="tablist" :aria-label="t('environments.pool.addToPreset.target')">
+      <div class="target-tabs app-tabs" role="tablist" :aria-label="t('environments.pool.addToPreset.target')">
         <button type="button" role="tab" :aria-selected="targetMode === 'existing'" :class="{ active: targetMode === 'existing' }" :disabled="!presets.length" @click="targetMode = 'existing'">{{ t('environments.pool.addToPreset.existing') }}</button>
         <button type="button" role="tab" :aria-selected="targetMode === 'new'" :class="{ active: targetMode === 'new' }" @click="targetMode = 'new'">{{ t('environments.pool.addToPreset.new') }}</button>
       </div>
@@ -75,7 +78,7 @@ watch(() => [targetMode.value, selectedPresetID.value], () => { confirmReplaceme
       </label>
       <div class="selected-items">
         <strong>{{ t('environments.pool.addToPreset.selected', { count: items.length }) }}</strong>
-        <span v-for="item in items" :key="item.id">{{ item.adapter }} · {{ item.field }} · {{ item.value }}</span>
+        <span v-for="item in items" :key="item.id">{{ item.adapter }} · {{ item.field }} · {{ poolDisplayValue(item, false, settingFields) }}</span>
       </div>
       <div v-if="conflicts.length" class="preset-conflicts">
         <strong>{{ t('environments.pool.addToPreset.conflicts') }}</strong>
@@ -103,10 +106,7 @@ watch(() => [targetMode.value, selectedPresetID.value], () => { confirmReplaceme
 .add-preset-dialog footer { justify-content: flex-end; }
 .add-preset-dialog h2 { margin: 0; font-size: var(--fs-lg); letter-spacing: 0; }
 .add-preset-dialog header p { margin: var(--space-2) 0 0; color: var(--text-muted); font-size: var(--fs-xs); }
-.target-tabs { display: grid; grid-template-columns: 1fr 1fr; }
-.target-tabs button { height: 30px; border: 1px solid var(--border); background: transparent; color: var(--text-muted); font: inherit; cursor: pointer; }
-.target-tabs button + button { border-left: 0; }
-.target-tabs button.active { background: var(--selection-bg); color: var(--selection-fg); box-shadow: inset 0 -2px var(--selection-border); font-weight: var(--fw-semibold); }
+.target-tabs { border-bottom: 1px solid var(--border); }
 .add-preset-dialog > label { display: grid; gap: var(--space-3); color: var(--text-muted); font-size: var(--fs-xs); }
 .add-preset-dialog input, .add-preset-dialog select { width: 100%; min-width: 0; padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--elevated); color: var(--text); font: inherit; box-sizing: border-box; }
 .selected-items, .preset-conflicts { display: grid; gap: var(--space-3); padding: var(--space-5); border: 1px solid var(--border); color: var(--text-secondary); font-size: var(--fs-sm); }

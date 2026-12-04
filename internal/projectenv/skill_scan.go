@@ -35,6 +35,9 @@ type PendingTargetCandidate struct {
 }
 
 type ResourceScanResult struct {
+	MCPImported   []MCPServer              `json:"mcpImported"`
+	MCPExisting   []MCPServer              `json:"mcpExisting"`
+	MCPWarnings   []Issue                  `json:"mcpWarnings"`
 	Imported      []SkillResource          `json:"imported"`
 	Existing      []SkillResource          `json:"existing"`
 	Candidates    []PendingTargetCandidate `json:"candidates"`
@@ -50,16 +53,20 @@ type AcceptTargetCandidateRequest struct {
 	SkillPaths  []string `json:"skillPaths"`
 }
 
-// ScanResources reads native Skills without changing directory-rule scan state.
-// Known locations publish one metadata update; unknown locations remain ephemeral.
+// ScanResources reads native Skills and MCP without changing directory-rule scan state.
+// Discovered repositories and native configuration directories are registered
+// with resource publication; Skills from unknown locations remain pending imports.
 func (s *Service) ScanResources(ctx context.Context, request ResourceScanRequest, emit func(ScanProgress)) (ResourceScanResult, error) {
 	result := ResourceScanResult{Imported: []SkillResource{}, Existing: []SkillResource{}, Candidates: []PendingTargetCandidate{}, SkillPackages: []SkillPackage{}, Warnings: []Issue{}}
+	result.MCPImported, result.MCPExisting, result.MCPWarnings = []MCPServer{}, []MCPServer{}, []Issue{}
+	mcpScan := mcpResourceScan{service: s, result: &result, visited: map[string]bool{}}
 	fail := func(err error) (ResourceScanResult, error) {
 		result.Canceled = errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 		result.Imported = []SkillResource{}
 		result.Existing = []SkillResource{}
 		result.Candidates = []PendingTargetCandidate{}
 		result.SkillPackages = []SkillPackage{}
+		result.MCPImported, result.MCPExisting = []MCPServer{}, []MCPServer{}
 		return result, err
 	}
 	doc, err := s.store.Load(ctx)
@@ -83,12 +90,13 @@ func (s *Service) ScanResources(ctx context.Context, request ResourceScanRequest
 	visited := map[string]bool{}
 	imports := []DiscoveredSkill{}
 	pending := []PendingTargetCandidate{}
+	scopePaths := []string{}
 	recognizedPackages := []recognizedSkillPackage{}
 	userSkillPaths := map[string][]string{}
 	resourcesByPath := map[string]SkillResource{}
 	codexSkillSource := s.configuredCodexSkillSource()
 	progress := func(path string, done bool) {
-		emitScanProgress(emit, "", path, len(visited), len(result.Warnings), done)
+		emitScanProgress(emit, "", path, len(visited)+len(mcpScan.visited), len(result.Warnings)+len(result.MCPWarnings), done)
 	}
 	warn := func(path string, err error) { result.Warnings = append(result.Warnings, skillScanIssue(path, err)) }
 	scan := func(location, root string, userScope bool) error {
@@ -99,7 +107,7 @@ func (s *Service) ScanResources(ctx context.Context, request ResourceScanRequest
 			return nil
 		}
 		visited[location] = true
-		_, isKnown := known[location]
+		knownTarget, isKnown := known[location]
 		if err := safeSkillLocation(location, root); err != nil {
 			if !errors.Is(err, os.ErrNotExist) {
 				warn(location, err)
@@ -112,6 +120,9 @@ func (s *Service) ScanResources(ctx context.Context, request ResourceScanRequest
 			warn(location, err)
 			progress(location, false)
 			return ctx.Err()
+		}
+		if root != "" && (!isKnown || knownTarget.Kind == TargetDirectory) {
+			scopePaths = append(scopePaths, root)
 		}
 		skills := []DiscoveredSkill{}
 		names := map[string]bool{}
@@ -179,7 +190,7 @@ func (s *Service) ScanResources(ctx context.Context, request ResourceScanRequest
 			})
 		}
 		if len(skills) > 0 {
-			if isKnown {
+			if isKnown && !knownTarget.PendingSkillImport {
 				imports = append(imports, skills...)
 			} else {
 				id, err := s.idGenerator("candidate_")
@@ -211,6 +222,9 @@ func (s *Service) ScanResources(ctx context.Context, request ResourceScanRequest
 				progress(root, false)
 				continue
 			}
+		}
+		if err := mcpScan.inspect(ctx, target, progress); err != nil {
+			return fail(err)
 		}
 		for _, location := range s.nativeSkillDirectories(target) {
 			if err := scan(location, root, target.Kind == TargetUser); err != nil {
@@ -262,6 +276,12 @@ func (s *Service) ScanResources(ctx context.Context, request ResourceScanRequest
 			if err := scan(filepath.Join(root, ".agents", "skills"), root, false); err != nil {
 				return fail(err)
 			}
+			if err := mcpScan.inspect(ctx, ManagedTarget{ID: "scan", Kind: TargetDirectory, Path: root}, progress); err != nil {
+				return fail(err)
+			}
+			if hasGitMarker(root) {
+				scopePaths = append(scopePaths, root)
+			}
 			continue
 		}
 		root, err := CanonicalRulePath(raw)
@@ -299,6 +319,12 @@ func (s *Service) ScanResources(ctx context.Context, request ResourceScanRequest
 			if level > depth {
 				return filepath.SkipDir
 			}
+			if hasGitMarker(path) {
+				scopePaths = append(scopePaths, path)
+			}
+			if err := mcpScan.inspect(ctx, ManagedTarget{ID: "scan", Kind: TargetDirectory, Path: path}, progress); err != nil {
+				return err
+			}
 			if err := scan(filepath.Join(path, ".agents", "skills"), path, false); err != nil {
 				return err
 			}
@@ -322,10 +348,17 @@ func (s *Service) ScanResources(ctx context.Context, request ResourceScanRequest
 			return fail(err)
 		}
 	}
-	if len(imports) > 0 || len(recognizedPackages) > 0 {
+	scopePaths = append(scopePaths, mcpScan.paths...)
+	if len(imports) > 0 || len(recognizedPackages) > 0 || len(mcpScan.servers) > 0 || len(scopePaths) > 0 {
 		created := []SkillResource{}
 		rejected := []SkillResource{}
 		_, err = s.store.Update(ctx, request.Revision, func(cfg *Config) error {
+			if err := s.registerScanPaths(ctx, cfg, scopePaths); err != nil {
+				return err
+			}
+			if err := mcpScan.publish(ctx, cfg); err != nil {
+				return err
+			}
 			for _, skill := range imports {
 				if err := safeSkillLocation(filepath.Dir(skill.Path), ""); err != nil {
 					warn(skill.Path, err)
@@ -576,9 +609,15 @@ func (s *Service) AcceptTargetCandidate(ctx context.Context, request AcceptTarge
 		if err := safeSkillLocation(filepath.Join(path, ".agents", "skills"), path); err != nil {
 			return err
 		}
-		for _, target := range cfg.Targets {
+		registered := false
+		for index, target := range cfg.Targets {
 			if target.Path == path {
-				return newError(ErrDuplicateTarget, "managed target path already registered", target.ID)
+				if target.Kind != TargetDirectory {
+					return newError(ErrDuplicateTarget, "managed target path already registered", target.ID)
+				}
+				registered = true
+				cfg.Targets[index].PendingSkillImport = false
+				break
 			}
 		}
 		for _, skill := range selected {
@@ -603,11 +642,13 @@ func (s *Service) AcceptTargetCandidate(ctx context.Context, request AcceptTarge
 				cfg.Resources.Skills = append(cfg.Resources.Skills, resource)
 			}
 		}
-		id, err := s.idGenerator("target_")
-		if err != nil {
-			return err
+		if !registered {
+			id, err := s.idGenerator("target_")
+			if err != nil {
+				return err
+			}
+			cfg.Targets = append(cfg.Targets, ManagedTarget{ID: id, Kind: TargetDirectory, Path: path, Name: request.Name, CreatedAt: s.now().UTC().Format(time.RFC3339Nano)})
 		}
-		cfg.Targets = append(cfg.Targets, ManagedTarget{ID: id, Kind: TargetDirectory, Path: path, Name: request.Name, CreatedAt: s.now().UTC().Format(time.RFC3339Nano)})
 		return ctx.Err()
 	})
 	if err != nil {

@@ -156,13 +156,24 @@ test('returns only active pool items matching an exact adapter and field', () =>
   assert.deepEqual(poolItemsForField(poolFixture(), 'codex', 'model').map((item) => item.id), ['model'])
 })
 
+test('normalization preserves unconfigured and explicit empty ENV snapshots and copies variables', () => {
+  const variables = { APP_ENV: 'test' }
+  const got = normalizeEnvironmentDocument({ config: { presets: [
+    { id: 'unconfigured' }, { id: 'empty', launchEnv: {} }, { id: 'configured', launchEnv: variables },
+  ] } })
+  assert.equal(got.config.presets[0].launchEnv, null)
+  assert.deepEqual(got.config.presets[1].launchEnv, {})
+  variables.APP_ENV = 'changed'
+  assert.deepEqual(got.config.presets[2].launchEnv, { APP_ENV: 'test' })
+})
+
 test('normalizes Go-shaped and missing environment document values', () => {
   const got = normalizeEnvironmentDocument({
     Config: { Version: 1, Defaults: null, Presets: null, Rules: [{ ID: 'rule' }] },
     Revision: 'rev',
   })
   assert.equal(got.revision, 'rev')
-  assert.deepEqual(got.config.defaults, { presetId: '', git: {}, codex: {} })
+  assert.deepEqual(got.config.defaults, { presetId: '', git: {}, codex: {}, tools: {} })
   assert.deepEqual(got.config.presets, [])
   assert.equal(got.config.rules[0].id, 'rule')
 })
@@ -497,7 +508,7 @@ test('normalizes v3 resources and targets', () => {
   assert.deepEqual(got.config.resources.skills, [{ id: 'skill', name: 'Review', description: 'Review code', contentHash: 'abcdef', artifact: 'skills/abcdef', files: ['SKILL.md'], createdAt: 'today' }])
   assert.deepEqual(got.config.resources.skillPackages, [{ id: 'package', name: 'Lark CLI', source: 'cli:lark-cli', version: '1.0.100', members: [{ name: 'Review', skillId: 'skill' }, { name: 'Missing', skillId: '' }] }])
   assert.deepEqual(got.config.presets[0].skillIds, ['skill'])
-  assert.deepEqual(got.config.targets, [{ id: 't', kind: 'directory', path: '/work', name: 'Work', presetId: 'p', git: {}, codex: {}, createdAt: 'today' }])
+  assert.deepEqual(got.config.targets, [{ id: 't', kind: 'directory', path: '/work', name: 'Work', presetId: 'p', git: {}, codex: {}, tools: {}, createdAt: 'today' }])
   assert.strictEqual(got.config.pool.items, got.config.resources.settings)
   assert.strictEqual(got.config.pool.ignored, got.config.resources.ignoredSettings)
   assert.equal(normalizeEnvironmentDocument({ config: { version: 2, pool: { items: [{ id: 'old' }] } } }).config.resources.settings[0].id, 'old')

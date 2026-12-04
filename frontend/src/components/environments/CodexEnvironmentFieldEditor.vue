@@ -1,6 +1,7 @@
 <script setup>
 import { useI18n } from 'vue-i18n'
 import { computed, getCurrentInstance } from 'vue'
+import { settingFieldFor } from '../../settingFields.js'
 import { TriangleAlert } from 'lucide-vue-next'
 import AppIcon from '../ui/AppIcon.vue'
 import EnvironmentFieldObservation from './EnvironmentFieldObservation.vue'
@@ -14,6 +15,7 @@ import {
 const { t } = useI18n()
 
 const props = defineProps({
+  settingFields: { type: Array, default: undefined },
   modelValue: { type: Object, default: () => ({}) },
   modelSuggestions: { type: Array, default: () => [] },
   effectiveFields: { type: Object, default: null },
@@ -21,7 +23,7 @@ const props = defineProps({
   currentFields: { type: Object, default: null },
 })
 const emit = defineEmits(['update:modelValue'])
-const rows = computed(() => codexFieldRows(props.modelValue))
+const rows = computed(() => codexFieldRows(props.modelValue).filter((row) => settingFieldFor(props.settingFields, 'codex', row.key)?.enabled || Object.hasOwn(props.modelValue, row.key) || Object.hasOwn(props.inheritedFields, row.key)))
 const dangerous = computed(() => dangerousCodexCombination(props.effectiveFields || props.modelValue))
 const instanceID = getCurrentInstance()?.uid || 0
 
@@ -49,8 +51,8 @@ function setValue(key, value) {
       <AppIcon :icon="TriangleAlert" :size="15" />
       <span>{{ t('environments.fields.dangerous') }}</span>
     </div>
-    <div v-for="row in rows" :key="row.key" class="codex-field-row" :class="{ 'with-current': currentFields }">
-      <label :for="`codex-mode-${instanceID}-${row.key}`" class="codex-field-key" :title="t(row.descriptionKey)">
+    <div v-for="row in rows" :key="row.key" class="codex-field-row environment-field-row" :class="{ 'with-current': currentFields }">
+      <label :for="`codex-mode-${instanceID}-${row.key}`" class="codex-field-key environment-field-key" :title="t(row.descriptionKey)">
         <span>{{ t(row.labelKey) }}</span>
         <code>{{ row.key }}</code>
       </label>
@@ -99,20 +101,11 @@ function setValue(key, value) {
 <style scoped>
 .codex-field-editor { border-top: 1px solid var(--border); }
 .dangerous-warning { min-height: 38px; display: flex; align-items: center; gap: var(--space-4); padding: 0 var(--space-5); border-bottom: 1px solid var(--border); border-left: 2px solid var(--warning); color: var(--text-secondary); }
-.codex-field-row { min-height: 52px; display: grid; grid-template-columns: minmax(180px, .9fr) 128px minmax(180px, 1.3fr); align-items: center; gap: var(--space-6); border-bottom: 1px solid var(--border); }
-.codex-field-key { min-width: 0; display: grid; gap: 2px; color: var(--text-secondary); }
-.codex-field-key span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.codex-field-key code { overflow: hidden; color: var(--text-muted); font-family: var(--font-mono); font-size: var(--fs-xs); text-overflow: ellipsis; white-space: nowrap; }
-select, input { width: 100%; min-width: 0; height: 30px; box-sizing: border-box; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--input-bg, var(--elevated)); color: var(--text); font: inherit; padding: 0 var(--space-4); }
-select:disabled, input:disabled { opacity: .45; }
 .codex-value-control { min-width: 0; }
-.codex-field-row.with-current { padding-top: var(--space-4); row-gap: var(--space-3); }
 .field-observation { grid-column: 1 / -1; }
 .inherited-value { min-width: 0; display: grid; gap: var(--space-1); padding-block: var(--space-3); }
 .inherited-value code { color: var(--text-secondary); font-size: var(--fs-xs); overflow-wrap: anywhere; }
 .inherited-value small { color: var(--text-muted); font-size: var(--fs-xs); overflow-wrap: anywhere; }
-@media (max-width: 800px) {
-  .codex-field-row { grid-template-columns: minmax(0, 1fr) 112px; padding: var(--space-4) 0; }
-  .codex-field-row > :nth-child(n+3) { grid-column: 1 / -1; }
-}
 </style>
+
+<style scoped src="./environmentFieldRows.css"></style>

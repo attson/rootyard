@@ -81,5 +81,16 @@ func inspectPoolRepositoryWithAdapter(ctx context.Context, adapter *Adapter, pat
 	if err != nil {
 		return projectenv.Snapshot{}, err
 	}
-	return adapter.Inspect(ctx, target)
+	snapshot, err := adapter.Inspect(ctx, target)
+	if err != nil {
+		return snapshot, err
+	}
+	// Custom discovery uses the bounded main-file inspector. Legacy pool reads
+	// retain their built-in-only contract, including its historical includes.
+	values := make(map[string][]projectenv.OriginValue, len(projectenv.SupportedGitKeys))
+	for _, key := range projectenv.SupportedGitKeys {
+		values[key] = snapshot.Values[key]
+	}
+	snapshot.Values = values
+	return snapshot, nil
 }

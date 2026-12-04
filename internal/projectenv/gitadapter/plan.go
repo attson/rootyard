@@ -1,6 +1,10 @@
 package gitadapter
 
-import "rootyard/internal/projectenv"
+import (
+	"sort"
+
+	"rootyard/internal/projectenv"
+)
 
 func (a *Adapter) Plan(resolved projectenv.ResolvedEnvironment, snapshot projectenv.Snapshot) projectenv.ChangePlan {
 	plan := projectenv.ChangePlan{
@@ -22,15 +26,34 @@ func (a *Adapter) Plan(resolved projectenv.ResolvedEnvironment, snapshot project
 			plan.Warnings = append(plan.Warnings, issue)
 		}
 	}
-	for _, key := range projectenv.SupportedGitKeys {
+	keys := append([]string(nil), projectenv.SupportedGitKeys...)
+	customKeys := []string{}
+	for key := range resolved.Git {
+		if !containsKey(keys, key) {
+			customKeys = append(customKeys, key)
+		}
+	}
+	sort.Strings(customKeys)
+	keys = append(keys, customKeys...)
+	for _, key := range keys {
 		resolvedField, managed := resolved.Git[key]
 		intent := projectenv.FieldIntent{Mode: projectenv.ModeInherit}
 		if managed {
 			intent = resolvedField.Intent
 		}
 		plan.Desired[key] = intent
-		current := append([]projectenv.OriginValue(nil), snapshot.Values[key]...)
+		current := append([]projectenv.OriginValue(nil), snapshot.Values[canonicalGitKey(key)]...)
 		keyIssues := blockingIssuesForKey(snapshot.Issues, key)
+		if intent.Mode != projectenv.ModeInherit && len(keyIssues) == 0 {
+			for _, value := range current {
+				if !value.MainConfig {
+					issue := externalOriginIssue(snapshot.Target, key, value.Origin)
+					plan.Blockers = append(plan.Blockers, issue)
+					keyIssues = append(keyIssues, issue)
+					break
+				}
+			}
+		}
 		operation := planOperation(intent, current, len(keyIssues) > 0)
 		plan.Changes = append(plan.Changes, projectenv.Change{
 			Key:       key,
@@ -75,4 +98,21 @@ func planOperation(intent projectenv.FieldIntent, current []projectenv.OriginVal
 	default:
 		return projectenv.OperationUnmanaged
 	}
+}
+
+func containsKey(keys []string, key string) bool {
+	for _, existing := range keys {
+		if existing == key {
+			return true
+		}
+	}
+	return false
+}
+func sortedIntentKeys(fields map[string]projectenv.FieldIntent) []string {
+	keys := make([]string, 0, len(fields))
+	for key := range fields {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys
 }
