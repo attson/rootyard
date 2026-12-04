@@ -361,6 +361,7 @@ let environmentId = 0
 const environmentScans = new Map()
 const environmentResourceScans = new Set()
 let environmentPoolScanRoots = []
+const environmentBuiltInSkillDiscoveryPaths = ['.agents/skills', '.claude/skills']
 
 function environmentPoolScanRootPath(value) {
   const path = String(value ?? '')
@@ -395,6 +396,20 @@ export async function SaveEnvironmentPoolScanRoots(roots) {
     next.push({ path, selected: Boolean(root.selected ?? root.Selected) })
   }
   environmentPoolScanRoots = next
+}
+
+export async function GetEnvironmentSkillDiscoveryPaths() {
+  return clone({
+    revision: demoEnvironment.revision,
+    builtInPaths: environmentBuiltInSkillDiscoveryPaths,
+    customPaths: demoEnvironment.config.skillDiscoveryPaths || [],
+  })
+}
+
+export async function SaveEnvironmentSkillDiscoveryPaths(request) {
+  return editEnvironment(request, () => {
+    demoEnvironment.config.skillDiscoveryPaths = clone(request.paths || [])
+  })
 }
 
 export async function DeleteEnvironmentPoolScanRoot(value) {
