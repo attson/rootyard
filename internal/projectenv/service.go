@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
 	"sync"
 	"time"
 )
@@ -107,15 +108,19 @@ func NewService(configPath string, adapters ...Adapter) *Service {
 	for _, adapter := range adapters {
 		byName[adapter.Name()] = adapter
 	}
-	return &Service{
-		store:               NewStore(configPath),
-		state:               NewStateStore(configPath),
-		adapters:            append([]Adapter(nil), adapters...),
-		adapterByName:       byName,
-		idGenerator:         generateOpaqueID,
-		now:                 time.Now,
-		skillPackageCatalog: larkSkillPackageCatalog,
+	service := &Service{
+		store:         NewStore(configPath),
+		state:         NewStateStore(configPath),
+		adapters:      append([]Adapter(nil), adapters...),
+		adapterByName: byName,
+		idGenerator:   generateOpaqueID,
+		now:           time.Now,
 	}
+	service.skillPackageCatalog = func(ctx context.Context) ([]recognizedSkillPackage, []Issue) {
+		lockPath := filepath.Join(filepath.Dir(service.store.targetPaths.UserSkills), ".skill-lock.json")
+		return larkSkillPackageCatalog(ctx, lockPath)
+	}
+	return service
 }
 
 func (s *Service) GetDocument(ctx context.Context) (Document, error) {

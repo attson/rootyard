@@ -86,6 +86,16 @@ Resource scanning, Repository Status and `available` Token estimates consume thi
 selected configured Skill directories are mapped back to their project root using platform-aware path
 identity. Import sources may vary, but preview/apply/rollback continue publishing directory Skills only
 to `.agents/skills`.
+For a user-scope scan, the Lark Skill Package recognizer first uses the fixed read-only
+`lark-cli --version` and `lark-cli skills list` commands. If and only if `lark-cli` is absent from the
+desktop process path, it falls back to the fixed `~/.agents/.skill-lock.json` installation record. The
+fallback accepts schema v3 members only when their source, well-known type, base URL and member archive URL
+all identify the official Lark CLI Skill catalog; it never infers membership from a `lark-*` prefix. The
+lock is read through a link-rejecting handle with a 1 MiB limit. A missing lock or a lock without Lark
+members is an empty source; malformed, unsafe or inconsistent records produce an isolated warning. CLI
+execution failures do not use the fallback and preserve the last verified package relationship. Lock-based
+packages retain the stable `cli:lark-cli` identity and leave the unavailable CLI version empty. Neither
+path writes the CLI, lock file or native Skills.
 When the user scope is included, Skill discovery also reads explicit
 `[plugins."<plugin>@<marketplace>"] enabled = true` entries from the Codex user configuration. It scans
 only the highest valid semantic-version cache whose manifest name/version match, using the conventional
