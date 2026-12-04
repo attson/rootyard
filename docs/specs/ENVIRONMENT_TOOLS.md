@@ -75,6 +75,14 @@ scopes and bounded traversal of explicitly selected roots (same depth/exclusions
 It reuses native tool path resolution, including CODEX_HOME and CLAUDE_CONFIG_DIR, and the bounded,
 link-rejecting reader. Missing files are skipped; malformed/unsafe files and invalid servers produce
 MCP warnings while other files continue. Scanning never executes servers or changes native files.
+When the user scope is included, Skill discovery also reads explicit
+`[plugins."<plugin>@<marketplace>"] enabled = true` entries from the Codex user configuration. It scans
+only the highest valid semantic-version cache whose manifest name/version match, using the conventional
+`skills/` directory even when the manifest omits that property. Each verified plugin publishes a stable
+`codex-plugin:<plugin>@<marketplace>` Skill Package over the immutable imported Skills. Disabled plugins,
+older cache versions and plugins without Skills are skipped; a missing cache, invalid manifest or invalid
+Skill produces an isolated warning and does not block native sources or other plugins. The scan never
+installs, updates, enables, disables or writes a plugin.
 Discovered MCP resources publish with Skills in one revision-checked environment update; cancellation
 or stale revisions before publication import nothing. Existing same-name resources are retained;
 different configurations produce a conflict warning. Safe native MCP/configuration directories and discovered repositories register as ManagedTargets atomically with scan publication. New scan-created directories retain pending Skill-import consent across rescans/restarts; acceptance clears that marker and imports only checked Skills. Global native sources do not become directory targets.

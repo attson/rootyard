@@ -257,10 +257,12 @@ otherwise unused Skill clears that reference without deleting the package member
 in `resources.skillPackages`; immutable Skill content remains stored and published through
 `resources.skills` and `environment-resources/skills/<id>/`.
 
-Rootyard creates verified package relationships only from built-in authoritative recognizers. The initial
-recognizers use the fixed read-only Lark CLI catalog (`cli:lark-cli`) and the marked Codex bundled `.system`
-container (`codex:system`). Prefixes, descriptions, timestamps, shared dependencies, and commands declared
-inside a Skill never establish package identity. A failed recognizer preserves the last verified relationship.
+Rootyard creates verified package relationships only from built-in authoritative recognizers. Recognizers
+use the fixed read-only Lark CLI catalog (`cli:lark-cli`), the marked Codex bundled `.system` container
+(`codex:system`), and explicitly enabled Codex plugin caches (`codex-plugin:<plugin>@<marketplace>`).
+Codex plugin packages are recognized only after the selected cache version and manifest identity are
+validated. Prefixes, descriptions, timestamps, shared dependencies, and commands declared inside a Skill
+never establish package identity. A failed recognizer preserves the last verified relationship.
 
 A **Preset** has a stable opaque ID, display name, optional description, independent Git/Codex FieldMaps,
 and an exact `skillIds` set. It has no path and does not inherit another Preset. Setting `set` intents
@@ -336,8 +338,12 @@ marker. Dismissing a candidate leaves its registered directory visible without i
 Resource scans include configured user-global sources and every registered directory scope. User-global
 paths are not registered as directories. Additional recorded folders are optional inputs; bounded
 recursive traversal defaults to depth three. Discovery covers Git, native Codex/Claude settings, Skills
-and supported client MCP files. Unsafe links are rejected; stale, failed or canceled scans register
-nothing. Same-name MCP resources are retained with conflict warnings.
+and supported client MCP files. A user-global scan also reads explicit enabled plugin entries from the
+Codex user configuration, selects the highest valid semantic version from each matching plugin cache,
+validates its manifest identity, and scans its conventional `skills/` directory without executing or
+modifying the plugin. Plugin failures produce isolated warnings; disabled plugins and stale cache versions
+are ignored. Unsafe links are rejected; stale, failed or canceled scans register nothing. Same-name MCP
+resources are retained with conflict warnings.
 
 A **TargetPlan** binds a config revision, target identity, effective Preset, ordered Setting plans and one
 Skill plan to a content fingerprint. It includes warnings, blockers and `authorizationRequired`. Preview

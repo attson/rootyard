@@ -94,6 +94,7 @@ func (s *Service) ScanResources(ctx context.Context, request ResourceScanRequest
 	recognizedPackages := []recognizedSkillPackage{}
 	userSkillPaths := map[string][]string{}
 	resourcesByPath := map[string]SkillResource{}
+	discoveredByLocation := map[string][]DiscoveredSkill{}
 	codexSkillSource := s.configuredCodexSkillSource()
 	progress := func(path string, done bool) {
 		emitScanProgress(emit, "", path, len(visited)+len(mcpScan.visited), len(result.Warnings)+len(result.MCPWarnings), done)
@@ -181,6 +182,7 @@ func (s *Service) ScanResources(ctx context.Context, request ResourceScanRequest
 			}
 			progress(candidate.path, false)
 		}
+		discoveredByLocation[location] = append([]DiscoveredSkill(nil), skills...)
 		if systemContainer {
 			recognizedPackages = append(recognizedPackages, recognizedSkillPackage{
 				ID:      stableSkillPackageID("codex:system"),
@@ -242,6 +244,22 @@ func (s *Service) ScanResources(ctx context.Context, request ResourceScanRequest
 		}
 		if !found {
 			warn(id, newError(ErrTargetNotFound, "managed target not found", id))
+		}
+	}
+	if request.IncludeUser {
+		plugins, issues := discoverCodexPluginSources(ctx, s.store.targetPaths.UserCodex)
+		result.Warnings = append(result.Warnings, issues...)
+		for _, plugin := range plugins {
+			known[plugin.skillRoot] = ManagedTarget{ID: UserTargetID, Kind: TargetUser, Path: s.store.targetPaths.UserSkills}
+			if err := scan(plugin.skillRoot, "", false); err != nil {
+				return fail(err)
+			}
+			for _, skill := range discoveredByLocation[plugin.skillRoot] {
+				plugin.packageInfo.Members = append(plugin.packageInfo.Members, recognizedSkillPackageMember{Name: skill.Name, Path: skill.Path})
+			}
+			if len(plugin.packageInfo.Members) > 0 {
+				recognizedPackages = append(recognizedPackages, plugin.packageInfo)
+			}
 		}
 	}
 	depth := request.MaxDepth
