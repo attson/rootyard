@@ -1,3 +1,6 @@
+import * as tokenEstimateUi from './tokenEstimateUi.js'
+import * as settingFields from './settingFields.js'
+import * as dialogFocus from './dialogFocus.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
@@ -38,12 +41,15 @@ test('top-level navigation stays ahead of page-specific summary content', async 
   assert.match(app, /\.tabs\s*\{[^}]*flex-shrink:\s*0/)
 })
 
-test('environment navigation exposes exactly four stable views in order', async () => {
+test('environment navigation groups MCP and ENV within the existing destinations', async () => {
   const workspace = await readFile(new URL('./components/environments/EnvironmentWorkspace.vue', import.meta.url), 'utf8')
   const viewBlock = workspace.match(/const views = \[([\s\S]*?)\n\]/)?.[1] || ''
   const viewIDs = [...viewBlock.matchAll(/id: '([^']+)'/g)].map((match) => match[1])
   assert.deepEqual(viewIDs, ['pool', 'presets', 'rules', 'targets'])
   assert.match(workspace, /EnvironmentResourcePoolManager/)
+  const resources = await readFile(new URL('./components/environments/EnvironmentResourcePoolManager.vue', import.meta.url), 'utf8')
+  assert.match(resources, /<EnvironmentMCPManager/)
+  assert.match(workspace, /<EnvironmentToolApply/)
 })
 
 test('repository scans stay read-only while pool import remains explicit', async () => {
@@ -74,12 +80,27 @@ test('preset editing uses pool references and apply forwards displayed plans unc
   assert.doesNotMatch(apply, /PlanEnvironmentRepositories/)
 })
 
+test('opening a rule from repository status returns to the directory rule editor', async () => {
+  const { host, vue } = await mountResourceWorkspace()
+  try {
+    host.state.ruleView = 'tools'
+    host.state.activeView = 'targets'
+    host.state.openRule('directory-rule')
+    await vue.nextTick()
+    assert.equal(host.state.activeView, 'rules')
+    assert.equal(host.state.ruleView, 'rules')
+    assert.equal(host.state.initialRuleId, 'directory-rule')
+  } finally { host.unmount() }
+})
+
 async function mountResourceWorkspace(overrides = {}, { realResourcePool = false } = {}) {
   const vue = await import('vue')
   const { createI18n, useI18n } = await import('vue-i18n')
   const icons = await import('lucide-vue-next')
   const ui = await import('./projectEnvironmentUi.js')
   const skillFileBrowser = await import('./skillFileBrowser.js')
+  const toolPresetUi = await import('./toolPresetUi.js')
+  const toolPoolUi = await import('./toolPoolUi.js')
   const { compileComponent, mountVueComponent } = await import('./testUtils/vueComponentHarness.mjs')
   const en = (await import('./i18n/messages/en.js')).default
   const zhCN = (await import('./i18n/messages/zh-CN.js')).default
@@ -95,14 +116,14 @@ async function mountResourceWorkspace(overrides = {}, { realResourcePool = false
   const child = vue.defineComponent({ props: ['document'], setup: (props) => () => vue.h('div', {}, props.document?.config.resources.skills.map((skill) => skill.name).join(',')) })
   const deps = { vue, 'vue-i18n': { useI18n }, 'lucide-vue-next': icons,
     '../../../wailsjs/go/main/App': wails, '../../../wailsjs/runtime/runtime': { EventsOn: (key, fn) => events.set(key, fn), EventsOff: (key) => events.delete(key) },
-    '../../projectEnvironmentUi.js': ui, '../ui/AppIcon.vue': child }
-  for (const name of ['EnvironmentOverview', 'EnvironmentPoolManager', 'EnvironmentResourcePoolManager', 'EnvironmentPresetManager', 'EnvironmentRuleManager', 'EnvironmentTargetManager', 'EnvironmentDiffPanel']) deps[`./${name}.vue`] = child
+    '../../settingFields.js': settingFields, '../../dialogFocus.js': dialogFocus, '../../tokenEstimateUi.js': tokenEstimateUi, '../../projectEnvironmentUi.js': ui, '../ui/AppIcon.vue': child }
+  for (const name of ['EnvironmentOverview', 'EnvironmentPoolManager', 'EnvironmentResourcePoolManager', 'EnvironmentPresetManager', 'EnvironmentRuleManager', 'EnvironmentTargetManager', 'EnvironmentDiffPanel', 'EnvironmentToolApply']) deps[`./${name}.vue`] = child
   if (realResourcePool) {
     const cache = new Map()
     async function compileActual(url) {
       if (cache.has(url.href)) return cache.get(url.href)
       const source = await readFile(url, 'utf8')
-      const dependencies = { vue, 'vue-i18n': { useI18n }, 'lucide-vue-next': icons, '../../projectEnvironmentUi.js': ui, '../../skillFileBrowser.js': skillFileBrowser, '../../../wailsjs/runtime/runtime': { BrowserOpenURL() {} } }
+      const dependencies = { vue, 'vue-i18n': { useI18n }, 'lucide-vue-next': icons, '../../settingFields.js': settingFields, '../../dialogFocus.js': dialogFocus, '../../tokenEstimateUi.js': tokenEstimateUi, '../../projectEnvironmentUi.js': ui, '../../skillFileBrowser.js': skillFileBrowser, '../../toolPresetUi.js': toolPresetUi, '../../toolPoolUi.js': toolPoolUi, '../../../wailsjs/go/main/App': wails, '../../../wailsjs/runtime/runtime': { BrowserOpenURL() {} } }
       for (const [, dependency] of source.matchAll(/import \w+ from '([^']+\.vue)'/g)) dependencies[dependency] = await compileActual(new URL(dependency, url))
       const component = compileComponent(source, dependencies)
       cache.set(url.href, component)
@@ -306,7 +327,7 @@ for (const protocol of ['resources', 'pool']) {
 }
 
 // Production break: consuming a candidate only changes manager-local state, so remount restores it.
-for (const action of ['Register', 'Ignore']) {
+for (const action of ['Import selected Skills', 'Ignore']) {
   test(`${action} consumes a candidate across Resource Pool navigation`, async () => {
     const accepts = []
     const { host, events, vue } = await mountResourceWorkspace({
@@ -341,7 +362,7 @@ for (const action of ['Register', 'Ignore']) {
       assert.ok(!host.find((e) => e.type === 'code' && e.props.title === '/pending-target'), 'consumed candidate must not reappear after remount')
       assert.ok(host.find((e) => e.type === 'code' && e.props.title === '/remaining-target'), 'other candidates remain available')
       await host.state.acceptCandidate({ candidateId: 'candidate', skillPaths: ['/pending-target/review'] })
-      assert.equal(accepts.length, action === 'Register' ? 1 : 0, 'consumed candidate cannot be submitted again')
+      assert.equal(accepts.length, action === 'Import selected Skills' ? 1 : 0, 'consumed candidate cannot be submitted again')
     } finally { host.unmount() }
   })
 }
@@ -376,11 +397,11 @@ for (const outcome of ['rejection', 'success']) {
         { id: 'delayed', path: '/delayed-target', skills: [{ path: '/delayed-target/review', name: 'Delayed Review', contentHash: 'hash', files: ['SKILL.md'] }] },
       ] } })
       await flush()
-      await click('Register')
+      await click('Import selected Skills')
       await click('Presets'); await click('Resource Pool'); await click('Skills')
-      await click('Register')
+      await click('Import selected Skills')
       const remainedPending = candidateVisible()
-      const disabledWhilePending = button('Register')?.props.disabled
+      const disabledWhilePending = button('Import selected Skills')?.props.disabled
       const prematureConsumptions = consumptions
       if (outcome === 'rejection') rejectAcceptance(new Error('Registration failed; retry available'))
       else resolveAcceptance(acceptedDocument)
@@ -393,9 +414,9 @@ for (const outcome of ['rejection', 'success']) {
         assert.equal(candidateVisible(), true, 'rejection keeps the candidate actionable')
         const alert = host.find((e) => e.props.role === 'alert' && elementText(e).includes('Registration failed; retry available'))
         assert.ok(alert, 'the remounted caller must display the shared rejection')
-        assert.equal(button('Register').props.disabled, false)
+        assert.equal(button('Import selected Skills').props.disabled, false)
         assert.equal(consumptions, 0)
-        await click('Register')
+        await click('Import selected Skills')
         assert.equal(accepts.length, 2, 'rejected acceptance can be retried')
         assert.doesNotMatch(host.visibleText(), /Registration failed; retry available/)
       }

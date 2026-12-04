@@ -2,6 +2,9 @@
 
 ## Document Goal
 
+Launch ENV presets and the additional native MCP/Claude/Antigravity tool workflow are specified in
+`ENVIRONMENT_TOOLS.md`, including exact previews, independent file transactions and retained rollback.
+
 This file describes backend behavior that must remain stable across detector, store, runner, Docker,
 updater, Wails bindings, and events.
 

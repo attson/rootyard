@@ -33,6 +33,7 @@ func AcquireAdapterTransaction(ctx context.Context, targets []Target) (context.C
 	}
 	paths := []string{}
 	for _, target := range targets {
+		paths = append(paths, AdapterFileLockPath("native-config-path", normalizePath(target.ConfigPath)))
 		if target.Adapter == "skills" {
 			paths = append(paths, AdapterFileLockPath("managed-native-skills", normalizePath(target.ConfigPath)))
 		} else {

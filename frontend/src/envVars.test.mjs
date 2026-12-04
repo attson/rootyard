@@ -36,3 +36,7 @@ test('envMapToText serializes env keys in stable order', () => {
 
   assert.equal(text, 'NODE_ENV=development\nVITE_PORT=1420')
 })
+
+test('envTextToMap preserves environment variable names that match object properties', () => {
+  assert.deepEqual(envTextToMap('__proto__=literal\nconstructor=command'), JSON.parse('{"__proto__":"literal","constructor":"command"}'))
+})

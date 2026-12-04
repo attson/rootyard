@@ -60,6 +60,7 @@ app_environments.go     Wails environment bindings and cancellable scan lifecycl
 | `docs/specs/ARCHITECTURE.md` | system overview and subsystem map |
 | `docs/specs/DOMAIN_MODEL.md` | domain terms, aggregates, IDs, states |
 | `docs/specs/RUNTIME_CONTRACTS.md` | detector/store/runner/docker/updater/filetree contracts |
+| `docs/specs/ENVIRONMENT_TOOLS.md` | launch ENV snapshots, MCP resources, Claude/Antigravity/Codex native tool previews and recovery |
 | `docs/specs/FRONTEND_STYLE.md` | UI structure, design tokens, interaction rules |
 | `docs/specs/FILE_BROWSER.md` | file explorer security, editing, preview, watch behavior |
 | `docs/specs/CONTAINER_FILES.md` | container directory browsing, text editing, native transfers and content-version conflicts |
@@ -97,6 +98,7 @@ app_environments.go     Wails environment bindings and cancellable scan lifecycl
 
 - No third-party UI component library. Use `components/ui/*`, CSS variables, scoped CSS, and `lucide-vue-next`.
 - Theme colors, spacing, radii, shadows, and typography come from `styles/tokens.css` plus `theme.light.css`/`theme.dark.css`.
+- Before adding or extending a UI, inspect its existing sibling implementation and reuse its layout, controls, states and terminology. Environment field editors follow the "Environment field editor consistency contract" in `docs/specs/FRONTEND_STYLE.md`; matching tokens alone is insufficient. Read the reference Git/Codex editors before adding another client, and verify sibling tabs side by side.
 - Project detail path is a full-width single-line row with `title` for hover full path. Command edit belongs on the command row.
 - EditProjectDialog command forms round-trip `env` as one `KEY=value` per line; empty command `cwd` displays `project.path` as editable value.
 - The file editor keeps one live `FileEditor` per open tab (`v-show`), so switching tabs must not reload the document. Editor preferences and theme are applied through CodeMirror `Compartment` reconfiguration, never by rebuilding the view.

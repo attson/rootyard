@@ -51,7 +51,7 @@ func Resolve(cfg Config, repoPath string, session EnvironmentFields) (ResolvedEn
 		applyLayer(rule.PresetID, rule.Git, rule.Codex, Source{Kind: SourceRule, ID: rule.ID, Name: rule.Name})
 	}
 
-	if err := validateFields(session.Git); err != nil {
+	if err := validateGitFieldsForConfig(cfg, session.Git); err != nil {
 		return ResolvedEnvironment{}, err
 	}
 	if err := validateCodexFields(session.Codex); err != nil {

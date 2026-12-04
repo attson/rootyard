@@ -39,7 +39,7 @@ async function preview() {
 <template>
   <section class="rule-application" :aria-label="t('environments.rules.application')">
     <div class="application-heading">
-      <div class="application-tabs" role="tablist" :aria-label="t('environments.rules.application')">
+      <div class="application-tabs app-tabs" role="tablist" :aria-label="t('environments.rules.application')">
         <button type="button" role="tab" :aria-selected="tab === 'destinations'" @click="tab = 'destinations'">{{ native ? t('environments.rules.applicationScope') : t('environments.rules.destinations', { count: rows.length }) }}</button>
         <button type="button" role="tab" :aria-selected="tab === 'history'" @click="tab = 'history'">{{ t('environments.rules.applicationHistory') }}</button>
       </div>
@@ -91,8 +91,6 @@ async function preview() {
 .rule-application { min-width: 0; margin-top: var(--space-8); padding-top: var(--space-6); border-top: 1px solid var(--border); font-size: var(--fs-sm); }
 .application-heading { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: var(--space-5); }
 .application-tabs { display: flex; gap: var(--space-4); }
-.application-tabs button { border: 0; border-bottom: 2px solid transparent; padding: var(--space-4) 0; background: transparent; color: var(--text-muted); font: inherit; cursor: pointer; }
-.application-tabs button[aria-selected='true'] { border-color: var(--selection-border); color: var(--accent-strong); font-weight: var(--fw-semibold); }
 .application-target { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: center; gap: var(--space-4); padding: var(--space-5) 0; border-bottom: 1px solid var(--border); }
 .application-target code, .batch-target > code { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .application-muted { color: var(--text-muted); }

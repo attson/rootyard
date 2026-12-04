@@ -40,6 +40,22 @@ func ResourceRelationships(cfg Config, resourceID string) (ResourceUsage, error)
 			break
 		}
 	}
+	for _, server := range cfg.Resources.MCPServers {
+		if server.ID != resourceID {
+			continue
+		}
+		found = true
+		for _, preset := range cfg.Presets {
+			for _, config := range preset.Tools {
+				for _, id := range config.MCPServerIDs {
+					if id == resourceID {
+						selected[preset.ID] = struct{}{}
+					}
+				}
+			}
+		}
+		break
+	}
 	if !found {
 		return ResourceUsage{}, newError(ErrResourceNotFound, "resource not found", resourceID)
 	}

@@ -1,3 +1,6 @@
+import * as tokenEstimateUi from './tokenEstimateUi.js'
+import * as settingFields from './settingFields.js'
+import * as dialogFocus from './dialogFocus.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -6,6 +9,9 @@ import { createI18n, useI18n } from 'vue-i18n'
 import * as icons from 'lucide-vue-next'
 import * as ui from './projectEnvironmentUi.js'
 import * as skillFileBrowser from './skillFileBrowser.js'
+import * as toolPoolUi from './toolPoolUi.js'
+import * as toolPresetUi from './toolPresetUi.js'
+import * as launchEnvPresets from './launchEnvPresets.js'
 import en from './i18n/messages/en.js'
 import zhCN from './i18n/messages/zh-CN.js'
 import { compileComponent, mountVueComponent } from './testUtils/vueComponentHarness.mjs'
@@ -20,7 +26,7 @@ function compile(name, external = {}, cache = new Map()) {
   assert.ok(fs.existsSync(url), `${name} implements target workflow`)
   if (cache.has(url.href)) return cache.get(url.href)
   const source = fs.readFileSync(url, 'utf8')
-  const deps = { vue: { ...vue, Transition: { inheritAttrs: false, setup: (_, { slots }) => () => slots.default?.() } }, 'vue-i18n': { useI18n }, 'lucide-vue-next': icons, '../../projectEnvironmentUi.js': ui, '../../skillFileBrowser.js': skillFileBrowser, '../../../wailsjs/runtime/runtime': { BrowserOpenURL() {} }, ...external }
+  const deps = { vue: { ...vue, Transition: { inheritAttrs: false, setup: (_, { slots }) => () => slots.default?.() } }, 'vue-i18n': { useI18n }, 'lucide-vue-next': icons, '../../settingFields.js': settingFields, '../../dialogFocus.js': dialogFocus, '../../tokenEstimateUi.js': tokenEstimateUi, '../../projectEnvironmentUi.js': ui, '../../skillFileBrowser.js': skillFileBrowser, '../../toolPresetUi.js': toolPresetUi, '../../toolPoolUi.js': toolPoolUi, '../../launchEnvPresets.js': launchEnvPresets, '../../../wailsjs/go/main/App': {}, '../../../wailsjs/runtime/runtime': { BrowserOpenURL() {} }, ...external }
   for (const [, path] of source.matchAll(/import \w+ from '([^']+\.vue)'/g)) deps[path] = compile(new URL(path, url).pathname.split('/components/')[1], external, cache)
   const result = compileComponent(source, deps); cache.set(url.href, result); return result
 }
@@ -33,6 +39,34 @@ const targets = [
 ]
 const document = { revision: 'rev-1', config: { presets: [{ id: 'work', name: 'Work', git: { 'user.name': { mode: 'clear' } }, codex: {}, skillIds: ['review'] }], resources: { skills: [{ id: 'review', name: 'Review', contentHash: 'abc123456789012345', files: ['SKILL.md'] }] }, rules: [{ id: 'deep', name: 'Deep rule', path: '/z' }, { id: 'notes-rule', name: 'Notes rule', path: '/notes' }] } }
 const targetPlan = () => ({ id: 'plan-exact', revision: 'rev-1', fingerprint: 'opaque-fingerprint', target: { id: 'notes', kind: 'directory', path: '/notes' }, settingPlans: [{ adapter: 'codex', target: { id: 'codex', configPath: '/notes/.codex/config.toml' }, changes: [{ key: 'model', current: [], desired: { value: 'gpt-6' }, operation: 'set', source: { kind: 'preset', name: 'Work' } }], blockers: [], warnings: [] }], skills: { nativePath: '/notes/.agents/skills', desiredIds: ['review'], changes: [{ name: 'Review', path: '/notes/.agents/skills/Review', resourceId: 'review', linkTarget: '/artifacts/abc', operation: 'add_link' }, { name: 'Build', path: '/notes/.agents/skills/Build', resourceId: 'build', operation: 'replace_link' }, { name: 'Old', path: '/notes/.agents/skills/Old', operation: 'archive_entry' }], blockers: [], warnings: [] }, blockers: [], warnings: [], authorizationRequired: false })
+
+test('repository tree mode preserves filtering, details and collapse state across view switches', async () => {
+  const opened = []
+  const rows = ['api', 'web'].map(name => ({ target: { id: name, name, path: `/work/team/${name}`, kind: 'directory' }, capabilities: { available: true, git: true, skills: true } }))
+  const host = mountVueComponent(compile('environments/EnvironmentTargetManager.vue'), { props: {
+    targets: rows, document, directoryOnly: true, inspections: [{ targetId: 'api', issues: [] }],
+    pickDirectory: async () => '', addTarget: async () => {}, saveTarget: async () => {}, removeTarget: async () => {}, refreshTargets: async () => {}, loadHistory: async id => { opened.push(id); return [] }, rollback: async () => {},
+  }, i18n: createI18n({ legacy: false, locale: 'en', messages: { en, 'zh-CN': zhCN } }) })
+  try {
+    assert.equal(button(host, 'List view')?.props['aria-pressed'], true)
+    await click(host, 'Directory tree')
+    assert.equal(button(host, 'Directory tree').props['aria-pressed'], true)
+    await click(host, 'Collapse /work/team')
+    assert.ok(!host.find(e => e.props['data-target-id'] === 'api'))
+    await click(host, 'List view'); assert.ok(host.find(e => e.props['data-target-id'] === 'api'))
+    await click(host, 'Directory tree'); assert.ok(!host.find(e => e.props['data-target-id'] === 'api'))
+    input(host, 'Search directories').props['onUpdate:modelValue']('api'); await flush()
+    assert.ok(host.find(e => e.props['data-target-id'] === 'api'))
+    assert.ok(!host.find(e => e.props['data-target-id'] === 'web'))
+    await click(host, 'View details for api'); assert.deepEqual(opened, ['api'])
+    await click(host, 'Close directory')
+    input(host, 'Search directories').props['onUpdate:modelValue'](''); await flush()
+    assert.ok(!host.find(e => e.props['data-target-id'] === 'api'))
+    input(host, 'Filter by status').props['onUpdate:modelValue']('ready'); await flush()
+    assert.ok(host.find(e => e.props['data-target-id'] === 'api'))
+    assert.ok(!host.find(e => e.props['data-target-id'] === 'web'))
+  } finally { host.unmount() }
+})
 
 for (const [kind, scope, chinese] of [['user', 'Current user', '当前用户'], ['system', 'All users', '所有用户']]) {
   test(`${kind} rule shows a fixed native scope and previews its exact target`, async () => {
@@ -128,7 +162,7 @@ for (const [component, key, label] of [['EnvironmentFieldEditor', 'user.name', '
     const updates = []
     const i18n = createI18n({ legacy: false, locale: 'en', messages: { en, 'zh-CN': zhCN } })
     const currentFields = { [key]: { status: 'set', value: key === 'sandbox_mode' ? 'workspace-write' : 'Existing value', scope: 'local', origin: '/native/config' } }
-    const host = mountVueComponent(compile(`environments/${component}.vue`), { props: { modelValue: {}, currentFields, 'onUpdate:modelValue': value => updates.push(value) }, i18n })
+    const host = mountVueComponent(compile(`environments/${component}.vue`), { props: { modelValue: {}, settingFields: settingFields.builtinSettingFields.map(field => ({ ...field, enabled: true })), currentFields, 'onUpdate:modelValue': value => updates.push(value) }, i18n })
     try {
       await flush()
       assert.equal(input(host, `${label} value`).props.value, currentFields[key].value)
@@ -157,7 +191,7 @@ for (const [component, key, label] of [['EnvironmentFieldEditor', 'user.name', '
   })
 }
 
-test('resource pool is the default and only four environment destinations are shown', async () => {
+test('resource pool remains the default with native tool and launch ENV destinations', async () => {
   const { host } = await workspace()
   try {
     assert.equal(host.state.activeView, 'pool')
@@ -261,7 +295,7 @@ test('user-global preset is edited in directory rules and saving does not apply 
     assert.match(host.visibleText(), /User rule/)
     input(host, 'Preset').props['onUpdate:modelValue']('work'); await flush()
     await click(host, 'Save')
-    assert.deepEqual(calls.updates, [{revision:'rev-1',id:'user',presetId:'work',git:{},codex:{}}])
+    assert.deepEqual(calls.updates, [{revision:'rev-1',id:'user',presetId:'work',git:{},codex:{},tools:{}}])
     assert.deepEqual(calls.applies, [])
   } finally { host.unmount() }
 })
@@ -360,6 +394,7 @@ test('workspace reports resource counts and active operations to the shell heade
 async function workspace(overrides = {}) {
   const calls = { adds: [], updates: [], deletes: [], plans: [], applies: [], history: [], rollbacks: [] }
   let current = structuredClone(document)
+  current.config.settingFields = settingFields.builtinSettingFields.map(field => ({ ...field, enabled: true }))
   const wails = {
     GetEnvironmentDocument: async () => current, GetEnvironmentState: async () => ({}), GetEnvironmentTargets: async () => structuredClone(targets),
     InspectEnvironmentTargets: async ({ targetIds }) => targets.filter((view) => targetIds.includes(view.target.id)).map((view) => ({ targetId: view.target.id, settings: [], skills: [], issues: [] })),
@@ -422,7 +457,7 @@ test('folder registration requires confirmation and repository details show no u
     await host.state.saveTarget({ id: 'notes', name: 'Notes', presetId: '' }); await flush()
     assert.deepEqual(calls.updates, [{ revision: 'rev-2', id: 'notes', name: 'Notes', presetId: '' }]); assert.deepEqual(calls.applies, [])
     await click(host, 'Close directory'); await click(host, 'Directory Rules'); await click(host, 'System rule'); await click(host, 'Save')
-    assert.deepEqual(calls.updates.at(-1), { revision: 'rev-3', id: 'system', presetId: '', git: {}, codex: {} })
+    assert.deepEqual(calls.updates.at(-1), { revision: 'rev-3', id: 'system', presetId: '', git: {}, codex: {}, tools: {} })
   } finally { host.unmount() }
 })
 
@@ -745,13 +780,14 @@ test('native skill grouping retains distinct same-name sources and normalizes Go
  assert.deepEqual(ui.currentTargetSkillGroups({}), [])
 })
 
-test('repository rows have one details action and details switch between configuration and history', async () => {
+test('repository rows offer details while configuration and history remain available', async () => {
  const { host } = await workspace()
  try {
   await click(host, 'Repository Status')
   const row = host.find((e) => e.props['data-target-id'] === 'notes')
   const actions = row.children.find((e) => e.props.class === 'target-actions')
   assert.equal(actions.children.filter((e) => e.type === 'button').length, 1)
+  assert.ok(!button(host, 'Estimate tokens for Notes'))
   await click(host, 'View details for Notes')
   assert.equal(button(host, 'Current configuration').props['aria-selected'], true)
   assert.equal(host.find((e) => e.props.id === 'target-notes-history').style.display, 'none')
@@ -836,4 +872,76 @@ test('native rule editor exposes Git and Codex overrides and saves them with its
   assert.equal(calls[0].git['user.name'].value,'After')
   assert.equal(calls[0].codex.model.value,'native-model')
  } finally {host.unmount()}
+})
+
+test('Claude and Antigravity rule tabs inherit preset tools and save independent inline overrides', async () => {
+  const document = ui.normalizeEnvironmentDocument({ revision: 'tools-r1', config: {
+    settingFields: settingFields.builtinSettingFields.map(field => ({ ...field, enabled: true })),
+    resources: { mcpServers: [{ id: 'context', name: 'Context', transport: 'stdio', command: 'demo' }] },
+    presets: [{ id: 'work', name: 'Work', tools: { claude: { settings: { model: 'sonnet' }, mcpServerIds: ['context'] } } }],
+    rules: [{ id: 'work-rule', name: 'Work rule', path: '/work', presetId: 'work' }],
+    targets: [{ id: 'target_user', kind: 'user', path: '/home/skills' }, { id: 'inside', kind: 'directory', path: '/work' }],
+  } })
+  const calls = []
+  const bindings = { GetEnvironmentToolHistory: async () => [], PlanEnvironmentTool: async () => ({}), ApplyEnvironmentToolPlan: async () => ({}), RollbackEnvironmentTool: async () => ({}) }
+  const host = mountVueComponent(compile('environments/EnvironmentRuleManager.vue', { '../../../wailsjs/go/main/App': bindings }), { props: {
+    document, state: {}, targets: document.config.targets.map((target) => ({ target, locations: [] })),
+    saveDefaults: async () => document, saveRule: async (draft) => { calls.push(JSON.parse(JSON.stringify(draft))); return { ...document, config: { ...document.config, rules: [draft] } } },
+    deleteRule: async () => {}, pickDirectory: async () => '', scanRule: async () => {}, saveTarget: async (draft) => { calls.push(JSON.parse(JSON.stringify(draft))) },
+  }, i18n: createI18n({ legacy: false, locale: 'en', messages: { en } }) })
+  try {
+    await click(host, 'Work rule')
+    await click(host, 'Claude Code')
+    const settings = host.find((e) => e.type === 'textarea' && e.props['aria-invalid'] !== undefined)
+    assert.match(settings.props.value, /sonnet/)
+    settings.props['onUpdate:modelValue']('{"model":"opus"}')
+    settings.props.onInput()
+    await flush()
+    await click(host, 'Antigravity (agy)')
+    assert.match(host.visibleText(), /Context/)
+    await click(host, 'Save')
+    assert.deepEqual(calls[0].tools.claude, { settings: { model: 'opus' }, mcpServerIds: ['context'] })
+    assert.equal(calls[0].tools.antigravity, undefined)
+    assert.equal(document.config.presets[0].tools.claude.settings.model, 'sonnet')
+    await click(host, 'User rule')
+    await click(host, 'Claude Code')
+    const userSettings = host.find((e) => e.type === 'textarea' && e.props['aria-invalid'] !== undefined)
+    userSettings.props['onUpdate:modelValue']('{"language":"zh-CN"}')
+    userSettings.props.onInput()
+    await flush()
+    await click(host, 'Save')
+    assert.equal(calls.at(-1).id, 'target_user')
+    assert.deepEqual(calls.at(-1).tools.claude.settings, { language: 'zh-CN' })
+  } finally { host.unmount() }
+})
+
+test('registered sensitive native observations and exact diffs hide values until reveal', async () => {
+  const definition = { adapter: 'git', key: 'custom.note', type: 'string', enabled: true, sensitive: true, custom: true }
+  const settingFieldsValue = [...settingFields.effectiveSettingFields(), definition]
+  const inspection = { targetId: 'target_user', settings: [{ target: { adapter: 'git', configPath: '/demo/.gitconfig' }, values: {
+    'custom.note': [{ value: 'synthetic-native-private', origin: '/demo/.gitconfig', mainConfig: true }],
+    'http.unregisteredToken': [{ value: 'unregistered-private', origin: '/demo/.gitconfig', mainConfig: true }],
+  } }], issues: [], skills: [] }
+  const i18n = createI18n({ legacy: false, locale: 'en', messages: { en } })
+  const current = mountVueComponent(compile('environments/EnvironmentCurrentConfiguration.vue'), { props: { inspection, settingFields: settingFieldsValue }, i18n })
+  try {
+    assert.ok(current.visibleText().includes('custom.note'))
+    assert.ok(!current.visibleText().includes('synthetic-native-private'))
+    assert.ok(!current.visibleText().includes('unregistered'))
+    await click(current, 'Show value')
+    assert.ok(current.visibleText().includes('synthetic-native-private'))
+    assert.ok(!current.visibleText().includes('unregistered'))
+  } finally { current.unmount() }
+  const plans = [{ adapter: 'git', target: { id: 'git-demo', worktreePath: '/demo' }, repoPath: '/demo', changes: [{ key: 'custom.note', operation: 'replace', current: [{ value: 'synthetic-before-private' }], desired: { mode: 'set', value: 'synthetic-after-private' } }], blockers: [], warnings: [] }]
+  const diff = mountVueComponent(compile('environments/EnvironmentDiffPanel.vue'), { props: { plans, settingFields: settingFieldsValue }, i18n })
+  try {
+    assert.ok(!diff.visibleText().includes('synthetic-before-private'))
+    assert.ok(!diff.visibleText().includes('synthetic-after-private'))
+    await click(diff, 'Show value')
+    assert.ok(diff.visibleText().includes('synthetic-before-private'))
+    assert.ok(diff.visibleText().includes('synthetic-after-private'))
+    diff.props.plans = structuredClone(plans)
+    await flush()
+    assert.ok(!diff.visibleText().includes('synthetic-before-private'))
+  } finally { diff.unmount() }
 })

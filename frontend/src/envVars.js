@@ -1,5 +1,5 @@
 export function envTextToMap(text) {
-  const env = {}
+  const entries = []
   for (const rawLine of String(text || '').split(/\r?\n/)) {
     const line = rawLine.trim()
     if (!line) continue
@@ -7,9 +7,9 @@ export function envTextToMap(text) {
     if (eq < 0) continue
     const key = line.slice(0, eq).trim()
     if (!key) continue
-    env[key] = line.slice(eq + 1).trim()
+    entries.push([key, line.slice(eq + 1).trim()])
   }
-  return env
+  return Object.fromEntries(entries)
 }
 
 export function envMapToText(env) {

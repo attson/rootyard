@@ -139,6 +139,9 @@ func (s *Store) loadUnlocked() (Document, error) {
 	if err := decodeStrictJSON(data, &cfg); err != nil {
 		return Document{}, &Error{Code: ErrInvalidEnvironment, Message: "parse project environment configuration", Detail: err.Error(), Cause: err}
 	}
+	if err := migrateLaunchEnvPresets(&cfg); err != nil {
+		return Document{}, err
+	}
 	normalizeConfigCollections(&cfg)
 	if err := ValidateConfig(cfg); err != nil {
 		return Document{}, err

@@ -8,6 +8,7 @@ import EnvironmentPresetManager from './EnvironmentPresetManager.vue'
 import EnvironmentRuleManager from './EnvironmentRuleManager.vue'
 import EnvironmentTargetManager from './EnvironmentTargetManager.vue'
 import EnvironmentDiffPanel from './EnvironmentDiffPanel.vue'
+import EnvironmentToolApply from './EnvironmentToolApply.vue'
 import {
   AcceptEnvironmentTargetCandidate,
   AddEnvironmentTarget,
@@ -26,6 +27,7 @@ import {
   DeleteEnvironmentPoolScanRoot,
   DeleteEnvironmentPreset,
   DeleteEnvironmentRule,
+  EstimateEnvironmentTokens,
   GetEnvironmentDocument,
   GetEnvironmentPoolScanRoots,
   GetEnvironmentState,
@@ -36,6 +38,7 @@ import {
   ReplaceEnvironmentPoolItem,
   RestoreIgnoredEnvironmentPoolItem,
   SaveEnvironmentDefaults,
+  SaveEnvironmentSettingFields,
   SaveEnvironmentPoolItem,
   SaveEnvironmentPoolScanRoots,
   SaveEnvironmentPreset,
@@ -53,6 +56,7 @@ const emit = defineEmits(['summary'])
 const document = ref(normalizeEnvironmentDocument())
 const state = ref({ version: 1, ruleScans: [], repositories: [] })
 const activeView = ref('pool')
+const ruleView = ref('rules')
 const initialRuleId = ref('')
 const previewRuleId = ref('')
 const inspections = shallowRef([])
@@ -310,11 +314,18 @@ function savePreset(draft) {
     skillIds: draft.skillIds ?? document.value.config.presets.find((preset) => preset.id === draft.id)?.skillIds ?? [],
     git: draft.git || {},
     codex: draft.codex || {},
+    tools: draft.tools ?? document.value.config.presets.find((preset) => preset.id === draft.id)?.tools ?? {},
+    ...(draft.launchEnv != null ? { launchEnv: draft.launchEnv } : {}),
   }))
 }
 
 function clonePreset(id, name) {
   return acceptDocumentMutation(() => CloneEnvironmentPreset({ revision: document.value.revision, id, name }))
+}
+
+function acceptSavedDocument(next) {
+  clearPreview()
+  document.value = normalizeEnvironmentDocument(next)
 }
 
 function deletePreset(id) {
@@ -327,6 +338,7 @@ function saveDefaults(draft) {
     presetId: draft.presetId || '',
     git: draft.git || {},
     codex: draft.codex || {},
+    tools: draft.tools ?? document.value.config.defaults.tools ?? {},
   }))
 }
 
@@ -341,6 +353,7 @@ async function saveRule(draft) {
     presetId: draft.presetId || '',
     git: draft.git || {},
     codex: draft.codex || {},
+    tools: draft.tools ?? document.value.config.rules.find((rule) => rule.id === draft.id)?.tools ?? {},
   }))
   const savedRule = draft.id
     ? saved.config.rules.find((rule) => rule.id === draft.id)
@@ -351,6 +364,10 @@ async function saveRule(draft) {
 
 function deleteRule(id) {
   return acceptDocumentMutation(() => DeleteEnvironmentRule({ revision: document.value.revision, id }))
+}
+
+function saveSettingFields(request) {
+  return acceptDocumentMutation(() => SaveEnvironmentSettingFields({ ...request, revision: document.value.revision }))
 }
 
 function savePoolItem(request) {
@@ -439,7 +456,7 @@ async function inspectCurrentTargets(ids) {
   inspections.value = [...current.values()]
 }
 
-function openRule(id) { initialRuleId.value = id; activeView.value = 'rules' }
+function openRule(id) { initialRuleId.value = id; ruleView.value = 'rules'; activeView.value = 'rules' }
 
 async function previewRule(request) {
   if (planning.value || applying.value) return
@@ -606,6 +623,8 @@ onUnmounted(() => {
       <EnvironmentResourcePoolManager
         v-else-if="activeView === 'pool'"
         :document="document"
+        :estimate-tokens="EstimateEnvironmentTokens"
+        :save-fields="saveSettingFields"
         :save-item="savePoolItem"
         :delete-item="deletePoolItem"
         :ignore-item="ignorePoolItem"
@@ -615,6 +634,7 @@ onUnmounted(() => {
         :start-scan="startUnifiedResourceScan"
         :accept-candidate="acceptCandidate"
         @dismiss-candidate="dismissCandidate"
+        @saved="acceptSavedDocument"
         :read-skill-file="readSkillFile"
         :open-skill-artifact="openSkillArtifact"
         :resource-scan-result="resourceScanResult"
@@ -642,7 +662,12 @@ onUnmounted(() => {
         :model-suggestions="modelSuggestions"
       />
       <div v-else-if="activeView === 'rules'" class="repository-flow rule-flow">
-      <div class="target-list-flow">
+      <div class="rule-types app-tabs" role="group" :aria-label="t('environments.views.rules')">
+        <button type="button" :aria-pressed="ruleView === 'rules'" :class="{ active: ruleView === 'rules' }" @click="ruleView = 'rules'; clearPreview()">{{ t('environments.views.rules') }}</button>
+        <button type="button" :aria-pressed="ruleView === 'tools'" :class="{ active: ruleView === 'tools' }" @click="ruleView = 'tools'; clearPreview()">{{ t('environmentTools.title') }}</button>
+      </div>
+      <EnvironmentToolApply v-if="ruleView === 'tools'" :document="document" />
+      <div v-else class="target-list-flow">
       <div v-if="targetErrorMessage" class="target-error" role="alert">{{ targetErrorMessage }}</div>
       <EnvironmentRuleManager
         :document="document"
@@ -659,13 +684,13 @@ onUnmounted(() => {
         @invalidate-preview="clearPreview"
       />
       </div>
-      <EnvironmentDiffPanel v-if="plans.length" modal :plans="plans" :results="applyResults" :applying="applying" :targets-available="plannedTargetsAvailable" @apply="applyDisplayedPlans" @close="clearPreview" @repreview="repreviewStale" />
+      <EnvironmentDiffPanel v-if="plans.length" modal :setting-fields="document.config.settingFields" :plans="plans" :results="applyResults" :applying="applying" :targets-available="plannedTargetsAvailable" @apply="applyDisplayedPlans" @close="clearPreview" @repreview="repreviewStale" />
       </div>
       <div v-else-if="activeView === 'targets'" class="repository-flow">
         <div class="target-list-flow">
           <div v-if="targetErrorMessage" class="target-error" role="alert">{{ targetErrorMessage }}</div>
           <EnvironmentTargetManager
-            :targets="targets" :document="document" :plans="plans" :results="applyResults" :planning="planning || applying"
+            :targets="targets" :document="document" :estimate-tokens="EstimateEnvironmentTokens" :plans="plans" :results="applyResults" :planning="planning || applying"
             :pick-directory="() => PickEnvironmentTargetDirectory(locale)" :add-target="addTarget" :save-target="saveTarget" :remove-target="removeTarget"
             :refresh-targets="inspectRepositories" :load-history="loadTargetHistory" :rollback="rollbackTarget"
             directory-only :inspections="inspections" :history="state.targetHistory || {}" :inspecting="inspecting"
@@ -680,6 +705,7 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+.rule-types { display: flex; gap: var(--space-5); flex: 0 0 auto; padding: 0 var(--space-6); border-bottom: 1px solid var(--border); }
 .environment-workspace { width: 100%; min-width: 0; min-height: 0; display: grid; grid-template-columns: 200px minmax(0, 1fr); background: var(--bg); }
 .environment-sidebar { padding: var(--space-6); border-right: 1px solid var(--border); background: var(--surface); }
 .environment-nav-item { width: 100%; height: 34px; display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; gap: var(--space-4); padding: 0 var(--space-5); border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--text-muted); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; }
@@ -693,5 +719,6 @@ onUnmounted(() => {
 .target-list-flow { min-width: 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; position: relative; }
 .target-error { color: var(--danger); padding: var(--space-5); overflow-wrap: anywhere; }
 .repository-flow { width: 100%; min-width: 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
+.rule-flow { grid-template-rows: auto minmax(0, 1fr); }
 @media (max-width: 760px) { .environment-workspace { grid-template-columns: 52px minmax(0, 1fr); } .environment-nav-item { grid-template-columns: 20px; justify-content: center; padding: 0; } .environment-nav-item span { display: none; } }
 </style>

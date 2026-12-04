@@ -23,6 +23,10 @@ func (a *Adapter) Apply(ctx context.Context, plan projectenv.ChangePlan) project
 		return result
 	}
 
+	if err := projectenv.ValidateEnvironmentFields(projectenv.EnvironmentFields{Git: plan.Desired}); err != nil {
+		return failedApplyResult(result, projectenv.ErrInvalidEnvironment, "validate Git configuration plan", err.Error())
+	}
+
 	currentTarget, err := a.Identify(ctx, plan.Target.WorktreePath)
 	if err != nil {
 		return failedApplyResult(result, projectenv.ErrApplyFailed, "re-identify Git repository", err.Error())
@@ -92,9 +96,9 @@ func (a *Adapter) Apply(ctx context.Context, plan projectenv.ChangePlan) project
 		var args []string
 		switch change.Operation {
 		case projectenv.OperationSet, projectenv.OperationReplace:
-			args = []string{"config", "--file", tempPath, "--replace-all", change.Key, change.Desired.Value}
+			args = []string{"config", "--file", tempPath, "--no-includes", "--replace-all", change.Key, change.Desired.Value}
 		case projectenv.OperationClear:
-			args = []string{"config", "--file", tempPath, "--unset-all", change.Key}
+			args = []string{"config", "--file", tempPath, "--no-includes", "--unset-all", change.Key}
 		default:
 			continue
 		}
@@ -159,19 +163,22 @@ func errorCode(err error, fallback projectenv.ErrorCode) projectenv.ErrorCode {
 }
 
 func (a *Adapter) verifyTemporaryConfig(ctx context.Context, dir, path string, desired map[string]projectenv.FieldIntent) error {
-	for _, key := range projectenv.SupportedGitKeys {
+	for _, key := range sortedIntentKeys(desired) {
 		intent := desired[key]
 		if intent.Mode == projectenv.ModeInherit {
 			continue
 		}
-		stdout, stderr, err := a.runner.Run(ctx, dir, "config", "--file", path, "--get-all", key)
+		stdout, stderr, err := a.runner.Run(ctx, dir, "config", "--file", path, "--no-includes", "--null", "--get-all", key)
 		if err != nil && !isExitCode(err, 1) {
 			if strings.TrimSpace(stderr) != "" {
 				return errors.New(strings.TrimSpace(stderr))
 			}
 			return err
 		}
-		values := splitConfigValues(stdout)
+		values := []string(nil)
+		if err == nil {
+			values = strings.Split(strings.TrimSuffix(stdout, "\x00"), "\x00")
+		}
 		switch intent.Mode {
 		case projectenv.ModeSet:
 			if len(values) != 1 || values[0] != intent.Value {
@@ -184,14 +191,6 @@ func (a *Adapter) verifyTemporaryConfig(ctx context.Context, dir, path string, d
 		}
 	}
 	return nil
-}
-
-func splitConfigValues(output string) []string {
-	output = strings.TrimSuffix(output, "\n")
-	if output == "" {
-		return nil
-	}
-	return strings.Split(output, "\n")
 }
 
 func isExitCode(err error, code int) bool {

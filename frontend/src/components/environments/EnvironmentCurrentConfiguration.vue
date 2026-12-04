@@ -3,17 +3,27 @@ import { computed, getCurrentInstance, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ChevronRight, Package } from 'lucide-vue-next'
 import AppIcon from '../ui/AppIcon.vue'
+import EnvironmentTokenEstimate from './EnvironmentTokenEstimate.vue'
+import { formatTokenCount } from '../../tokenEstimateUi.js'
 import EnvironmentObservedSkill from './EnvironmentObservedSkill.vue'
 import { currentTargetConfiguration, currentTargetSkillGroups, environmentIssueMessage, skillPackageDisplayName } from '../../projectEnvironmentUi.js'
-const props = defineProps({ inspection: { type: Object, default: null }, loading: Boolean, skillsOnly: Boolean, nativeScope: Boolean })
-const { t } = useI18n()
-const settings = computed(() => currentTargetConfiguration(props.inspection || {}))
+const props = defineProps({ settingFields: { type: Array, default: undefined }, inspection: { type: Object, default: null }, loading: Boolean, skillsOnly: Boolean, nativeScope: Boolean, tokenEstimate: { type: Object, default: null }, tokenLoading: Boolean, tokenError: { default: '' }, requestTokens: { type: Function, default: null } })
+const emit = defineEmits(['skills-active'])
+const { t, n, locale } = useI18n()
+const settings = computed(() => currentTargetConfiguration(props.inspection || {}, props.settingFields))
 const skillGroups = computed(() => currentTargetSkillGroups(props.inspection || {}))
 const skillCount = computed(() => skillGroups.value.reduce((sum, group) => sum + group.skills.length, 0))
 const instanceID = getCurrentInstance().uid
 const typeTabs = computed(() => [...settings.value.map((setting) => ({ id: setting.adapter, count: setting.fields.length })), { id: 'skills', count: skillCount.value }])
 const requestedType = ref('')
+const showValues = ref(false)
+watch(() => [props.inspection, props.settingFields], () => { showValues.value = false }, { deep: true })
+const fieldValue = (setting, field) => !showValues.value && props.settingFields?.some(definition => definition.adapter === setting.adapter && definition.key === field.key && definition.sensitive) ? '••••' : field.value
 const selectedType = computed(() => props.skillsOnly ? 'skills' : (typeTabs.value.some((tab) => tab.id === requestedType.value) ? requestedType.value : typeTabs.value[0]?.id))
+watch(selectedType, () => { showValues.value = false })
+watch([selectedType, () => props.loading, () => props.inspection], () => { emit('skills-active', selectedType.value === 'skills' && !props.loading && Boolean(props.inspection)) }, { immediate: true })
+const hasSensitiveFields = (setting) => setting.fields.some(field => props.settingFields?.some(definition => definition.adapter === setting.adapter && definition.key === field.key && definition.sensitive))
+const codexConfigTokens = computed(() => props.tokenEstimate?.clients?.find(client => client.tool === 'codex')?.configTokens)
 const typeNavigation = ref(null)
 watch(() => props.inspection?.targetId || props.inspection?.TargetID, () => { requestedType.value = '' })
 function typeKeydown(event) {
@@ -37,27 +47,31 @@ const issues = computed(() => props.inspection?.issues || props.inspection?.Issu
       </nav>
       <div class="configuration-content">
       <section v-for="setting in skillsOnly ? [] : settings" v-show="selectedType === setting.adapter" :id="`configuration-${instanceID}-${setting.adapter}`" :key="setting.adapter" class="current-provider" role="tabpanel" :aria-labelledby="`configuration-${instanceID}-${setting.adapter}-tab`" tabindex="0">
-        <h4>{{ t(`environments.targets.${setting.adapter}`) }}</h4>
+        <header class="provider-heading">
+          <h4>{{ t(`environments.targets.${setting.adapter}`) }}</h4>
+          <span v-if="setting.adapter === 'codex' && Number.isSafeInteger(codexConfigTokens)" class="native-config-tokens" :title="t('tokenEstimates.nativeConfigHint') + '\n' + t('tokenEstimates.exact', { count: n(codexConfigTokens) })">{{ t('tokenEstimates.shortTitle') }} ≈ {{ formatTokenCount(codexConfigTokens, locale) }}</span>
+          <button v-if="selectedType === setting.adapter && hasSensitiveFields(setting)" type="button" class="native-reveal" @click="showValues = !showValues">{{ t(showValues ? 'environments.pool.actions.hideValue' : 'environments.pool.actions.revealValue') }}</button>
+        </header>
         <p class="native-note">{{ t(setting.adapter === 'git' ? 'environments.repositoryStatus.gitCurrentNote' : 'environments.repositoryStatus.codexCurrentNote') }}</p>
         <code class="native-path" :title="setting.path">{{ setting.path }}</code>
         <div v-for="field in setting.fields" :key="field.key" class="current-field">
-          <code>{{ field.key }}</code><strong>{{ field.value }}</strong>
+          <code>{{ field.key }}</code><strong>{{ fieldValue(setting, field) }}</strong>
           <small :title="field.origin">{{ t('environments.repositoryStatus.origin') }} {{ field.origin }}</small>
         </div>
         <p v-if="!setting.fields.length">{{ t('environments.repositoryStatus.noSettings') }}</p>
       </section>
       <section v-show="selectedType === 'skills'" :id="`configuration-${instanceID}-skills`" class="available-skills" :role="skillsOnly ? undefined : 'tabpanel'" :aria-labelledby="skillsOnly ? undefined : `configuration-${instanceID}-skills-tab`" tabindex="0">
-        <h4 class="skills-heading">{{ t(nativeScope ? 'environments.rules.installedSkills' : 'environments.repositoryStatus.availableSkills') }} <span>{{ skillCount }}</span></h4>
+        <header class="available-skills-heading"><h4 class="skills-heading">{{ t(nativeScope ? 'environments.rules.installedSkills' : 'environments.repositoryStatus.availableSkills') }} <span>{{ skillCount }}</span></h4><EnvironmentTokenEstimate v-if="requestTokens" compact :estimate="tokenEstimate" :loading="tokenLoading" :error="tokenError" @retry="requestTokens" /></header>
         <p class="native-note">{{ t(nativeScope ? 'environments.rules.installedSkillsHint' : 'environments.repositoryStatus.skillsNote') }}</p>
         <section v-for="group in skillGroups" :key="group.scope" class="skill-scope">
           <h5>{{ t(`environments.repositoryStatus.skillScopes.${group.scope}`) }} <span>{{ group.skills.length }}</span></h5>
           <details v-for="pkg in group.packages" :key="pkg.id" class="observed-package" :data-skill-package="pkg.id">
             <summary><AppIcon class="package-chevron" :icon="ChevronRight" :size="14" /><AppIcon :icon="Package" :size="16" /><strong>{{ skillPackageDisplayName(pkg, t) }}</strong><small v-if="pkg.version">{{ pkg.version }}</small><span class="package-count">{{ t('environments.repositoryStatus.packageSkillCount', { count: pkg.skills.length }) }}</span></summary>
-            <div class="package-members"><EnvironmentObservedSkill v-for="skill in pkg.skills" :key="skill.path" :skill="skill" /></div>
+            <div class="package-members"><EnvironmentObservedSkill v-for="skill in pkg.skills" :key="skill.path" :skill="skill" :show-tokens="Boolean(requestTokens)" :token-estimate="tokenEstimate?.availableSkills?.[skill.path]" :token-loading="tokenLoading" /></div>
           </details>
           <div v-if="group.ungrouped.length" class="standalone-skills">
             <h6 v-if="group.packages.length">{{ t('environments.repositoryStatus.standaloneSkills') }}</h6>
-            <EnvironmentObservedSkill v-for="skill in group.ungrouped" :key="skill.path" :skill="skill" />
+            <EnvironmentObservedSkill v-for="skill in group.ungrouped" :key="skill.path" :skill="skill" :show-tokens="Boolean(requestTokens)" :token-estimate="tokenEstimate?.availableSkills?.[skill.path]" :token-loading="tokenLoading" />
           </div>
         </section>
         <p v-if="!skillGroups.length">{{ t(nativeScope ? 'environments.rules.noInstalledSkills' : 'environments.repositoryStatus.noSkills') }}</p>
@@ -70,6 +84,10 @@ const issues = computed(() => props.inspection?.issues || props.inspection?.Issu
 </template>
 <style scoped>
 .current-configuration { min-width: 0; display: grid; gap: var(--space-8); }
+.native-reveal { border: 0; background: transparent; color: var(--text-secondary); font: inherit; font-size: var(--fs-xs); cursor: pointer; padding: 0; margin-left: auto; white-space: nowrap; }
+.provider-heading, .available-skills-heading { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4) var(--space-7); min-width: 0; }
+.available-skills-heading .token-estimate { margin-left: auto; }
+.native-config-tokens { color: var(--text-muted); font-size: var(--fs-xs); }
 .configuration-layout { min-width: 0; display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: var(--space-8); align-items: start; }
 .configuration-layout.fixed-type { grid-template-columns: minmax(0, 1fr); }
 .configuration-content { min-width: 0; }

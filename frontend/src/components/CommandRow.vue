@@ -1,11 +1,13 @@
 <script setup>
 import { useI18n } from 'vue-i18n'
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { FolderOpen } from 'lucide-vue-next'
-import { PickDirectoryFrom, ListPackageScripts } from '../../wailsjs/go/main/App'
+import { PickDirectoryFrom, ListPackageScripts, GetEnvironmentDocument, SaveEnvironmentLaunchEnvPreset } from '../../wailsjs/go/main/App'
 import AppButton from './ui/AppButton.vue'
 import AppIcon from './ui/AppIcon.vue'
 import { scriptCompleteContext, filterScripts, applyScript } from '../scriptComplete.js'
+import { launchEnvPresetText, launchEnvPresetOptions, launchEnvDraftRequest, validateLaunchEnvDraft } from '../launchEnvPresets.js'
+import { isEnvironmentStaleError } from '../projectEnvironmentUi.js'
 
 // cmd 是 commandFormsForProject 产出的表单对象,直接就地修改(与 EditProjectDialog
 // 里 v-model 到数组元素的既有写法一致),不走 update:modelValue。
@@ -17,6 +19,53 @@ const props = defineProps({
   canRemove: { type: Boolean, default: true },
 })
 const emit = defineEmits(['set-default', 'remove'])
+
+const envDocument = ref(null)
+const envPresets = computed(() => launchEnvPresetOptions(envDocument.value))
+const envChoice = ref('')
+const envSaveOpen = ref(false)
+const envPresetName = ref('')
+const envSaving = ref(false)
+const envMessage = ref('')
+const envConflict = ref(false)
+const envDraft = computed(() => ({ name: envPresetName.value, envText: props.cmd.envText }))
+const envValidation = computed(() => validateLaunchEnvDraft(envDraft.value, envDocument.value?.config?.presets || []))
+
+async function loadEnvPresets() {
+  try {
+    envDocument.value = await GetEnvironmentDocument()
+    envConflict.value = false
+    envMessage.value = ''
+  } catch (error) {
+    envMessage.value = String(error)
+  }
+}
+
+function chooseEnvPreset() {
+  const preset = envPresets.value.find((entry) => entry.id === envChoice.value)
+  if (preset) props.cmd.envText = launchEnvPresetText(preset)
+  // The command retains text only; there is no persistent preset selection.
+  envChoice.value = ''
+}
+
+async function saveEnvPreset() {
+  if (envValidation.value || envSaving.value || !envDocument.value || envConflict.value) return
+  envSaving.value = true
+  envMessage.value = ''
+  try {
+    envDocument.value = await SaveEnvironmentLaunchEnvPreset(launchEnvDraftRequest(envDraft.value, envDocument.value.revision))
+    envSaveOpen.value = false
+    envPresetName.value = ''
+    envMessage.value = t('launchEnv.saved')
+  } catch (error) {
+    envConflict.value = isEnvironmentStaleError(error)
+    envMessage.value = envConflict.value ? t('launchEnv.stale') : String(error)
+  } finally {
+    envSaving.value = false
+  }
+}
+
+onMounted(loadEnvPresets)
 
 const suggestList = ref(null)
 const suggestions = ref([])
@@ -163,6 +212,22 @@ async function pickDir() {
       </ul>
     </div>
 
+    <div class="env-preset-tools">
+      <select v-model="envChoice" :aria-label="t('launchEnv.choose')" :disabled="!envPresets.length" @change="chooseEnvPreset">
+        <option value="">{{ t('launchEnv.choose') }}</option>
+        <option v-for="preset in envPresets" :key="preset.id" :value="preset.id">{{ preset.name }}</option>
+      </select>
+      <AppButton size="sm" :disabled="!envDocument" @click="envSaveOpen = !envSaveOpen">{{ t('launchEnv.saveAs') }}</AppButton>
+    </div>
+    <div v-if="envSaveOpen" class="env-save-form">
+      <input v-model="envPresetName" :aria-label="t('launchEnv.name')" :placeholder="t('launchEnv.name')" @keydown.enter.prevent="saveEnvPreset">
+      <AppButton size="sm" variant="primary" :disabled="!!envValidation || envSaving || envConflict" @click="saveEnvPreset">{{ t('common.save') }}</AppButton>
+      <AppButton size="sm" @click="envSaveOpen = false">{{ t('common.cancel') }}</AppButton>
+      <p v-if="envValidation && envPresetName" class="env-note">{{ t(envValidation) }}</p>
+    </div>
+    <p class="env-note">{{ t('launchEnv.snapshotHint') }}</p>
+    <p v-if="envMessage" class="env-note" role="status">{{ envMessage }}</p>
+    <AppButton v-if="envConflict || !envDocument" size="sm" @click="loadEnvPresets">{{ t('launchEnv.reload') }}</AppButton>
     <textarea
       v-model="cmd.envText"
       spellcheck="false"
@@ -190,6 +255,7 @@ async function pickDir() {
 }
 
 input,
+select,
 textarea {
   /* 全局没有 border-box 重置(见 GroupDialog/ScanDialog 的同款声明),
      而这里的 width:100% 要和左右内边距、边框共存 —— 不显式声明就会撑出
@@ -217,10 +283,16 @@ textarea {
 }
 
 input:focus,
+select:focus,
 textarea:focus {
   border-color: var(--text-subtle);
   box-shadow: 0 0 0 3px var(--focus-ring);
 }
+
+.env-preset-tools, .env-save-form { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
+.env-preset-tools select, .env-save-form input { flex: 1 1 160px; min-width: 0; }
+.env-note { margin: 0; color: var(--text-muted); font-size: var(--fs-xs); line-height: 1.5; }
+.env-save-form .env-note { flex-basis: 100%; }
 
 .field-with-action {
   position: relative;

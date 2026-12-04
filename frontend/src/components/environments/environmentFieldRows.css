@@ -1,0 +1,25 @@
+/* Shared by Git, Codex and AI tool editors. Keep row geometry in one place. */
+.environment-field-row {
+  min-height: var(--environment-row-height, 52px);
+  display: grid;
+  grid-template-columns: minmax(var(--environment-label-min, 180px), .9fr) 128px minmax(180px, 1.3fr);
+  align-items: center;
+  gap: var(--space-6);
+  border-bottom: 1px solid var(--border);
+}
+.environment-field-row.with-current { padding-top: var(--space-4); row-gap: var(--space-3); }
+.environment-field-key { min-width: 0; display: grid; gap: 2px; color: var(--text-secondary); }
+.environment-field-key span, .environment-field-key code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.environment-field-key code { color: var(--text-muted); font-family: var(--font-mono); font-size: var(--fs-xs); }
+.environment-field-row input:not([type="checkbox"]), .environment-field-row select {
+  width: 100%; min-width: 0; height: 30px; box-sizing: border-box;
+  border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+  background: var(--input-bg, var(--elevated)); color: var(--text); font: inherit; padding: 0 var(--space-4);
+}
+.environment-field-row input:disabled, .environment-field-row select:disabled { opacity: .45; }
+.environment-field-value { min-width: 0; }
+.environment-field-row.without-mode > .environment-field-value { grid-column: 2 / -1; }
+@media (max-width: 800px) {
+  .environment-field-row { grid-template-columns: minmax(0, 1fr) 112px; padding: var(--space-4) 0; }
+  .environment-field-row > :nth-child(n+3), .environment-field-row.without-mode > .environment-field-value { grid-column: 1 / -1; }
+}

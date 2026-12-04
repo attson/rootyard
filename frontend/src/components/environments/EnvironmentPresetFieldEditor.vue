@@ -1,4 +1,5 @@
 <script setup>
+import { poolDisplayValue } from '../../toolPoolUi.js'
 import { Plus } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
 import AppButton from '../ui/AppButton.vue'
@@ -7,6 +8,7 @@ import AppIcon from '../ui/AppIcon.vue'
 const { t } = useI18n()
 
 const props = defineProps({
+  settingFields: { type: Array, default: undefined },
   modelValue: { type: Object, default: () => ({}) },
   adapter: { type: String, required: true },
   keys: { type: Array, required: true },
@@ -71,7 +73,7 @@ function labelFor(key) {
           @change="selectPoolItem(key, $event.target.value)"
         >
           <option value="">{{ t('environments.pool.references.selectPlaceholder') }}</option>
-          <option v-for="item in optionsFor(key)" :key="item.id" :value="item.id">{{ item.name || item.value }}</option>
+          <option v-for="item in optionsFor(key)" :key="item.id" :value="item.id">{{ item.name || poolDisplayValue(item, false, settingFields) }}</option>
         </select>
         <AppButton
           size="sm"

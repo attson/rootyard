@@ -1,13 +1,15 @@
 <script setup>
 import { computed, nextTick, ref, watch } from 'vue'
-import { ChevronRight, Copy, Edit3, Library, ListPlus, Plus, Radar, RotateCcw, Search, Trash2, X, XCircle } from 'lucide-vue-next'
+import { ChevronRight, Copy, Edit3, Library, ListPlus, Plus, Radar, RotateCcw, Search, Settings2, Trash2, X, XCircle } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
 import AppButton from '../ui/AppButton.vue'
 import AppIcon from '../ui/AppIcon.vue'
+import EnvironmentSettingFieldsDrawer from './EnvironmentSettingFieldsDrawer.vue'
 import EnvironmentPoolItemDialog from './EnvironmentPoolItemDialog.vue'
 import EnvironmentPoolScanDialog from './EnvironmentPoolScanDialog.vue'
 import EnvironmentPoolReplaceDialog from './EnvironmentPoolReplaceDialog.vue'
 import EnvironmentPoolAddToPresetDialog from './EnvironmentPoolAddToPresetDialog.vue'
+import { poolAdapterOptions, poolAdapterNames, poolDisplayValue, poolValueIsSensitive } from '../../toolPoolUi.js'
 import {
   filterPoolEntries,
   isEnvironmentStaleError,
@@ -25,6 +27,7 @@ const { t } = useI18n()
 
 const props = defineProps({
   document: { type: Object, required: true },
+  saveFields: { type: Function, default: null },
   saveItem: { type: Function, required: true },
   deleteItem: { type: Function, required: true },
   ignoreItem: { type: Function, required: true },
@@ -41,12 +44,18 @@ const props = defineProps({
   scanning: { type: Boolean, default: false },
 })
 
+const fieldsOpen = ref(false)
+const scopeFilter = ref('managed')
+const definitions = computed(() => props.document.config.settingFields)
+const displayValue = (item, revealed = false) => poolDisplayValue(item, revealed, definitions.value)
+const sensitiveValue = (item) => poolValueIsSensitive(item, definitions.value)
 const search = ref('')
 const adapterFilter = ref('all')
 const fieldFilter = ref('all')
 const usageFilter = ref('all')
 const statusFilter = ref('active')
 const selectedKey = ref('')
+const revealed = ref(false)
 const dialogOpen = ref(false)
 const dialogMode = ref('create')
 const dialogItem = ref(null)
@@ -75,6 +84,7 @@ const poolColumnStyle = computed(() => ({
 
 const entries = computed(() => filterPoolEntries(props.document, {
   search: search.value,
+  scope: scopeFilter.value,
   adapter: adapterFilter.value,
   field: fieldFilter.value,
   usage: usageFilter.value,
@@ -87,6 +97,7 @@ const entryRows = computed(() => entries.value.map((entry) => ({
     : { presets: [], defaults: false, rules: [], total: 0 },
 })))
 const selected = computed(() => entryRows.value.find((entry) => entryKey(entry) === selectedKey.value) || null)
+watch(() => selected.value?.value, () => { revealed.value = false })
 const usage = computed(() => selected.value?.usage || { presets: [], defaults: false, rules: [], total: 0 })
 const fields = computed(() => {
   const source = statusFilter.value === 'ignored' ? props.document.config.pool.ignored : props.document.config.pool.items
@@ -101,12 +112,14 @@ function entryKey(entry) {
 }
 
 function selectEntry(entry) {
+  revealed.value = false
   selectedKey.value = entryKey(entry)
   confirmAction.value = ''
   clearError()
 }
 
 function closeDetails() {
+  revealed.value = false
   selectedKey.value = ''
   confirmAction.value = ''
 }
@@ -116,7 +129,7 @@ function presetNames(entry) {
 }
 
 function directoryPaths(entry) {
-  return entry.usage.rules.map((rule) => rule.path).filter(Boolean).join(' · ')
+  return [...entry.usage.rules, ...(entry.usage.targets || [])].map((rule) => rule.path).filter(Boolean).join(' · ')
 }
 
 function presetUsageLabel(entry) {
@@ -128,7 +141,7 @@ function presetUsageLabel(entry) {
 
 function directoryUsageLabel(entry) {
   return t('environments.pool.usage.listDirectoryAria', {
-    count: entry.usage.rules.length,
+    count: entry.usage.rules.length + (entry.usage.targets?.length || 0),
     paths: directoryPaths(entry) || '—',
   })
 }
@@ -229,7 +242,7 @@ function openCreate() {
 
 function openEdit() {
   if (!selected.value || selected.value.status !== 'active') return
-  if (usage.value.presets.length) {
+  if (usage.value.total) {
     replaceOpen.value = true
     clearError()
     return
@@ -405,6 +418,7 @@ watch(selected, async (next) => {
         <AppButton size="sm" icon-only :title="t('environments.pool.actions.new')" :aria-label="t('environments.pool.actions.new')" @click="openCreate">
           <template #icon><AppIcon :icon="Plus" :size="14" /></template>
         </AppButton>
+        <AppButton v-if="saveFields" size="sm" icon-only :title="t('settingFields.title')" :aria-label="t('settingFields.title')" @click="fieldsOpen = true"><template #icon><AppIcon :icon="Settings2" :size="14" /></template></AppButton>
         <AppButton size="sm" icon-only :disabled="scanning" :title="t(openScan ? 'environments.resources.scan' : 'environments.pool.actions.scan')" :aria-label="t(openScan ? 'environments.resources.scan' : 'environments.pool.actions.scan')" @click="scanPool">
           <template #icon><AppIcon :icon="Radar" :size="14" /></template>
         </AppButton>
@@ -413,15 +427,15 @@ watch(selected, async (next) => {
         </AppButton>
       </div>
       <div class="pool-filterbar">
-        <div class="pool-status-tabs" role="tablist" :aria-label="t('environments.pool.filters.status')">
+        <div class="pool-status-tabs app-tabs" role="tablist" :aria-label="t('environments.pool.filters.status')">
           <button type="button" role="tab" :aria-selected="statusFilter === 'active'" :class="{ active: statusFilter === 'active' }" @click="statusFilter = 'active'">{{ t('environments.pool.status.active') }}</button>
           <button type="button" role="tab" :aria-selected="statusFilter === 'ignored'" :class="{ active: statusFilter === 'ignored' }" @click="statusFilter = 'ignored'">{{ t('environments.pool.status.ignored') }}</button>
         </div>
         <div class="pool-filters">
+          <select v-model="scopeFilter" :aria-label="t('settingFields.scope')"><option value="managed">{{ t('settingFields.managed') }}</option><option value="all">{{ t('settingFields.all') }}</option></select>
           <select v-model="adapterFilter" :aria-label="t('environments.pool.filters.adapter')">
             <option value="all">{{ t('environments.pool.filters.allAdapters') }}</option>
-            <option value="git">{{ t('environments.fields.git') }}</option>
-            <option value="codex">{{ t('environments.fields.codex') }}</option>
+            <option v-for="adapter in poolAdapterOptions" :key="adapter" :value="adapter">{{ poolAdapterNames[adapter] }}</option>
           </select>
           <select v-model="fieldFilter" :aria-label="t('environments.pool.filters.field')">
             <option value="all">{{ t('environments.pool.filters.allFields') }}</option>
@@ -467,15 +481,15 @@ watch(selected, async (next) => {
         </div>
         <div v-for="entry in entryRows" :key="entryKey(entry)" class="pool-row-wrap" :class="{ active: entryKey(entry) === selectedKey, ignored: entry.status !== 'active' }" role="listitem">
           <span class="pool-row-select">
-            <input v-if="entry.status === 'active'" type="checkbox" :checked="selectedIDs.has(entry.id)" :aria-label="t('environments.pool.selection.select', { value: entry.value })" @change="toggleSelection(entry.id)">
+            <input v-if="entry.status === 'active'" type="checkbox" :checked="selectedIDs.has(entry.id)" :aria-label="t('environments.pool.selection.select', { value: displayValue(entry) })" @change="toggleSelection(entry.id)">
           </span>
-          <button type="button" class="pool-row" :aria-label="t('environments.pool.actions.viewDetails', { value: entry.value })" @click="selectEntry(entry)">
+          <button type="button" class="pool-row" :aria-label="t('environments.pool.actions.viewDetails', { value: displayValue(entry) })" @click="selectEntry(entry)">
             <span class="pool-row-identity">
               <span>{{ entry.adapter }}</span>
               <strong :title="entry.field">{{ entry.field }}</strong>
             </span>
             <span class="pool-row-value-group">
-              <code :title="entry.value">{{ entry.value }}</code>
+              <code :title="displayValue(entry)">{{ displayValue(entry) }}</code>
               <span v-if="entry.name" class="pool-row-name">{{ entry.name }}</span>
               <span v-if="entry.description" class="pool-row-description">{{ entry.description }}</span>
             </span>
@@ -485,7 +499,7 @@ watch(selected, async (next) => {
               <span :title="presetNames(entry)">{{ presetNames(entry) || '—' }}</span>
             </span>
             <span class="pool-row-usage pool-row-rules" :aria-label="directoryUsageLabel(entry)">
-              <strong>{{ entry.usage.rules.length }}</strong>
+              <strong>{{ entry.usage.rules.length + (entry.usage.targets?.length || 0) }}</strong>
               <span :title="directoryPaths(entry)">{{ directoryPaths(entry) || '—' }}</span>
             </span>
             <AppIcon :icon="ChevronRight" :size="15" class="pool-row-chevron" />
@@ -500,7 +514,8 @@ watch(selected, async (next) => {
         <header class="pool-detail-header">
           <div>
             <div class="pool-detail-kind"><AppIcon :icon="Library" :size="14" /> {{ selected.adapter }} · {{ selected.field }}</div>
-            <h2 :title="selected.value">{{ selected.value }}</h2>
+            <h2 :title="displayValue(selected, revealed)">{{ displayValue(selected, revealed) }}</h2>
+            <AppButton v-if="sensitiveValue(selected)" size="sm" :aria-label="t(revealed ? 'environments.pool.actions.hideValue' : 'environments.pool.actions.revealValue')" @click="revealed = !revealed">{{ t(revealed ? 'environments.pool.actions.hideValue' : 'environments.pool.actions.revealValue') }}</AppButton>
             <p v-if="selected.name">{{ selected.name }}</p>
           </div>
           <AppButton size="sm" icon-only :title="t('environments.pool.actions.closeDetails')" :aria-label="t('environments.pool.actions.closeDetails')" @click="closeDetails">
@@ -508,7 +523,7 @@ watch(selected, async (next) => {
           </AppButton>
         </header>
         <div v-if="selected.status === 'active'" class="pool-actions">
-          <AppButton size="sm" icon-only :title="t(usage.presets.length ? 'environments.pool.actions.replace' : 'environments.pool.actions.edit')" :aria-label="t(usage.presets.length ? 'environments.pool.actions.replace' : 'environments.pool.actions.edit')" @click="openEdit">
+          <AppButton size="sm" icon-only :title="t(usage.total ? 'environments.pool.actions.replace' : 'environments.pool.actions.edit')" :aria-label="t(usage.total ? 'environments.pool.actions.replace' : 'environments.pool.actions.edit')" @click="openEdit">
             <template #icon><AppIcon :icon="Edit3" :size="14" /></template>
           </AppButton>
           <AppButton size="sm" icon-only :title="t('environments.pool.actions.copy')" :aria-label="t('environments.pool.actions.copy')" @click="openCopy">
@@ -540,19 +555,20 @@ watch(selected, async (next) => {
             <div v-if="usage.defaults">
               <strong>{{ t('environments.pool.usage.defaults') }}</strong>
             </div>
-            <div v-if="usage.rules.length">
+            <div v-if="usage.rules.length || usage.targets?.length">
               <strong>{{ t('environments.pool.usage.rules') }}</strong>
-              <span v-for="rule in usage.rules" :key="rule.id" :title="rule.path">{{ rule.name }} · {{ rule.path }}</span>
+              <span v-for="rule in [...usage.rules, ...(usage.targets || [])]" :key="rule.id" :title="rule.path">{{ rule.name }} · {{ rule.path }}</span>
             </div>
           </div>
         </section>
       </aside>
     </div>
 
-    <EnvironmentPoolItemDialog :open="dialogOpen" :mode="dialogMode" :item="dialogItem" :saving="saving" @save="saveItem" @close="dialogOpen = false" />
-    <EnvironmentPoolScanDialog :open="scanScopeOpen" :scanning="scanning" :load-roots="loadScanRoots" :save-roots="saveScanRoots" :delete-root="deleteScanRoot" :pick-directory="pickScanRoot" @scan="startPoolScan" @close="scanScopeOpen = false" />
-    <EnvironmentPoolReplaceDialog :open="replaceOpen" :source="selected" :usage="usage" :saving="relationshipSaving" @save="saveReplacement" @close="replaceOpen = false" />
-    <EnvironmentPoolAddToPresetDialog :open="addToPresetOpen" :items="selectedItems" :presets="document.config.presets" :saving="relationshipSaving" @save="saveSelectedToPreset" @close="addToPresetOpen = false" />
+    <EnvironmentSettingFieldsDrawer v-if="saveFields" :open="fieldsOpen" :document="document" :save-fields="saveFields" @close="fieldsOpen = false" />
+    <EnvironmentPoolItemDialog :setting-fields="definitions" :open="dialogOpen" :mode="dialogMode" :item="dialogItem" :saving="saving" @save="saveItem" @close="dialogOpen = false" />
+    <EnvironmentPoolScanDialog :setting-fields="definitions" :open="scanScopeOpen" :scanning="scanning" :load-roots="loadScanRoots" :save-roots="saveScanRoots" :delete-root="deleteScanRoot" :pick-directory="pickScanRoot" @scan="startPoolScan" @close="scanScopeOpen = false" />
+    <EnvironmentPoolReplaceDialog :setting-fields="definitions" :open="replaceOpen" :source="selected" :usage="usage" :saving="relationshipSaving" @save="saveReplacement" @close="replaceOpen = false" />
+    <EnvironmentPoolAddToPresetDialog :setting-fields="definitions" :open="addToPresetOpen" :items="selectedItems" :presets="document.config.presets" :saving="relationshipSaving" @save="saveSelectedToPreset" @close="addToPresetOpen = false" />
   </section>
 </template>
 
@@ -563,12 +579,8 @@ watch(selected, async (next) => {
 .pool-search { min-width: 0; flex: 1; display: flex; align-items: center; gap: var(--space-3); padding: 0 var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--elevated); }
 .pool-search input { min-width: 0; width: 100%; height: 28px; padding: 0; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: var(--fs-sm); box-sizing: border-box; }
 .pool-filterbar { display: flex; align-items: center; gap: var(--space-5); padding: var(--space-4) var(--space-6); border-bottom: 1px solid var(--border); }
-.pool-status-tabs { width: min(260px, 100%); display: grid; grid-template-columns: 1fr 1fr; flex: 0 0 auto; }
-.pool-status-tabs button { height: 28px; border: 1px solid var(--border); background: transparent; color: var(--text-muted); font: inherit; font-size: var(--fs-xs); cursor: pointer; }
-.pool-status-tabs button:first-child { border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
-.pool-status-tabs button:last-child { border-left: 0; border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
-.pool-status-tabs button.active { background: var(--selection-bg); color: var(--selection-fg); box-shadow: inset 0 -2px var(--selection-border); font-weight: var(--fw-semibold); }
-.pool-filters { min-width: 0; flex: 1; display: grid; grid-template-columns: repeat(3, minmax(120px, 1fr)); gap: var(--space-3); }
+.pool-status-tabs { flex: 0 0 auto; }
+.pool-filters { min-width: 0; flex: 1; display: grid; grid-template-columns: repeat(4, minmax(100px, 1fr)); gap: var(--space-3); }
 .pool-filters select { min-width: 0; width: 100%; height: 28px; padding: 0 var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--elevated); color: var(--text); font: inherit; font-size: var(--fs-xs); box-sizing: border-box; }
 .pool-feedback { display: grid; gap: var(--space-3); padding: var(--space-4) var(--space-6); border-bottom: 1px solid var(--border); }
 .pool-list { min-height: 0; flex: 1; overflow: auto; }
@@ -618,7 +630,6 @@ watch(selected, async (next) => {
 .pool-usage-groups span { overflow-wrap: anywhere; color: var(--text); font-size: var(--fs-sm); }
 @media (max-width: 920px) {
   .pool-filterbar { align-items: stretch; flex-direction: column; }
-  .pool-status-tabs { width: 100%; }
   .pool-list-header-main, .pool-row { grid-template-columns: minmax(90px, var(--pool-column-configuration)) minmax(120px, var(--pool-column-value)) minmax(64px, var(--pool-column-presets)) minmax(72px, var(--pool-column-directories)) 22px; gap: var(--space-3); }
   .pool-column-resizer { right: calc(-1 * var(--space-3)); width: calc(2 * var(--space-3)); }
   .pool-row-usage > span { display: none; }

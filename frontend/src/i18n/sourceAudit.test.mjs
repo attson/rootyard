@@ -26,6 +26,7 @@ const PRESENTATION_HELPERS = [
   'projectEnvironmentUi.js',
   'projectTree.js',
   'scriptComplete.js',
+  'tokenEstimateUi.js',
   'typeLabel.js',
   'workspaceRoots.js',
 ]

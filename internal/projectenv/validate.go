@@ -10,10 +10,28 @@ import (
 )
 
 func ValidateConfig(cfg Config) error {
+	if err := validateSettingFields(cfg); err != nil {
+		return newError(ErrInvalidEnvironment, "invalid setting fields", err.Error())
+	}
+	if err := validateLaunchEnvPresets(cfg.LaunchEnvPresets); err != nil {
+		return err
+	}
+	var launchPresets []LaunchEnvPreset
+	for _, preset := range cfg.Presets {
+		if preset.LaunchEnv != nil {
+			launchPresets = append(launchPresets, LaunchEnvPreset{ID: preset.ID, Name: preset.Name, Env: preset.LaunchEnv})
+		}
+	}
+	if err := validateLaunchEnvPresets(launchPresets); err != nil {
+		return err
+	}
 	if cfg.Version != CurrentConfigVersion {
 		return newError(ErrUnsupportedVersion, "unsupported project environment version", fmt.Sprintf("version %d", cfg.Version))
 	}
-	pool, err := validatePool(Pool{Items: cfg.Resources.Settings, Ignored: cfg.Resources.IgnoredSettings})
+	if err := validateToolResources(cfg); err != nil {
+		return err
+	}
+	pool, err := validatePool(Pool{Items: cfg.Resources.Settings, Ignored: cfg.Resources.IgnoredSettings}, cfg)
 	if err != nil {
 		return err
 	}
@@ -33,10 +51,10 @@ func ValidateConfig(cfg Config) error {
 		if _, exists := presets[preset.ID]; exists {
 			return newError(ErrInvalidEnvironment, "duplicate preset ID", preset.ID)
 		}
-		if err := validatePresetFields(AdapterGit, preset.Git, pool); err != nil {
+		if err := validatePresetFields(AdapterGit, preset.Git, pool, cfg); err != nil {
 			return err
 		}
-		if err := validatePresetFields(AdapterCodex, preset.Codex, pool); err != nil {
+		if err := validatePresetFields(AdapterCodex, preset.Codex, pool, cfg); err != nil {
 			return err
 		}
 		if err := validatePresetSkills(preset.SkillIDs, skills); err != nil {
@@ -48,7 +66,7 @@ func ValidateConfig(cfg Config) error {
 	if err := validatePresetReference(cfg.Defaults.PresetID, presets); err != nil {
 		return err
 	}
-	if err := validateFields(cfg.Defaults.Git); err != nil {
+	if err := validateGitFieldsForConfig(cfg, cfg.Defaults.Git); err != nil {
 		return err
 	}
 	if err := validateCodexFields(cfg.Defaults.Codex); err != nil {
@@ -76,7 +94,7 @@ func ValidateConfig(cfg Config) error {
 		if err := validatePresetReference(rule.PresetID, presets); err != nil {
 			return err
 		}
-		if err := validateFields(rule.Git); err != nil {
+		if err := validateGitFieldsForConfig(cfg, rule.Git); err != nil {
 			return err
 		}
 		if err := validateCodexFields(rule.Codex); err != nil {
@@ -84,7 +102,7 @@ func ValidateConfig(cfg Config) error {
 		}
 	}
 
-	return validateTargets(cfg.Targets, presets)
+	return validateTargets(cfg.Targets, presets, cfg)
 }
 
 func ValidateEnvironmentFields(fields EnvironmentFields) error {
@@ -111,7 +129,9 @@ func validateFields(fields FieldMap) error {
 	}
 	for key, intent := range fields {
 		if _, ok := supported[key]; !ok {
-			return newError(ErrInvalidEnvironment, "unsupported Git environment field", key)
+			if err := ValidateGitSettingKey(key); err != nil {
+				return err
+			}
 		}
 		switch intent.Mode {
 		case ModeSet:
@@ -119,7 +139,9 @@ func validateFields(fields FieldMap) error {
 				return newError(ErrInvalidEnvironment, "concrete field cannot reference a pool item", key)
 			}
 			if strings.TrimSpace(intent.Value) == "" {
-				return newError(ErrInvalidEnvironment, "set field requires a value", key)
+				if _, builtin := supported[key]; builtin {
+					return newError(ErrInvalidEnvironment, "set field requires a value", key)
+				}
 			}
 		case ModeInherit, ModeClear:
 			if intent.Value != "" || intent.PoolItemID != "" {
@@ -190,7 +212,7 @@ func validateCodexFields(fields FieldMap) error {
 	return nil
 }
 
-func validatePool(pool Pool) (map[string]PoolItem, error) {
+func validatePool(pool Pool, configs ...Config) (map[string]PoolItem, error) {
 	byID := make(map[string]PoolItem, len(pool.Items))
 	active := make(map[string]string, len(pool.Items))
 	for _, item := range pool.Items {
@@ -200,7 +222,7 @@ func validatePool(pool Pool) (map[string]PoolItem, error) {
 		if _, exists := byID[item.ID]; exists {
 			return nil, newError(ErrInvalidEnvironment, "duplicate pool item ID", item.ID)
 		}
-		if err := validatePoolValue(item.Adapter, item.Field, item.Value); err != nil {
+		if err := validatePoolValue(item.Adapter, item.Field, item.Value, configs...); err != nil {
 			return nil, err
 		}
 		if err := validateUTCTimestamp(item.CreatedAt, "pool item createdAt"); err != nil {
@@ -209,7 +231,7 @@ func validatePool(pool Pool) (map[string]PoolItem, error) {
 		if err := validateUTCTimestamp(item.UpdatedAt, "pool item updatedAt"); err != nil {
 			return nil, err
 		}
-		identity := poolIdentity(item.Adapter, item.Field, item.Value)
+		identity := poolIdentity(item.Adapter, item.Field, item.Value, configs...)
 		if existing, exists := active[identity]; exists {
 			return nil, newError(ErrDuplicatePoolItem, "duplicate pool item", existing+" and "+item.ID)
 		}
@@ -219,13 +241,13 @@ func validatePool(pool Pool) (map[string]PoolItem, error) {
 
 	ignored := make(map[string]struct{}, len(pool.Ignored))
 	for _, item := range pool.Ignored {
-		if err := validatePoolValue(item.Adapter, item.Field, item.Value); err != nil {
+		if err := validatePoolValue(item.Adapter, item.Field, item.Value, configs...); err != nil {
 			return nil, err
 		}
 		if err := validateUTCTimestamp(item.IgnoredAt, "ignored pool item ignoredAt"); err != nil {
 			return nil, err
 		}
-		identity := poolIdentity(item.Adapter, item.Field, item.Value)
+		identity := poolIdentity(item.Adapter, item.Field, item.Value, configs...)
 		if _, exists := active[identity]; exists {
 			return nil, newError(ErrDuplicatePoolItem, "pool item cannot be active and ignored", item.Field)
 		}
@@ -237,14 +259,20 @@ func validatePool(pool Pool) (map[string]PoolItem, error) {
 	return byID, nil
 }
 
-func validatePresetFields(adapter AdapterName, fields FieldMap, pool map[string]PoolItem) error {
+func validatePresetFields(adapter AdapterName, fields FieldMap, pool map[string]PoolItem, configs ...Config) error {
 	supported := supportedKeys(adapter)
 	if supported == nil {
 		return newError(ErrInvalidEnvironment, "unsupported environment adapter", string(adapter))
 	}
 	for key, intent := range fields {
 		if _, ok := supported[key]; !ok {
-			return newError(ErrInvalidEnvironment, "unsupported "+string(adapter)+" environment field", key)
+			if len(configs) == 0 {
+				return newError(ErrInvalidEnvironment, "unsupported environment field", key)
+			}
+			field, registered := SettingFieldFor(configs[0], adapter, key)
+			if !registered || !field.Custom || adapter != AdapterGit {
+				return newError(ErrInvalidEnvironment, "unregistered environment field", key)
+			}
 		}
 		switch intent.Mode {
 		case ModeSet:
@@ -269,7 +297,21 @@ func validatePresetFields(adapter AdapterName, fields FieldMap, pool map[string]
 	return nil
 }
 
-func validatePoolValue(adapter AdapterName, field, value string) error {
+func validatePoolValue(adapter AdapterName, field, value string, configs ...Config) error {
+	if len(configs) > 0 {
+		definition, ok := SettingFieldFor(configs[0], adapter, field)
+		if !ok {
+			return newError(ErrInvalidEnvironment, "unregistered setting field", field)
+		}
+		if definition.Custom {
+			_, err := ValidateSettingFieldValue(definition, value)
+			return err
+		}
+	}
+	if adapter != AdapterGit && (strings.HasPrefix(field, "connection.") || adapter == AdapterClaude || adapter == AdapterAntigravity) {
+		_, err := toolPoolValue(string(adapter), field, value)
+		return err
+	}
 	intent := FieldIntent{Mode: ModeSet, Value: value}
 	switch adapter {
 	case AdapterGit:
@@ -298,7 +340,17 @@ func supportedKeys(adapter AdapterName) map[string]struct{} {
 	return result
 }
 
-func poolIdentity(adapter AdapterName, field, value string) string {
+func poolIdentity(adapter AdapterName, field, value string, configs ...Config) string {
+	if len(configs) > 0 {
+		if canonical, err := canonicalToolPoolValue(adapter, field, value, configs[0]); err == nil {
+			value = canonical
+		}
+	}
+	if (adapter == AdapterClaude || adapter == AdapterAntigravity) && oneOf(field, "env", "permissions", "hooks") {
+		if canonical, err := canonicalToolPoolValue(adapter, field, value); err == nil {
+			value = canonical
+		}
+	}
 	return string(adapter) + "\x00" + field + "\x00" + value
 }
 
@@ -440,7 +492,7 @@ func validatePresetSkills(ids []string, skills map[string]SkillResource) error {
 	return nil
 }
 
-func validateTargets(targets []ManagedTarget, presets map[string]Preset) error {
+func validateTargets(targets []ManagedTarget, presets map[string]Preset, configs ...Config) error {
 	ids := make(map[string]struct{}, len(targets))
 	paths := make(map[string]string, len(targets))
 	for _, target := range targets {
@@ -487,7 +539,11 @@ func validateTargets(targets []ManagedTarget, presets map[string]Preset) error {
 		if err := validateUTCTimestamp(target.CreatedAt, "target createdAt"); err != nil {
 			return err
 		}
-		if err := ValidateEnvironmentFields(EnvironmentFields{Git: target.Git, Codex: target.Codex}); err != nil {
+		cfg := Config{}
+		if len(configs) > 0 {
+			cfg = configs[0]
+		}
+		if err := ValidateEnvironmentFieldsForConfig(cfg, EnvironmentFields{Git: target.Git, Codex: target.Codex}); err != nil {
 			return err
 		}
 		if err := validatePresetReference(target.PresetID, presets); err != nil {

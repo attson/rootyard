@@ -11,7 +11,14 @@ type PoolRuleUsage struct {
 	Path string `json:"path"`
 }
 
+type PoolTargetUsage struct {
+	ID   string     `json:"id"`
+	Kind TargetKind `json:"kind"`
+	Path string     `json:"path"`
+}
+
 type PoolUsage struct {
+	Targets  []PoolTargetUsage `json:"targets"`
 	Presets  []PoolPresetUsage `json:"presets"`
 	Defaults bool              `json:"defaults"`
 	Rules    []PoolRuleUsage   `json:"rules"`
@@ -47,31 +54,41 @@ func PoolItemUsage(cfg Config, id string) (PoolUsage, error) {
 	if !ok {
 		return PoolUsage{}, newError(ErrPoolItemNotFound, "configuration pool item not found", id)
 	}
-	usage := PoolUsage{Presets: []PoolPresetUsage{}, Rules: []PoolRuleUsage{}}
-	presetIDs := make(map[string]struct{})
+	usage := PoolUsage{Presets: []PoolPresetUsage{}, Rules: []PoolRuleUsage{}, Targets: []PoolTargetUsage{}}
+	legacyPresets := make(map[string]bool)
+	toolPresets := make(map[string]bool)
 	for _, preset := range cfg.Presets {
 		fields := preset.Git
 		if item.Adapter == AdapterCodex {
 			fields = preset.Codex
 		}
-		intent, exists := fields[item.Field]
-		if !exists || intent.PoolItemID != id {
-			continue
+		legacy := (item.Adapter == AdapterGit || item.Adapter == AdapterCodex) && fields[item.Field].PoolItemID == id
+		tool := toolsReferencePool(preset.Tools, id)
+		legacyPresets[preset.ID], toolPresets[preset.ID] = legacy, tool
+		if legacy || tool {
+			usage.Presets = append(usage.Presets, PoolPresetUsage{ID: preset.ID, Name: preset.Name})
 		}
-		presetIDs[preset.ID] = struct{}{}
-		usage.Presets = append(usage.Presets, PoolPresetUsage{ID: preset.ID, Name: preset.Name})
 	}
-	if _, referenced := presetIDs[cfg.Defaults.PresetID]; referenced && layerDoesNotOverride(cfg.Defaults.Git, cfg.Defaults.Codex, item) {
-		usage.Defaults = true
+	uses := func(presetID string, git, codex FieldMap, tools map[string]ToolConfiguration) bool {
+		if toolsReferencePool(tools, id) {
+			return true
+		}
+		if legacyPresets[presetID] && layerDoesNotOverride(git, codex, item) {
+			return true
+		}
+		_, overridden := tools[string(item.Adapter)]
+		return toolPresets[presetID] && !overridden
 	}
+	usage.Defaults = uses(cfg.Defaults.PresetID, cfg.Defaults.Git, cfg.Defaults.Codex, cfg.Defaults.Tools)
 	for _, rule := range cfg.Rules {
-		if _, referenced := presetIDs[rule.PresetID]; !referenced {
-			continue
+		if uses(rule.PresetID, rule.Git, rule.Codex, rule.Tools) {
+			usage.Rules = append(usage.Rules, PoolRuleUsage{ID: rule.ID, Name: rule.Name, Path: rule.Path})
 		}
-		if !layerDoesNotOverride(rule.Git, rule.Codex, item) {
-			continue
+	}
+	for _, target := range cfg.Targets {
+		if uses(target.PresetID, target.Git, target.Codex, target.Tools) {
+			usage.Targets = append(usage.Targets, PoolTargetUsage{ID: target.ID, Kind: target.Kind, Path: target.Path})
 		}
-		usage.Rules = append(usage.Rules, PoolRuleUsage{ID: rule.ID, Name: rule.Name, Path: rule.Path})
 	}
 	return usage, nil
 }

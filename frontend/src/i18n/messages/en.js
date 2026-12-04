@@ -1,4 +1,47 @@
+import { launchEnvMessages } from '../../launchEnvMessages.js'
+import { toolMessages } from '../../toolMessages.js'
+
 export default {
+  skillDetails: { tabs: 'Skill details', files: 'Files', details: 'Details', description: 'Description', references: 'References' },
+  tokenEstimates: {
+      nativeHint: 'Estimated from available native Skill sources at the displayed paths. Bodies and extra files count when read; Total assumes all Skill text is loaded. Native Codex configuration is counted separately. Not per-request usage.',
+      nativeConfigHint: 'Observed non-sensitive Codex configuration, counted separately from Skills.',
+      compact: { entry: 'Entry', body: 'Body', additional: 'Extra', allRead: 'Total', config: 'Config' },
+      compactHint: 'Local estimate. Entry is the name and description; body and extra files count when read. Total assumes all text is loaded, not per-request usage.',
+      "exact": "≈ {count} tokens",
+      "title": "Token estimate",
+      "shortTitle": "Tokens",
+      "action": "Estimate tokens for {name}",
+      "entryColumn": "Entry tokens (est.)",
+      "entryHint": "Estimated Skill name and description tokens in the discovery catalog.",
+      "entry": "Skill catalog entries",
+      "body": "SKILL.md bodies (when read)",
+      "additional": "Additional text files (optional)",
+      "config": "Managed AI / MCP configuration",
+      "allRead": "All-text scenario total",
+      "scenarios": "Entries, bodies and extra files are separate loading scenarios. Additional files count only when read; this is not per-request usage.",
+      "managedScope": "Estimated from current managed presets and rules. Applied native configuration may differ. Repository source files are excluded.",
+      "unmanaged": "This scope has no managed Skill or AI configuration. No context total is measured.",
+      "skillCount": "Selected Skills: {count}",
+      "clientConfig": "Configuration by client",
+      "clientsHint": "Configuration counts describe each client separately. The all-text scenario sums this inventory; clients need not run together.",
+      "configScope": "Includes resolved AI settings and MCP text. Excludes Git identity, sensitive values, connections, launch ENV and MCP environment variables / headers.",
+      "method": "Local text heuristic ({method}); approximate, not an exact model tokenizer.",
+      "incomplete": "Incomplete estimate: some text could not be counted. Shown totals are partial.",
+      "files": "Text files counted: {text} · Files skipped: {skipped}",
+      "loading": "Estimating tokens…",
+      "pending": "…",
+      "unavailableShort": "Unavailable",
+      "unavailable": "Token estimate unavailable.",
+      "retry": "Retry estimates",
+      "stale": "Configuration changed. Retry the estimate with the current data.",
+      "unsupportedMethod": "This estimation method is unavailable.",
+      "incompleteResponse": "The estimate response is incomplete. Retry."
+  },
+  settingFields: { showValues: 'Show values', hideValues: 'Hide values', title: 'Managed fields', hint: 'Choose fields for scanning and editing. Disabling a field keeps saved resources and references. Saving does not change native configuration.', scope: 'Field scope', managed: 'Managed fields', all: 'All fields', custom: 'Custom native field', key: 'Native key', type: 'Value type', sensitive: 'Sensitive', add: 'Add field', remove: 'Remove {field}', invalidKey: 'Use a unique native key. Reserved keys and parent or child overlaps are unavailable.', types: { string: 'String', boolean: 'Boolean', number: 'Number', json: 'JSON' } },
+
+  launchEnv: launchEnvMessages.en,
+  environmentTools: toolMessages.en,
   common: { cancel: 'Cancel', save: 'Save', saving: 'Saving...', confirm: 'Confirm', close: 'Close', remove: 'Remove', reset: 'Reset', start: 'Start', stop: 'Stop', add: 'Add', edit: 'Edit', name: 'Name', restart: 'Restart', chooseFolder: 'Choose folder', retry: 'Retry', refresh: 'Refresh' },
   navigation: {
     projects: 'Projects',
@@ -157,6 +200,7 @@ export default {
   },
   projects: {
     addTitle: 'Add project',
+    adding: 'Adding…',
     editTitle: 'Edit project',
     directory: 'Project directory',
     search: 'Search projects, paths, or commands…',
@@ -602,7 +646,8 @@ export default {
       "kind": "Resource kind",
       "kinds": {
         "setting": "Settings",
-        "skill": "Skills"
+        "skill": "Skills",
+        "mcpServer": "MCP"
       },
       "name": "Name",
       "description": "Description",
@@ -614,17 +659,17 @@ export default {
       "scan": "Scan resources",
       "scanErrors": {
         "setting": "Settings scan failed: {message}",
-        "skill": "Skill scan failed: {message}"
+        "skill": "Skills / MCP scan failed: {message}"
       },
       "scanRun": {
         "progressTitle": "Scan progress",
         "resultTitle": "Scan results",
         "preparing": "Preparing the current phase",
         "processed": "{count} processed",
-        "pendingTargets": "{count} pending directory | {count} pending directories",
+        "pendingTargets": "{count} directory awaiting Skill import | {count} directories awaiting Skill import",
         "importedStatus": "Imported",
         "existingStatus": "Existing",
-        "pendingStatus": "Pending registration",
+        "pendingStatus": "Pending Skill import",
         "phaseStatus": {
           "idle": "{phase} idle",
           "pending": "{phase} pending",
@@ -668,8 +713,8 @@ export default {
         "assets": "Assets",
         "other": "Other files"
       },
-      "candidates": "Pending application scopes",
-      "register": "Register",
+      "candidates": "Directories awaiting Skill import",
+      "register": "Import selected Skills",
       "ignore": "Ignore",
       "importSkill": "Import {name}",
       "imported": "{count} imported"
@@ -701,6 +746,8 @@ export default {
       "actions": {
         "new": "Create pool item",
         "scan": "Scan local configurations",
+        "revealValue": "Show value",
+        "hideValue": "Hide value",
         "edit": "Edit pool item",
         "copy": "Copy pool item",
         "delete": "Delete pool item",
@@ -785,7 +832,7 @@ export default {
       },
       "scanDialog": {
         "advanced": "Advanced options",
-        "depth": "Maximum depth",
+        "depth": "Skills / MCP maximum depth",
         "oneTime": "One-time folder",
         "addOneTime": "Add one-time folder",
         "title": "Scan scope",
@@ -876,7 +923,7 @@ export default {
       "userNative": "User rule",
       "systemNative": "System rule",
       "legacyDefaults": "Directory defaults (legacy)",
-      "userNativeHint": "Manage Git, Codex and Skills for the current user. Choose a Preset and override individual settings below.",
+      "userNativeHint": "Manage Git, Codex, Claude Code, Antigravity CLI and Skills for the current user. Choose a Preset and override individual settings below.",
       "systemNativeHint": "Manage Git, Codex and Skills for all users. Applying requires system authorization.",
       "presetSkillsHint": "Skills come from the selected Preset. Manage its selection in Presets.",
       "noPresetSkills": "The selected Preset contains no Skills. Choose a Preset to include Skills.",
@@ -904,6 +951,11 @@ export default {
       "noPreset": "No preset"
     },
     "repositoryStatus": {
+      "viewMode": "Repository view",
+      "listView": "List view",
+      "treeView": "Directory tree",
+      "expandDirectory": "Expand {path}",
+      "collapseDirectory": "Collapse {path}",
       "configurationTypes": "Configuration types",
       "packageSkillCount": "{count} skill | {count} skills",
       "standaloneSkills": "Standalone skills",

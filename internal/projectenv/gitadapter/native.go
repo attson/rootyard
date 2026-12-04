@@ -25,13 +25,30 @@ func nativeGitCopy(data []byte) (string, func(), error) {
 	return path, cleanup, nil
 }
 func (a *Adapter) InspectNativeSettings(ctx context.Context, target projectenv.Target, data []byte, exists bool) (projectenv.Snapshot, error) {
+	return a.InspectNativeSettingsFields(ctx, target, data, exists, nil)
+}
+
+func (a *Adapter) InspectNativeSettingsFields(ctx context.Context, target projectenv.Target, data []byte, exists bool, keys []string) (projectenv.Snapshot, error) {
+	for _, key := range keys {
+		if err := projectenv.ValidateGitSettingKey(key); err != nil {
+			return projectenv.Snapshot{}, err
+		}
+	}
 	path, cleanup, err := nativeGitCopy(data)
 	if err != nil {
 		return projectenv.Snapshot{}, err
 	}
 	defer cleanup()
 	snapshot := projectenv.Snapshot{Target: target, Exists: exists, NativeContent: append([]byte(nil), data...), Values: map[string][]projectenv.OriginValue{}, Issues: []projectenv.Issue{}, Fingerprint: projectenv.NativeFileStateFingerprint(exists, 0600, data)}
-	for _, key := range projectenv.SupportedGitKeys {
+	if keys == nil {
+		stdout, stderr, err := a.runner.Run(ctx, filepath.Dir(path), "config", "--file", path, "--no-includes", "--null", "--list")
+		if err != nil {
+			return snapshot, fmt.Errorf("parse native Git configuration: %s: %w", strings.TrimSpace(stderr), err)
+		}
+		snapshot.Values = parseGitList(stdout, target, false)
+		return snapshot, nil
+	}
+	for _, key := range keys {
 		stdout, stderr, err := a.runner.Run(ctx, filepath.Dir(path), "config", "--file", path, "--no-includes", "--null", "--get-all", key)
 		if err != nil {
 			if isExitCode(err, 1) {
@@ -54,7 +71,7 @@ func (a *Adapter) BuildNativeSettings(ctx context.Context, plan projectenv.Chang
 		return nil, err
 	}
 	defer cleanup()
-	for _, key := range projectenv.SupportedGitKeys {
+	for _, key := range sortedIntentKeys(plan.Desired) {
 		intent := plan.Desired[key]
 		var args []string
 		switch intent.Mode {

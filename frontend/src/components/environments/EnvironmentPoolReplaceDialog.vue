@@ -4,11 +4,14 @@ import { RefreshCw, X } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
 import AppButton from '../ui/AppButton.vue'
 import AppIcon from '../ui/AppIcon.vue'
-import { environmentCodexKeys, environmentGitKeys, poolIdentity } from '../../projectEnvironmentUi.js'
+import { poolAdapterOptions, poolAdapterNames, poolValueIsSensitive, validToolPoolValue } from '../../toolPoolUi.js'
+import { visibleSettingFields, settingFieldFor } from '../../settingFields.js'
+import { poolIdentity } from '../../projectEnvironmentUi.js'
 
 const { t } = useI18n()
 
 const props = defineProps({
+  settingFields: { type: Array, default: undefined },
   open: { type: Boolean, default: false },
   source: { type: Object, default: null },
   usage: { type: Object, default: () => ({ presets: [], defaults: false, rules: [], total: 0 }) },
@@ -19,18 +22,23 @@ const emit = defineEmits(['save', 'close'])
 const draft = reactive({ adapter: 'git', field: 'user.name', value: '', name: '', description: '' })
 const selectedPresetIDs = ref(new Set())
 const deleteSource = ref(false)
-const fieldOptions = computed(() => draft.adapter === 'codex' ? environmentCodexKeys : environmentGitKeys)
+const revealed = ref(false)
+const sensitive = computed(() => poolValueIsSensitive(draft, props.settingFields))
+const optionsFor = (adapter) => visibleSettingFields(props.settingFields, adapter, { [props.source?.adapter === adapter ? props.source.field : '']: true }).map((field) => field.key)
+const fieldDefinition = computed(() => settingFieldFor(props.settingFields, draft.adapter, draft.field))
+const fieldOptions = computed(() => optionsFor(draft.adapter))
 const allPresetIDs = computed(() => (props.usage?.presets || []).map((preset) => preset.id))
-const canDeleteSource = computed(() => allPresetIDs.value.every((id) => selectedPresetIDs.value.has(id)))
+const canDeleteSource = computed(() => !props.usage?.directReferences && allPresetIDs.value.every((id) => selectedPresetIDs.value.has(id)))
 const valid = computed(() => Boolean(
-  props.source?.id && String(draft.value).trim() && fieldOptions.value.includes(draft.field) &&
+  props.source?.id && validToolPoolValue(draft, props.settingFields) && fieldOptions.value.includes(draft.field) &&
   poolIdentity(draft) !== poolIdentity(props.source) && (!deleteSource.value || canDeleteSource.value),
 ))
 
 function reset() {
   const source = props.source || {}
   draft.adapter = source.adapter || 'git'
-  const options = draft.adapter === 'codex' ? environmentCodexKeys : environmentGitKeys
+  revealed.value = false
+  const options = optionsFor(draft.adapter)
   draft.field = options.includes(source.field) ? source.field : options[0]
   draft.value = source.value || ''
   draft.name = source.name || ''
@@ -61,7 +69,8 @@ function submit() {
 }
 
 watch(() => [props.open, props.source], reset, { immediate: true, deep: true })
-watch(() => draft.adapter, () => {
+watch(() => [draft.adapter, draft.field], () => {
+  revealed.value = false
   if (!fieldOptions.value.includes(draft.field)) draft.field = fieldOptions.value[0]
 })
 watch(canDeleteSource, (allowed) => {
@@ -87,14 +96,14 @@ watch(deleteSource, (enabled) => {
       <div class="replace-grid">
         <label>
           <span>{{ t('environments.pool.fields.adapter') }}</span>
-          <select v-model="draft.adapter"><option value="git">{{ t('environments.fields.git') }}</option><option value="codex">{{ t('environments.fields.codex') }}</option></select>
+          <select v-model="draft.adapter"><option v-for="adapter in poolAdapterOptions" :key="adapter" :value="adapter">{{ poolAdapterNames[adapter] }}</option></select>
         </label>
         <label>
           <span>{{ t('environments.pool.fields.field') }}</span>
           <select v-model="draft.field"><option v-for="field in fieldOptions" :key="field" :value="field">{{ field }}</option></select>
         </label>
       </div>
-      <label><span>{{ t('environments.pool.fields.value') }}</span><input v-model="draft.value"></label>
+      <label><span>{{ t('environments.pool.fields.value') }}</span><span class="pool-value-input"><select v-if="fieldDefinition?.type === 'boolean' && (!sensitive || revealed)" v-model="draft.value" :aria-label="t('environments.pool.fields.value')"><option value="">{{ t('environments.fields.selectValue') }}</option><option value="true">{{ t('environments.fields.enabled') }}</option><option value="false">{{ t('environments.fields.disabled') }}</option></select><textarea v-else-if="fieldDefinition?.type === 'json' && (!sensitive || revealed)" v-model="draft.value" rows="4" spellcheck="false" :aria-label="t('environments.pool.fields.value')" /><input v-else v-model="draft.value" :type="sensitive && !revealed ? 'password' : fieldDefinition?.type === 'number' ? 'number' : 'text'" autocomplete="off" :aria-label="t('environments.pool.fields.value')"><AppButton v-if="sensitive" size="sm" :aria-label="t(revealed ? 'environments.pool.actions.hideValue' : 'environments.pool.actions.revealValue')" @click="revealed = !revealed">{{ t(revealed ? 'environments.pool.actions.hideValue' : 'environments.pool.actions.revealValue') }}</AppButton></span></label>
       <label><span>{{ t('environments.pool.fields.name') }}</span><input v-model="draft.name"></label>
       <label><span>{{ t('environments.pool.fields.description') }}</span><textarea v-model="draft.description" rows="2"></textarea></label>
       <fieldset>
@@ -109,7 +118,7 @@ watch(deleteSource, (enabled) => {
         <input v-model="deleteSource" type="checkbox" :disabled="!canDeleteSource">
         <span>{{ t('environments.pool.replace.deleteSource') }}</span>
       </label>
-      <p v-if="!canDeleteSource && usage.presets.length" class="replace-hint">{{ t('environments.pool.replace.selectAllToDelete') }}</p>
+      <p v-if="!canDeleteSource && usage.presets.length" class="replace-hint">{{ t(usage.directReferences ? 'environments.pool.errors.inUse' : 'environments.pool.replace.selectAllToDelete') }}</p>
       <footer>
         <AppButton size="sm" @click="emit('close')">{{ t('common.cancel') }}</AppButton>
         <AppButton variant="primary" size="sm" :disabled="!valid || saving" @click="submit">
@@ -122,6 +131,8 @@ watch(deleteSource, (enabled) => {
 </template>
 
 <style scoped>
+.pool-value-input { display: flex; min-width: 0; gap: var(--space-3); }
+.pool-value-input input { flex: 1; min-width: 0; }
 .replace-backdrop { position: fixed; inset: 0; z-index: 42; display: grid; place-items: center; padding: var(--space-8); background: rgba(0, 0, 0, .48); }
 .replace-dialog { width: min(580px, 100%); max-height: calc(100vh - 64px); overflow: auto; display: grid; gap: var(--space-6); padding: var(--space-8); border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow-lg); box-sizing: border-box; }
 .replace-dialog header, .replace-dialog footer { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-5); }

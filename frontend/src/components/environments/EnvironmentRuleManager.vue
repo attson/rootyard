@@ -8,6 +8,10 @@ import CodexEnvironmentFieldEditor from './CodexEnvironmentFieldEditor.vue'
 import EnvironmentFieldEditor from './EnvironmentFieldEditor.vue'
 import EnvironmentRuleApplication from './EnvironmentRuleApplication.vue'
 import EnvironmentCurrentConfiguration from './EnvironmentCurrentConfiguration.vue'
+import EnvironmentToolPresetEditor from './EnvironmentToolPresetEditor.vue'
+import EnvironmentToolApply from './EnvironmentToolApply.vue'
+import { toolNames, toolEnvironmentText } from '../../toolPresetUi.js'
+import { ClipboardSetText } from '../../../wailsjs/runtime/runtime'
 import { environmentIssueMessage, isEnvironmentStaleError, mergeCodexFields, nativeRuleFieldObservations, normalizeTargetView, ruleInheritedFields, ruleNavigationEntries, validateDefaultsDraft, validateRuleDraft } from '../../projectEnvironmentUi.js'
 
 const { t } = useI18n()
@@ -40,6 +44,15 @@ const message = ref('')
 const saveSucceeded = ref(false)
 const confirmDelete = ref(false)
 const fieldTab = ref('git')
+const toolValid = ref(true)
+const toolField = computed(() => ['claude', 'antigravity'].includes(fieldTab.value))
+const connectionField = computed(() => ['codex', 'claude', 'antigravity'].includes(fieldTab.value))
+const connectionMessage = ref('')
+watch([selectedID, fieldTab], () => { connectionMessage.value = '' })
+async function copyConnectionEnv(environment) {
+  try { await ClipboardSetText(toolEnvironmentText(environment)); connectionMessage.value = t('environmentTools.environmentCopied') }
+  catch (cause) { connectionMessage.value = String(cause) }
+}
 const rules = computed(() => props.document.config.rules || [])
 const navigationRows = computed(() => ruleNavigationEntries(props.document, props.targets))
 function selectEntry(entry) {
@@ -50,6 +63,14 @@ function selectEntry(entry) {
 }
 const presets = computed(() => props.document.config.presets || [])
 const selectedPreset = computed(() => presets.value.find((preset) => preset.id === draft.value?.presetId))
+const effectiveTools = computed(() => ({ ...selectedPreset.value?.tools, ...draft.value?.tools }))
+function updateTools(next) {
+  const tools = { ...draft.value.tools }
+  for (const [name, value] of Object.entries(next)) {
+    if (JSON.stringify(value) !== JSON.stringify(effectiveTools.value[name])) tools[name] = value
+  }
+  draft.value.tools = tools
+}
 const selectedSkills = computed(() => (selectedPreset.value?.skillIds || []).map((id) => props.document.config.resources?.skills?.find((skill) => skill.id === id)).filter(Boolean))
 const isDefaults = computed(() => selectedID.value === 'defaults')
 const builtin = computed(() => props.targets.find((view) => (view.target || view.Target)?.id === selectedID.value || (view.target || view.Target)?.ID === selectedID.value || selectedID.value === 'target_user' && (view.target || view.Target)?.kind === 'user' || selectedID.value === 'target_system' && (view.target || view.Target)?.kind === 'system'))
@@ -60,7 +81,7 @@ const nativeReading = ref(false), nativeReadError = ref('')
 let nativeReadGeneration = 0
 const nativeScope = computed(() => isBuiltin.value && builtin.value ? normalizeTargetView(builtin.value) : null)
 const nativeInspectionKey = computed(() => nativeScope.value ? JSON.stringify([nativeScope.value.target.id, nativeScope.value.locations, props.targets.map(normalizeTargetView).find(view => view.target.kind === 'system')?.target.id]) : '')
-const currentFields = computed(() => nativeInspection.value ? nativeRuleFieldObservations(nativeInspection.value, systemInspection.value) : null)
+const currentFields = computed(() => nativeInspection.value ? nativeRuleFieldObservations(nativeInspection.value, systemInspection.value, props.document.config.settingFields) : null)
 const nativeIssues = computed(() => [nativeInspection.value, systemInspection.value].flatMap(inspection => inspection?.issues || inspection?.Issues || []))
 async function readNativeConfiguration() {
   const generation = ++nativeReadGeneration
@@ -83,9 +104,9 @@ onUnmounted(() => { nativeReadGeneration++ })
 const dirty = computed(() => {
   if (isBuiltin.value) {
     const saved = builtin.value?.target || builtin.value?.Target || {}
-    return JSON.stringify([draft.value?.presetId || '', draft.value?.git || {}, draft.value?.codex || {}]) !== JSON.stringify([saved.presetId || '', saved.git || {}, saved.codex || {}])
+    return JSON.stringify([draft.value?.presetId || '', draft.value?.git || {}, draft.value?.codex || {}, draft.value?.tools || {}]) !== JSON.stringify([saved.presetId || '', saved.git || {}, saved.codex || {}, saved.tools || {}])
   }
-  if (isDefaults.value) return JSON.stringify([draft.value?.presetId || '', draft.value?.git || {}, draft.value?.codex || {}]) !== JSON.stringify([props.document.config.defaults.presetId || '', props.document.config.defaults.git || {}, props.document.config.defaults.codex || {}])
+  if (isDefaults.value) return JSON.stringify([draft.value?.presetId || '', draft.value?.git || {}, draft.value?.codex || {}, draft.value?.tools || {}]) !== JSON.stringify([props.document.config.defaults.presetId || '', props.document.config.defaults.git || {}, props.document.config.defaults.codex || {}, props.document.config.defaults.tools || {}])
   const saved = rules.value.find((rule) => rule.id === selectedID.value)
   return !saved || JSON.stringify(draft.value) !== JSON.stringify(saved)
 })
@@ -100,8 +121,8 @@ const effectiveCodex = computed(() => {
   return mergeCodexFields(inherited, draft.value.codex)
 })
 const validation = computed(() => isBuiltin.value || isDefaults.value
-  ? validateDefaultsDraft({ git: draft.value?.git || {}, codex: draft.value?.codex || {} })
-  : validateRuleDraft(draft.value || {}))
+  ? validateDefaultsDraft({ git: draft.value?.git || {}, codex: draft.value?.codex || {} }, props.document.config.settingFields)
+  : validateRuleDraft(draft.value || {}, props.document.config.settingFields))
 const saveHint = computed(() => {
   if (saving.value) return t('common.saving')
   if (validation.value.errors.name) return t('environments.rules.nameRequired')
@@ -120,6 +141,7 @@ function selectDefaults() {
     id: 'defaults', name: 'Global Defaults', presetId: props.document.config.defaults.presetId,
     git: JSON.parse(JSON.stringify(props.document.config.defaults.git || {})),
     codex: JSON.parse(JSON.stringify(props.document.config.defaults.codex || {})),
+    tools: JSON.parse(JSON.stringify(props.document.config.defaults.tools || {})),
   }
   conflict.value = false
   saveSucceeded.value = false
@@ -130,7 +152,7 @@ function selectBuiltin(id) {
   selectedID.value = id
   const view = props.targets.find((view) => (view.target || view.Target)?.id === id || id === 'target_user' && (view.target || view.Target)?.kind === 'user' || id === 'target_system' && (view.target || view.Target)?.kind === 'system')
   const target = view?.target || view?.Target || {}
-  draft.value = { id, presetId: target.presetId || '', git: JSON.parse(JSON.stringify(target.git || {})), codex: JSON.parse(JSON.stringify(target.codex || {})) }
+  draft.value = { id, presetId: target.presetId || '', git: JSON.parse(JSON.stringify(target.git || {})), codex: JSON.parse(JSON.stringify(target.codex || {})), tools: JSON.parse(JSON.stringify(target.tools || {})) }
   message.value = ''; saveSucceeded.value = false; conflict.value = false
 }
 
@@ -145,7 +167,7 @@ function selectRule(rule) {
 
 function createRule() {
   selectedID.value = ''
-  draft.value = { id: '', name: '', path: '', recursive: false, autoDiscover: false, presetId: '', git: {}, codex: {} }
+  draft.value = { id: '', name: '', path: '', recursive: false, autoDiscover: false, presetId: '', git: {}, codex: {}, tools: {} }
 }
 
 async function chooseDirectory() {
@@ -154,7 +176,7 @@ async function chooseDirectory() {
 }
 
 async function save() {
-  if (!validation.value.valid || saving.value || props.busy) return
+  if (!validation.value.valid || !toolValid.value || saving.value || props.busy) return
   saving.value = true
   conflict.value = false
   saveSucceeded.value = false
@@ -162,7 +184,7 @@ async function save() {
   try {
     if (isBuiltin.value) {
       const target = builtin.value?.target || builtin.value?.Target
-      await props.saveTarget({ id: target?.id || draft.value.id, presetId: draft.value.presetId || '', git: draft.value.git, codex: draft.value.codex })
+      await props.saveTarget({ id: target?.id || draft.value.id, presetId: draft.value.presetId || '', git: draft.value.git, codex: draft.value.codex, tools: draft.value.tools })
       saveSucceeded.value = true
       return
     }
@@ -173,6 +195,7 @@ async function save() {
         presetId: saved.config.defaults.presetId,
         git: JSON.parse(JSON.stringify(saved.config.defaults.git || {})),
         codex: JSON.parse(JSON.stringify(saved.config.defaults.codex || {})),
+        tools: JSON.parse(JSON.stringify(saved.config.defaults.tools || {})),
       }
     }
     else {
@@ -249,7 +272,7 @@ watch([nativeInspectionKey, () => props.state], readNativeConfiguration, { immed
             {{ confirmDelete ? t('environments.presets.confirmDelete') : t('environments.presets.delete') }}
           </AppButton>
           <span class="rule-save" role="group" :aria-label="t('common.save')" :aria-describedby="saveHintID" :tabindex="!validation.valid || saving ? 0 : undefined">
-            <AppButton variant="primary" size="sm" :disabled="!validation.valid || saving || busy" :aria-describedby="saveHintID" :aria-busy="saving" @click="save">
+            <AppButton variant="primary" size="sm" :disabled="!validation.valid || !toolValid || saving || busy" :aria-describedby="saveHintID" :aria-busy="saving" @click="save">
               <template #icon><AppIcon :icon="Save" :size="14" /></template>
               {{ t(saving ? 'common.saving' : 'common.save') }}
             </AppButton>
@@ -288,12 +311,13 @@ watch([nativeInspectionKey, () => props.state], readNativeConfiguration, { immed
           <option v-for="preset in presets" :key="preset.id" :value="preset.id">{{ preset.name }}</option>
         </select>
       </label>
-      <div class="field-tabs" role="tablist" :aria-label="t('environments.fields.label')">
+      <div class="field-tabs app-tabs" role="tablist" :aria-label="t('environments.fields.label')">
         <button type="button" role="tab" :aria-selected="fieldTab === 'git'" :class="{ active: fieldTab === 'git' }" @click="fieldTab = 'git'">{{ t('environments.fields.git') }}</button>
         <button type="button" role="tab" :aria-selected="fieldTab === 'codex'" :class="{ active: fieldTab === 'codex' }" @click="fieldTab = 'codex'">{{ t('environments.fields.codex') }}</button>
+        <button v-for="name in ['claude', 'antigravity']" :key="name" type="button" role="tab" :aria-selected="fieldTab === name" :class="{ active: fieldTab === name }" @click="fieldTab = name">{{ toolNames[name] }}</button>
         <button type="button" role="tab" :aria-selected="fieldTab === 'skills'" :class="{ active: fieldTab === 'skills' }" @click="fieldTab = 'skills'">{{ t('environments.targets.skills') }}</button>
       </div>
-      <section v-if="isBuiltin && inspectTargets" class="native-observation" :aria-label="t('environments.repositoryStatus.current')" :aria-busy="nativeReading">
+      <section v-if="isBuiltin && inspectTargets && !toolField" class="native-observation" :aria-label="t('environments.repositoryStatus.current')" :aria-busy="nativeReading">
         <div class="native-observation-heading">
           <span>{{ t('environments.rules.nativeCurrent') }}</span>
           <AppButton size="sm" variant="secondary" :disabled="nativeReading || busy" :aria-label="t('environments.rules.refreshCurrent')" @click="readNativeConfiguration"><template #icon><AppIcon :icon="RefreshCw" :size="14" /></template>{{ t('common.refresh') }}</AppButton>
@@ -303,8 +327,9 @@ watch([nativeInspectionKey, () => props.state], readNativeConfiguration, { immed
         <p v-if="nativeReadError" role="alert">{{ nativeReadError }}</p>
         <div v-for="(issue, index) in nativeIssues" :key="index" class="native-read-issue" role="alert">{{ environmentIssueMessage(issue, t) }}<pre v-if="issue.detail || issue.Detail">{{ issue.detail || issue.Detail }}</pre></div>
       </section>
-      <EnvironmentFieldEditor v-if="fieldTab === 'git'" v-model="draft.git" :inherited-fields="inheritedFields.git" :current-fields="isBuiltin ? currentFields?.git : null" />
+      <EnvironmentFieldEditor :setting-fields="document.config.settingFields" v-if="fieldTab === 'git'" v-model="draft.git" :inherited-fields="inheritedFields.git" :current-fields="isBuiltin ? currentFields?.git : null" />
       <CodexEnvironmentFieldEditor
+        :setting-fields="document.config.settingFields"
         v-else-if="fieldTab === 'codex'"
         v-model="draft.codex"
         :effective-fields="effectiveCodex"
@@ -312,8 +337,8 @@ watch([nativeInspectionKey, () => props.state], readNativeConfiguration, { immed
         :model-suggestions="modelSuggestions"
         :current-fields="isBuiltin ? currentFields?.codex : null"
       />
-      <section v-else class="rule-skills" :aria-label="t('environments.targets.skills')">
-        <EnvironmentCurrentConfiguration v-if="isBuiltin && nativeInspection" :inspection="nativeInspection" skills-only native-scope />
+      <section v-else-if="fieldTab === 'skills'" class="rule-skills" :aria-label="t('environments.targets.skills')">
+        <EnvironmentCurrentConfiguration v-if="isBuiltin && nativeInspection" :setting-fields="document.config.settingFields" :inspection="nativeInspection" skills-only native-scope />
         <h4 v-if="isBuiltin">{{ t('environments.rules.presetSkills') }}</h4>
         <p>{{ t('environments.rules.presetSkillsHint') }}</p>
         <ul v-if="selectedSkills.length">
@@ -321,12 +346,20 @@ watch([nativeInspectionKey, () => props.state], readNativeConfiguration, { immed
         </ul>
         <p v-else>{{ t('environments.rules.noPresetSkills') }}</p>
       </section>
-      <EnvironmentRuleApplication v-if="previewRule && rollback && draft.id" :key="selectedID" :rule-id="selectedID" :document="document" :state="state" :targets="targets" :dirty="dirty" :busy="busy || saving" :preview="previewRule" :rollback="rollback" @selection-change="$emit('invalidate-preview')" />
+      <div v-show="connectionField" class="rule-tools">
+        <p v-if="selectedPreset?.tools?.[fieldTab] && !draft.tools?.[fieldTab]" class="rule-message">{{ t('environmentTools.inheritedPreset', { name: selectedPreset.name }) }}</p>
+        <EnvironmentToolPresetEditor :setting-fields="document.config.settingFields" :key="`${selectedID}:${draft.presetId || ''}`" :model-value="effectiveTools" :fixed-tool="connectionField ? fieldTab : 'claude'" :show-mcp="toolField" launch-env-enabled connection-action-label="copyEnvironment" :servers="document.config.resources?.mcpServers || []" :pool-items="document.config.pool?.items || document.config.resources?.settings || []" @update:model-value="updateTools" @validity="toolValid = $event" @connection-env="copyConnectionEnv" />
+        <p v-if="connectionMessage" class="rule-message" role="status">{{ connectionMessage }}</p>
+        <EnvironmentToolApply v-if="toolField && draft.id" :key="`${selectedID}:${fieldTab}`" :document="document" :rule-id="selectedID" :fixed-tool="fieldTab" :disabled="dirty || !toolValid || busy || saving" />
+      </div>
+      <EnvironmentRuleApplication v-if="!toolField && previewRule && rollback && draft.id" :key="selectedID" :rule-id="selectedID" :document="document" :state="state" :targets="targets" :dirty="dirty" :busy="busy || saving" :preview="previewRule" :rollback="rollback" @selection-change="$emit('invalidate-preview')" />
     </div>
   </section>
 </template>
 
 <style scoped>
+.rule-tools { display: flex; flex-direction: column; gap: var(--space-5); min-width: 0; }
+.rule-tools :deep(.tool-apply) { padding: var(--space-6) 0; overflow: visible; }
 .rule-layout { flex: 1; width: 100%; min-width: 0; min-height: 0; overflow: hidden; display: grid; grid-template-columns: 260px minmax(0, 1fr); }
 .rule-list { padding: var(--space-6); border-right: 1px solid var(--border); overflow: auto; }
 .rule-list-heading { display: flex; align-items: center; justify-content: space-between; margin: var(--space-7) var(--space-3) var(--space-3); color: var(--text-muted); font-size: var(--fs-xs); text-transform: uppercase; }
@@ -376,10 +409,7 @@ watch([nativeInspectionKey, () => props.state], readNativeConfiguration, { immed
 .segmented button:last-child { border-right: 0; }
 .segmented button.active { background: var(--selection-bg); color: var(--selection-fg); box-shadow: inset 0 -2px var(--selection-border); font-weight: var(--fw-semibold); }
 .preset-row { display: grid; grid-template-columns: 130px minmax(180px, 320px); align-items: center; gap: var(--space-6); padding: var(--space-6) 0; border-top: 1px solid var(--border); }
-.field-tabs { width: fit-content; display: flex; margin: var(--space-5) 0; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; }
-.field-tabs button { min-width: 72px; height: 28px; border: 0; border-right: 1px solid var(--border); background: transparent; color: var(--text-muted); cursor: pointer; }
-.field-tabs button:last-child { border-right: 0; }
-.field-tabs button.active { background: var(--selection-bg); color: var(--selection-fg); box-shadow: inset 0 -2px var(--selection-border); font-weight: var(--fw-semibold); }
+.field-tabs { width: fit-content; max-width: 100%; margin: var(--space-5) 0; border-bottom: 1px solid var(--border); }
 .conflict-banner, .rule-message { margin-top: var(--space-5); padding: var(--space-4) var(--space-5); border-left: 2px solid var(--warning); color: var(--text-secondary); }
 @media (max-width: 820px) { .rule-layout { grid-template-columns: 200px minmax(0, 1fr); } .rule-heading { align-items: stretch; flex-direction: column; } .rule-actions { justify-content: flex-end; } }
 </style>

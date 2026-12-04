@@ -23,7 +23,7 @@ type poolCandidate struct {
 	Value   string
 }
 
-func (s *Service) collectPoolCandidates(ctx context.Context, repos []RepositoryCandidate) ([]poolCandidate, []Issue) {
+func (s *Service) collectPoolCandidates(ctx context.Context, repos []RepositoryCandidate, configs ...Config) ([]poolCandidate, []Issue) {
 	ordered := append([]RepositoryCandidate(nil), repos...)
 	sort.Slice(ordered, func(i, j int) bool { return ordered[i].Path < ordered[j].Path })
 	candidates := make([]poolCandidate, 0)
@@ -33,7 +33,7 @@ func (s *Service) collectPoolCandidates(ctx context.Context, repos []RepositoryC
 		if !ok {
 			continue
 		}
-		snapshot, err := inspector.InspectPoolDefaults(ctx)
+		snapshot, err := s.inspectPoolDefaults(ctx, adapter, inspector)
 		if err != nil {
 			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 				return candidates, warnings
@@ -41,7 +41,7 @@ func (s *Service) collectPoolCandidates(ctx context.Context, repos []RepositoryC
 			warnings = append(warnings, poolScanIssue("", AdapterName(adapter.Name()), "inspect global environment configuration", "", err))
 			continue
 		}
-		extracted, invalid := snapshotPoolCandidates(AdapterName(adapter.Name()), snapshot)
+		extracted, invalid := snapshotPoolCandidates(AdapterName(adapter.Name()), snapshot, configs...)
 		candidates = append(candidates, extracted...)
 		warnings = append(warnings, invalid...)
 	}
@@ -54,7 +54,7 @@ func (s *Service) collectPoolCandidates(ctx context.Context, repos []RepositoryC
 			if adapterName != AdapterGit && adapterName != AdapterCodex {
 				continue
 			}
-			snapshot, operation, err := inspectPoolRepository(ctx, adapter, repo.Path)
+			snapshot, operation, err := s.inspectPoolRepository(ctx, adapter, repo.Path)
 			if err != nil {
 				if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 					return candidates, warnings
@@ -62,7 +62,7 @@ func (s *Service) collectPoolCandidates(ctx context.Context, repos []RepositoryC
 				warnings = append(warnings, poolScanIssue(repo.Path, adapterName, operation, "", err))
 				continue
 			}
-			extracted, invalid := snapshotPoolCandidates(adapterName, snapshot)
+			extracted, invalid := snapshotPoolCandidates(adapterName, snapshot, configs...)
 			candidates = append(candidates, extracted...)
 			for _, issue := range invalid {
 				issue.Path = repo.Path
@@ -71,6 +71,10 @@ func (s *Service) collectPoolCandidates(ctx context.Context, repos []RepositoryC
 		}
 	}
 
+	return deduplicatePoolCandidates(candidates), warnings
+}
+
+func deduplicatePoolCandidates(candidates []poolCandidate) []poolCandidate {
 	sort.Slice(candidates, func(i, j int) bool {
 		return poolIdentity(candidates[i].Adapter, candidates[i].Field, candidates[i].Value) <
 			poolIdentity(candidates[j].Adapter, candidates[j].Field, candidates[j].Value)
@@ -85,7 +89,38 @@ func (s *Service) collectPoolCandidates(ctx context.Context, repos []RepositoryC
 		unique = append(unique, candidate)
 		lastIdentity = identity
 	}
-	return unique, warnings
+	return unique
+}
+
+// Codex's legacy defaults inspector predates bounded native tool reads. Keep
+// its field codec, while resolving and opening the source through the same
+// bounded, link-rejecting reader as the additional tool Settings sources.
+func (s *Service) inspectPoolDefaults(ctx context.Context, adapter Adapter, inspector PoolDefaultsInspector) (Snapshot, error) {
+	codec, ok := adapter.(NativeSettingsCodec)
+	if adapter.Name() != string(AdapterCodex) || !ok {
+		return inspector.InspectPoolDefaults(ctx)
+	}
+	return s.inspectNativeCodexPool(ctx, ManagedTarget{ID: UserTargetID, Kind: TargetUser}, codec)
+}
+
+func (s *Service) inspectPoolRepository(ctx context.Context, adapter Adapter, path string) (Snapshot, string, error) {
+	if codec, ok := adapter.(NativeSettingsCodec); adapter.Name() == string(AdapterCodex) && ok {
+		snapshot, err := s.inspectNativeCodexPool(ctx, ManagedTarget{ID: "scan", Kind: TargetDirectory, Path: path}, codec)
+		return snapshot, "inspect repository environment", err
+	}
+	return inspectPoolRepository(ctx, adapter, path)
+}
+
+func (s *Service) inspectNativeCodexPool(ctx context.Context, target ManagedTarget, codec NativeSettingsCodec) (Snapshot, error) {
+	paths, err := s.toolPaths(Config{Targets: []ManagedTarget{target}}, target.ID, "codex")
+	if err != nil {
+		return Snapshot{}, err
+	}
+	snapshot, _, err := readNativeSettings(ctx, toolNativeTarget(paths[0], "codex"))
+	if err != nil {
+		return Snapshot{}, err
+	}
+	return codec.InspectNativeSettings(ctx, snapshot.Target, snapshot.NativeContent, snapshot.Exists)
 }
 
 func inspectPoolRepository(ctx context.Context, adapter Adapter, path string) (Snapshot, string, error) {
@@ -101,7 +136,7 @@ func inspectPoolRepository(ctx context.Context, adapter Adapter, path string) (S
 	return snapshot, "inspect repository environment", err
 }
 
-func snapshotPoolCandidates(adapter AdapterName, snapshot Snapshot) ([]poolCandidate, []Issue) {
+func snapshotPoolCandidates(adapter AdapterName, snapshot Snapshot, configs ...Config) ([]poolCandidate, []Issue) {
 	supported := supportedKeys(adapter)
 	if supported == nil {
 		return nil, nil
@@ -116,16 +151,22 @@ func snapshotPoolCandidates(adapter AdapterName, snapshot Snapshot) ([]poolCandi
 	candidates := make([]poolCandidate, 0)
 	warnings := make([]Issue, 0)
 	for _, key := range keys {
+		if len(configs) > 0 {
+			field, ok := SettingFieldFor(configs[0], adapter, key)
+			if !ok || !field.Enabled {
+				continue
+			}
+		}
 		for _, origin := range snapshot.Values[key] {
 			if !origin.MainConfig {
 				continue
 			}
 			if strings.TrimSpace(origin.Value) == "" {
-				err := validatePoolValue(adapter, key, origin.Value)
+				err := validatePoolValue(adapter, key, origin.Value, configs...)
 				warnings = append(warnings, poolScanIssue("", adapter, poolCandidateValidationMessage, key, err))
 				continue
 			}
-			if err := validatePoolValue(adapter, key, origin.Value); err != nil {
+			if err := validatePoolValue(adapter, key, origin.Value, configs...); err != nil {
 				warnings = append(warnings, poolScanIssue("", adapter, poolCandidateValidationMessage, key, err))
 				continue
 			}
@@ -135,7 +176,7 @@ func snapshotPoolCandidates(adapter AdapterName, snapshot Snapshot) ([]poolCandi
 	return candidates, warnings
 }
 
-func (s *Service) importPoolCandidates(ctx context.Context, revision string, candidates []poolCandidate, warnings []Issue) (PoolImportResult, error) {
+func (s *Service) importPoolCandidates(ctx context.Context, revision string, candidates []poolCandidate, warnings []Issue, repositories []RepositoryCandidate, extraPaths ...[]string) (PoolImportResult, error) {
 	result := PoolImportResult{AddedItemIDs: []string{}, Invalid: countPoolCandidateValidationIssues(warnings)}
 	_, err := s.store.Update(ctx, revision, func(cfg *Config) error {
 		active := make(map[string]struct{}, len(cfg.Resources.Settings))
@@ -148,6 +189,9 @@ func (s *Service) importPoolCandidates(ctx context.Context, revision string, can
 		}
 		timestamp := s.now().UTC().Format(time.RFC3339Nano)
 		for _, candidate := range candidates {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			identity := poolIdentity(candidate.Adapter, candidate.Field, candidate.Value)
 			if _, ok := active[identity]; ok {
 				result.Existing++
@@ -168,7 +212,14 @@ func (s *Service) importPoolCandidates(ctx context.Context, revision string, can
 			active[identity] = struct{}{}
 			result.AddedItemIDs = append(result.AddedItemIDs, id)
 		}
-		return nil
+		paths := make([]string, 0, len(repositories))
+		for _, repository := range repositories {
+			paths = append(paths, repository.Path)
+		}
+		for _, additional := range extraPaths {
+			paths = append(paths, additional...)
+		}
+		return s.registerScanPaths(ctx, cfg, paths)
 	})
 	return result, err
 }

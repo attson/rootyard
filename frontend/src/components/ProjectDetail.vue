@@ -157,7 +157,7 @@ function onBranchChanged(data) {
         </div>
       </div>
     </div>
-    <div class="detail-tabs">
+    <div class="detail-tabs app-tabs">
       <button class="tab" :class="{ active: detailTab === 'logs' }" @click="detailTab = 'logs'">{{ t('projects.logs') }}</button>
       <button class="tab" :class="{ active: detailTab === 'files' }" @click="detailTab = 'files'">{{ t('projects.files') }}</button>
     </div>
@@ -424,28 +424,7 @@ h1 {
   }
 }
 
-.detail-tabs {
-  display: flex;
-  gap: var(--space-2);
-  padding: var(--space-4) var(--space-8) 0;
-}
-.detail-tabs .tab {
-  height: 28px;
-  padding: 0 var(--space-5);
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-muted);
-  font: inherit;
-  font-size: var(--fs-sm);
-  font-weight: var(--fw-medium);
-  cursor: pointer;
-}
-.detail-tabs .tab.active {
-  background: var(--elevated);
-  color: var(--text);
-  border-color: var(--border-strong);
-}
+.detail-tabs { padding: 0 var(--space-8); border-bottom: 1px solid var(--border); }
 .detail-tab-body {
   flex: 1;
   min-height: 0;

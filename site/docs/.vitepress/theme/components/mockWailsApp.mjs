@@ -1,4 +1,6 @@
 import { EventsEmit } from './mockWailsRuntime.mjs'
+import { builtinSettingFields, effectiveSettingFields, settingFieldFor, isCustomSettingKeyValid } from '../../../../../frontend/src/settingFields.js'
+import { estimateDemoTokens, estimateDemoAvailableTokens } from './mockTokenEstimates.mjs'
 
 const clone = (value) => JSON.parse(JSON.stringify(value))
 
@@ -303,13 +305,13 @@ export async function SaveAppSettings(settings) {
   return clone(demoSettings)
 }
 
-// Environment demo state is synthetic and stays in memory. No repositories are
-// discovered, so preview, apply, and doctor have no native work to perform.
+// Environment demo state and tool file contents stay entirely in memory.
 const demoEnvironment = {
   revision: 'demo-env-0',
   config: {
     version: 3,
     resources: {
+      mcpServers: [{ id: 'mcp-demo-context', name: 'demo-context', transport: 'http', url: 'https://context.example.test/mcp', headers: {} }],
       skills: [{ id: "skill_demo_review", name: "review", description: "Review changed code", contentHash: "a".repeat(64), artifact: "skills/skill_demo_review", files: ["SKILL.md"], createdAt: "2026-11-30T00:00:00Z" }],
       settings: [
         { id: 'pool-email', adapter: 'git', field: 'user.email', value: 'dev@acme.test', name: 'Acme work email', description: 'Shared by the Acme preset', createdAt: '2026-11-28T09:00:00Z', updatedAt: '2026-11-28T09:00:00Z' },
@@ -327,9 +329,15 @@ const demoEnvironment = {
     defaults: { presetId: 'preset-acme', git: {}, codex: {} },
     presets: [{
       id: 'preset-acme',
+      launchEnv: { NODE_ENV: 'development', PORT: '8080' },
       name: 'Acme development',
       description: 'Shared Git identity and Codex model',
       skillIds: ['skill_demo_review'],
+      tools: {
+        claude: { settings: { model: 'demo-model' }, mcpServerIds: ['mcp-demo-context'] },
+        codex: { settings: {}, mcpServerIds: ['mcp-demo-context'] },
+        antigravity: { settings: {}, mcpServerIds: ['mcp-demo-context'] },
+      },
       git: {
         'user.email': { mode: 'set', poolItemId: 'pool-email' },
         'user.name': { mode: 'set', poolItemId: 'pool-name' },
@@ -402,6 +410,7 @@ function editEnvironment(request, edit) {
   const previousID = environmentId
   try {
     edit()
+    validateDemoToolConfigurations()
   } catch (error) {
     demoEnvironment.config = previousConfig
     environmentId = previousID
@@ -426,9 +435,9 @@ function poolIdentity(item) {
 }
 
 function poolItemReferenced(id) {
-  return demoEnvironment.config.presets.some((preset) => (
-    [...Object.values(preset.git || {}), ...Object.values(preset.codex || {})]
-      .some((intent) => intent?.poolItemId === id)
+  return demoToolOwners().some((owner) => (
+    [...Object.values(owner.git || {}), ...Object.values(owner.codex || {})].some((intent) => intent?.poolItemId === id) ||
+    Object.values(owner.tools || {}).some((configuration) => Object.values(configuration.poolItemIds || {}).includes(id))
   ))
 }
 
@@ -452,6 +461,15 @@ function newPoolItem(draft) {
 }
 
 export async function GetEnvironmentDocument() { return clone(demoEnvironment) }
+export async function EstimateEnvironmentTokens(request) {
+  if (request.scope === 'available') {
+    const [inspection] = await InspectEnvironmentTargets({ targetIds: [request.targetId] })
+    return estimateDemoAvailableTokens(clone(demoEnvironment), request, inspection,
+      (skill, path) => path === 'SKILL.md' ? `---\nname: ${skill.name}\ndescription: ${skill.description}\n---\nReview the changes, inspect the relevant tests, and explain concrete findings.\n` : 'Check correctness, readability, and regression coverage.\n',
+      () => ['SKILL.md', 'references/checklist.md'])
+  }
+  return estimateDemoTokens(clone(demoEnvironment), request, (skill, path) => ReadEnvironmentSkillFile({ skillId: skill.id, path }))
+}
 export async function GetEnvironmentState() { return { version: 2, ruleScans: [], repositories: [], applicationBatches: clone(environmentApplicationBatches), targetHistory: Object.fromEntries([...environmentTargetHistory].map(([id, history]) => [id, clone(history)])) } }
 export async function SaveEnvironmentDefaults(request) {
   return editEnvironment(request, () => {
@@ -463,7 +481,11 @@ export async function SaveEnvironmentPreset(request) { return saveEnvironmentIte
 export async function SaveEnvironmentRule(request) { return saveEnvironmentItem(demoEnvironment.config.rules, request) }
 export async function SaveEnvironmentPoolItem(request) {
   return editEnvironment(request, () => {
-    const { revision, ...draft } = clone(request)
+    const { revision, ...changes } = clone(request)
+    const existing = changes.id ? demoEnvironment.config.resources.settings.find(item => item.id === changes.id) : null
+    if (changes.id && !existing) throw new Error('pool_item_not_found')
+    const draft = { ...existing, ...changes }
+    draft.value = demoCanonicalPoolValue(draft)
     const duplicate = demoEnvironment.config.resources.settings.find((item) => (
       poolIdentity(item) === poolIdentity(draft) && item.id !== draft.id
     ))
@@ -506,7 +528,7 @@ export async function IgnoreEnvironmentPoolItem(request) {
 }
 export async function RestoreIgnoredEnvironmentPoolItem(request) {
   return editEnvironment(request, () => {
-    const identity = poolIdentity(request)
+    const identity = poolIdentity({ ...request, value: demoCanonicalPoolValue(request) })
     const ignored = demoEnvironment.config.resources.ignoredSettings.find((item) => poolIdentity(item) === identity)
     if (!ignored) throw new Error('ignored_pool_item_not_found')
     demoEnvironment.config.resources.ignoredSettings = demoEnvironment.config.resources.ignoredSettings.filter((item) => poolIdentity(item) !== identity)
@@ -517,6 +539,7 @@ export async function ReplaceEnvironmentPoolItem(request) {
   return editEnvironment(request, () => {
     const source = demoEnvironment.config.resources.settings.find((item) => item.id === request.id)
     if (!source) throw new Error('pool_item_not_found')
+    request = { ...request, value: demoCanonicalPoolValue(request) }
     const identity = poolIdentity(request)
     if (identity === poolIdentity(source)) throw new Error('duplicate_pool_item')
     let target = demoEnvironment.config.resources.settings.find((item) => poolIdentity(item) === identity)
@@ -526,11 +549,27 @@ export async function ReplaceEnvironmentPoolItem(request) {
       demoEnvironment.config.resources.settings.push(target)
     }
     const selected = new Set(request.presetIds || [])
+    if (selected.size !== (request.presetIds || []).length) throw new Error('invalid_environment: duplicate preset migration')
+    for (const id of selected) {
+      const preset = demoEnvironment.config.presets.find((item) => item.id === id)
+      if (!preset || !demoOwnerReferencesPool(preset, source.id)) throw new Error('pool_reference_mismatch')
+    }
     for (const preset of demoEnvironment.config.presets) {
       if (!selected.has(preset.id)) continue
+      for (const [tool, configuration] of Object.entries(preset.tools || {})) {
+        for (const [field, id] of Object.entries(configuration.poolItemIds || {})) {
+          if (id !== source.id) continue
+          if (tool !== target.adapter || field !== target.field) throw new Error('pool_reference_mismatch')
+          configuration.poolItemIds[field] = target.id
+          demoSetToolPoolValue(configuration, target)
+        }
+      }
       for (const fields of [preset.git || {}, preset.codex || {}]) {
         for (const intent of Object.values(fields)) {
-          if (intent?.poolItemId === source.id) intent.poolItemId = target.id
+          if (intent?.poolItemId === source.id) {
+            if (source.adapter !== target.adapter || source.field !== target.field) throw new Error('pool_reference_mismatch')
+            intent.poolItemId = target.id
+          }
         }
       }
     }
@@ -571,23 +610,48 @@ export async function StartEnvironmentScan() {
   }, 0))
   return scanId
 }
-export async function StartEnvironmentPoolScan(_roots, revision) {
+function demoScanRoots(roots) {
+  return [...new Set((roots || []).map((path) => String(path).replace(/\/\.agents\/skills\/?$/, '').replace(/\/+$/, '')))]
+    .filter((path) => path.startsWith('/') && path !== '/Users/demo' && !demoEnvironment.config.targets.some((target) => target.kind !== 'directory' && target.path === path))
+}
+function registerDemoScanDirectory(path) {
+  const existing = demoEnvironment.config.targets.find((target) => target.path === path)
+  if (existing) return false
+  demoEnvironment.config.targets.push({ id: `target_demo_${++environmentId}`, kind: 'directory', path, name: path.split('/').at(-1), presetId: '', pendingSkillImport: true, createdAt: '2026-11-30T00:00:00Z' })
+  return true
+}
+export async function StartEnvironmentPoolScan(roots, revision) {
   if (revision !== demoEnvironment.revision) throw new Error('environment_stale')
   const scanId = `demo-env-pool-scan-${++environmentId}`
   environmentScans.set(scanId, setTimeout(() => {
     environmentScans.delete(scanId)
+    const paths = demoScanRoots(roots)
+    const stale = revision !== demoEnvironment.revision
+    const poolImport = { addedItemIds: [], existing: 0, ignored: 0, invalid: 0 }
+    if (!stale) {
+      const registered = paths.map(registerDemoScanDirectory).some(Boolean)
+      for (const source of [...demoScannedToolSettings, ...demoCustomScannedSettings()]) {
+        if (!settingFieldFor(demoEnvironment.config.settingFields, source.adapter, source.field)?.enabled) continue
+        const value = demoCanonicalPoolValue(source)
+        const identity = poolIdentity({ ...source, value })
+        if (demoEnvironment.config.resources.settings.some((item) => poolIdentity(item) === identity)) poolImport.existing++
+        else if (demoEnvironment.config.resources.ignoredSettings.some((item) => poolIdentity(item) === identity)) poolImport.ignored++
+        else {
+          const item = newPoolItem({ ...source, value })
+          demoEnvironment.config.resources.settings.push(item)
+          poolImport.addedItemIds.push(item.id)
+        }
+      }
+      if (registered || poolImport.addedItemIds.length) demoEnvironment.revision = `demo-env-${++environmentRevision}`
+    }
     EventsEmit('projectenv:scan-complete', {
       scanId,
+      ...(stale ? { error: 'environment_stale' } : {}),
       result: {
-        repositories: [],
+        repositories: stale ? [] : paths.map((path) => ({ path, ruleIds: [] })),
         warnings: [],
         canceled: false,
-        poolImport: {
-          addedItemIds: [],
-          existing: 0,
-          ignored: 0,
-          invalid: 0,
-        },
+        poolImport,
       },
     })
   }, 0))
@@ -598,7 +662,7 @@ export function CancelEnvironmentScan(scanId) {
   clearTimeout(environmentScans.get(scanId))
   environmentScans.delete(scanId)
   if (environmentResourceScans.delete(scanId)) {
-    EventsEmit('projectenv:scan-complete', { scanId, result: { imported: [], existing: [], candidates: [], warnings: [], canceled: true }, error: 'context canceled' })
+    EventsEmit('projectenv:scan-complete', { scanId, result: { imported: [], existing: [], candidates: [], warnings: [], mcpImported: [], mcpExisting: [], mcpWarnings: [], canceled: true }, error: 'context canceled' })
   }
   return true
 }
@@ -1109,6 +1173,7 @@ export async function UpdateEnvironmentTarget(request) {
     if (request.presetId !== undefined) target.presetId = request.presetId
     if (request.git !== undefined) target.git = clone(request.git)
     if (request.codex !== undefined) target.codex = clone(request.codex)
+    if (request.tools !== undefined) target.tools = clone(request.tools)
   })
 }
 export async function DeleteEnvironmentTarget(request) {
@@ -1128,16 +1193,66 @@ export async function StartEnvironmentResourceScan(request) {
     if (!environmentScans.has(scanId)) return
     environmentScans.delete(scanId)
     environmentResourceScans.delete(scanId)
-    const candidates = [...new Set(request.roots || [])].filter((path) => !demoEnvironment.config.targets.some((target) => target.path === path)).map((path) => ({ id: `candidate_demo_${++environmentId}`, path, capabilities: { git: false, codex: false, skills: true, available: true }, skills: [{ path: `${path}/.agents/skills/review`, name: 'review', description: 'Review changed code', contentHash: 'a'.repeat(64), files: ['SKILL.md'] }] }))
+    const mcpImported = [], mcpExisting = [], mcpWarnings = []
+    if (request.revision !== demoEnvironment.revision) {
+      EventsEmit('projectenv:scan-complete', { scanId, result: { imported: [], existing: [], candidates: [], warnings: [], mcpImported, mcpExisting, mcpWarnings, canceled: false }, error: 'environment_stale' })
+      return
+    }
+    const selected = new Set(request.targetIds || [])
+    const roots = demoScanRoots(request.roots)
+    let changed = false
+    for (const path of roots) changed = registerDemoScanDirectory(path) || changed
+    const candidates = [], imported = [], existingSkills = []
+    for (const target of demoEnvironment.config.targets) {
+      const underRoot = roots.some((root) => {
+        const relative = target.path.slice(root.length).replace(/^\//, '')
+        return (target.path === root || target.path.startsWith(`${root}/`)) && (!relative || relative.split('/').length <= (request.maxDepth || 3))
+      })
+      if (!(target.kind === 'user' && request.includeUser || target.kind === 'directory' && (selected.has(target.id) || underRoot))) continue
+      if (target.kind === 'directory') {
+        const skill = { path: `${target.path}/.agents/skills/review`, name: 'review', description: 'Review changed code', contentHash: 'a'.repeat(64), files: ['SKILL.md'] }
+        if (target.pendingSkillImport) {
+          candidates.push({ id: `candidate_demo_${++environmentId}`, path: target.path, capabilities: { git: false, codex: true, skills: true, available: true }, skills: [skill] })
+        } else {
+          const existing = demoEnvironment.config.resources.skills.find((item) => item.name === skill.name && item.contentHash === skill.contentHash)
+          if (existing && !existingSkills.some((item) => item.id === existing.id)) existingSkills.push(clone(existing))
+        }
+      }
+      for (const tool of ['codex', 'claude', 'antigravity']) {
+        const [path] = demoToolPaths(target.id, tool)
+        for (const server of demoReadMCP(path, tool)) {
+          const existing = demoEnvironment.config.resources.mcpServers.find((item) => item.name === server.name)
+          if (existing) {
+            if (!mcpImported.some((item) => item.id === existing.id) && !mcpExisting.some((item) => item.id === existing.id)) mcpExisting.push(clone(existing))
+          } else {
+            const resource = { ...clone(server), id: `mcp-demo-${++environmentId}` }
+            demoEnvironment.config.resources.mcpServers.push(resource)
+            mcpImported.push(clone(resource))
+          }
+        }
+      }
+    }
+    if (mcpImported.length || changed) demoEnvironment.revision = `demo-env-${++environmentRevision}`
     for (const candidate of candidates) environmentCandidates.set(candidate.id, clone(candidate))
-    EventsEmit('projectenv:scan-complete', { scanId, result: { imported: [], existing: [], candidates, warnings: [], canceled: false } })
+    EventsEmit('projectenv:scan-complete', { scanId, result: { imported, existing: existingSkills, candidates, warnings: [], mcpImported, mcpExisting, mcpWarnings, canceled: false } })
   }, 0))
   return scanId
 }
 export async function AcceptEnvironmentTargetCandidate(request) {
   const candidate = environmentCandidates.get(request.candidateId)
-  if (!candidate || (request.skillPaths || []).some((path) => !candidate.skills.some((skill) => skill.path === path))) throw new Error('invalid_target_candidate')
-  const document = await AddEnvironmentTarget({ revision: request.revision, path: candidate.path, name: request.name })
+  const paths = request.skillPaths || []
+  if (!candidate || new Set(paths).size !== paths.length || paths.some((path) => !candidate.skills.some((skill) => skill.path === path))) throw new Error('invalid_target_candidate')
+  const document = editEnvironment(request, () => {
+    registerDemoScanDirectory(candidate.path)
+    const target = demoEnvironment.config.targets.find((item) => item.path === candidate.path)
+    target.pendingSkillImport = false
+    for (const path of paths) {
+      const skill = candidate.skills.find((item) => item.path === path)
+      if (demoEnvironment.config.resources.skills.some((item) => item.name === skill.name && item.contentHash === skill.contentHash)) continue
+      const id = `skill_demo_${++environmentId}`
+      demoEnvironment.config.resources.skills.push({ ...clone(skill), id, artifact: `skills/${id}`, createdAt: '2026-11-30T00:00:00Z' })
+    }
+  })
   environmentCandidates.delete(request.candidateId)
   return document
 }
@@ -1180,7 +1295,17 @@ export async function InspectEnvironmentTargets(request) {
   return clone(ids.map((id) => {
     const target = demoEnvironment.config.targets.find((item) => item.id === id)
     if (!target) throw new Error('target_not_found')
-    return { targetId: id, settings: [], skills: [], skillPackages: [], issues: [] }
+    const skills = [
+      { name: 'review-changes', description: 'Review changes and report actionable findings.', scope: 'user', path: '/Users/demo/.agents/skills/review-changes' },
+      { name: 'review-changes', description: 'Review changes and report actionable findings.', scope: 'builtin', path: '/Users/demo/.codex/skills/.system/review-changes' },
+    ]
+    if (target.kind === 'directory') skills.unshift({ name: 'project-checks', description: 'Run the project checks before completing a change.', scope: 'project', path: `${target.path}/.agents/skills/project-checks` })
+    const native = adapter => ({ adapter, id: `demo:${id}:${adapter}`, configPath: `${target.path || '/Users/demo'}/${adapter === 'git' ? '.git/config' : '.codex/config.toml'}` })
+    const settings = [
+      { target: native('git'), exists: true, values: { 'user.name': [{ value: 'Demo Developer' }], 'user.email': [{ value: 'developer@example.com' }] }, blockers: [], warnings: [] },
+      { target: native('codex'), exists: true, values: { model: [{ value: 'demo-model' }] }, blockers: [], warnings: [] },
+    ]
+    return { targetId: id, settings, skills, skillPackages: [], issues: [] }
   }))
 }
 function demoTargetResult(targetId, planId, status, extra = {}) {
@@ -1266,4 +1391,472 @@ export async function ApplyEnvironmentRulePlans(request) {
 export async function RollbackEnvironmentTarget(request) {
   const previous = (environmentTargetHistory.get(request.targetId) || []).find((item) => item.applyId === request.applyId)
   return demoTargetResult(request.targetId, '', previous ? 'rolled_back' : 'blocked', { rolledBack: Boolean(previous), rollbackOf: request.applyId })
+}
+
+// Launch ENV presets are copied into the existing command editor by the real UI.
+export async function SaveEnvironmentLaunchEnvPreset(request) {
+  return editEnvironment(request, () => {
+    const name = String(request.name || '').trim()
+    const collection = demoEnvironment.config.presets
+    if (!name || /[\0\r\n]/.test(request.name) || collection.some((item) => item.id !== request.id && item.name === name)) throw new Error('invalid_environment')
+    for (const [key, value] of Object.entries(request.env || {})) {
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) || typeof value !== 'string' || /[\0\r\n]/.test(value)) throw new Error('invalid_environment')
+    }
+    const index = collection.findIndex((item) => item.id === request.id)
+    if (request.id && index < 0) throw new Error('preset_not_found')
+    const preset = { ...(collection[index] || { skillIds: [], git: {}, codex: {} }), id: request.id || `preset-env-demo-${++environmentId}`, name, launchEnv: clone(request.env || {}) }
+    if (index < 0) collection.push(preset)
+    else collection[index] = preset
+  })
+}
+export async function DeleteEnvironmentLaunchEnvPreset(request) {
+  return editEnvironment(request, () => {
+    const collection = demoEnvironment.config.presets
+    const preset = collection.find((item) => item.id === request.id && item.launchEnv != null)
+    if (!preset) throw new Error('preset_not_found')
+    preset.launchEnv = null
+  })
+}
+function validateDemoMCPServer(server) {
+  if (!/^[A-Za-z0-9_-]+$/.test(server.name || '') || JSON.stringify(server).includes('\\u0000')) throw new Error('invalid_environment')
+  if (server.transport === 'stdio') {
+    if (!server.command?.trim() || server.url || Object.keys(server.headers || {}).length) throw new Error('invalid_environment')
+  } else if (server.transport === 'http') {
+    let url
+    try { url = new URL(server.url) } catch { throw new Error('invalid_environment') }
+    if (!['http:', 'https:'].includes(url.protocol) || !url.host || url.username || url.password || server.command || server.args?.length || Object.keys(server.env || {}).length) throw new Error('invalid_environment')
+  } else throw new Error('invalid_environment')
+  for (const [key, value] of Object.entries(server.env || {})) {
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) || typeof value !== 'string' || /[\0\r\n]/.test(value)) throw new Error('invalid_environment')
+  }
+  for (const [key, value] of Object.entries(server.headers || {})) {
+    if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(key) || typeof value !== 'string' || /[\0\r\n]/.test(value)) throw new Error('invalid_environment')
+  }
+}
+export async function SaveEnvironmentMCPServer(request) {
+  return editEnvironment(request, () => {
+    const collection = demoEnvironment.config.resources.mcpServers
+    const server = clone(request.server)
+    validateDemoMCPServer(server)
+    if (collection.some((item) => item.id !== server.id && item.name === server.name)) throw new Error('invalid_environment')
+    const index = collection.findIndex((item) => item.id === server.id)
+    if (server.id && index < 0) throw new Error('resource_not_found')
+    server.id ||= `mcp-demo-${++environmentId}`
+    if (index < 0) collection.push(server)
+    else collection[index] = server
+  })
+}
+export async function DeleteEnvironmentMCPServer(revision, id) {
+  return editEnvironment({ revision }, () => {
+    if (demoToolOwners().some((owner) => Object.values(owner.tools || {}).some((tool) => tool.mcpServerIds?.includes(id)))) throw new Error('preset_in_use')
+    const collection = demoEnvironment.config.resources.mcpServers
+    if (!collection.some((item) => item.id === id)) throw new Error('resource_not_found')
+    demoEnvironment.config.resources.mcpServers = collection.filter((item) => item.id !== id)
+  })
+}
+
+// Synthetic Settings discovery never reads local files or account stores.
+const demoScannedToolSettings = [
+  { adapter: 'claude', field: 'model', value: 'demo-sonnet' },
+  { adapter: 'claude', field: 'alwaysThinkingEnabled', value: 'true' },
+  { adapter: 'claude', field: 'env', value: '{"DEMO_MODE":"synthetic"}' },
+  { adapter: 'claude', field: 'connection.token', value: 'synthetic-claude-pool-token' },
+  { adapter: 'antigravity', field: 'modelProvider', value: 'gemini' },
+  { adapter: 'antigravity', field: 'notifications', value: 'false' },
+  { adapter: 'antigravity', field: 'permissions', value: '{"allow":["read_file(*)"]}' },
+  { adapter: 'antigravity', field: 'connection.apiKey', value: 'synthetic-gemini-pool-key' },
+  { adapter: 'codex', field: 'connection.apiKey', value: 'synthetic-openai-pool-key' },
+  { adapter: 'codex', field: 'connection.baseUrl', value: 'https://api.example.test/v1' },
+]
+const demoToolPoolFields = {
+  codex: [],
+  claude: ['model', 'language', 'effortLevel', 'alwaysThinkingEnabled', 'env', 'permissions', 'hooks'],
+  antigravity: ['model', 'modelProvider', 'agentMode', 'toolPermission', 'artifactReviewPolicy', 'enableTerminalSandbox', 'allowNonWorkspaceAccess', 'notifications', 'verbosity', 'permissions'],
+}
+function demoIsToolPoolField(adapter, field) {
+  if (adapter !== 'git' && settingFieldFor(demoEnvironment.config.settingFields, adapter, field)?.custom) return true
+  return Object.hasOwn(demoToolPoolFields, adapter) && (demoToolPoolFields[adapter].includes(field) || ['connection.apiKey', 'connection.token', 'connection.baseUrl'].includes(field))
+}
+function demoPoolTypedValue(item) {
+  const definition = settingFieldFor(demoEnvironment.config.settingFields, item.adapter, item.field)
+  if (definition?.custom) return demoCustomPoolValue(definition, item.value)
+  if (['alwaysThinkingEnabled', 'enableTerminalSandbox', 'allowNonWorkspaceAccess', 'notifications'].includes(item.field)) {
+    if (!['true', 'false'].includes(item.value)) throw new Error('invalid_environment: pool boolean required')
+    return item.value === 'true'
+  }
+  if (['env', 'permissions', 'hooks'].includes(item.field)) {
+    let value
+    try { value = JSON.parse(item.value) } catch { throw new Error('invalid_environment: pool object required') }
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('invalid_environment: pool object required')
+    return value
+  }
+  return item.value
+}
+function demoCanonicalJSON(value) {
+  if (Array.isArray(value)) return value.map(demoCanonicalJSON)
+  if (value && typeof value === 'object') return Object.fromEntries(Object.keys(value).sort().map((key) => [key, demoCanonicalJSON(value[key])]))
+  return value
+}
+function demoCanonicalPoolValue(item) {
+  const definition = settingFieldFor(demoEnvironment.config.settingFields, item.adapter, item.field)
+  if (definition?.custom) { const value = demoCustomPoolValue(definition, item.value); return definition.type === 'string' ? value : definition.type === 'json' || definition.type === 'number' ? demoCanonicalRawJSON(item.value) : JSON.stringify(value) }
+  const allowsEmpty = item.adapter === 'antigravity' && ['model', 'modelProvider', 'agentMode'].includes(item.field)
+  if (typeof item.value !== 'string' || (!allowsEmpty && !item.value.trim()) || item.value.includes('\0')) throw new Error('invalid_environment: pool value required')
+  if (demoIsToolPoolField(item.adapter, item.field)) {
+    const value = demoPoolTypedValue(item)
+    if (item.field.startsWith('connection.')) validateDemoToolConnection({ [item.field.slice(11)]: value })
+    else validateDemoToolSettings(item.adapter, { [item.field]: value })
+    return typeof value === 'object' ? JSON.stringify(demoCanonicalJSON(value)) : item.value
+  }
+  const legacy = { git: ['user.name', 'user.email', 'user.signingKey', 'commit.gpgSign', 'tag.gpgSign', 'gpg.format'], codex: ['model', 'model_reasoning_effort', 'sandbox_mode', 'approval_policy', 'web_search'] }
+  if (!legacy[item.adapter]?.includes(item.field)) throw new Error('invalid_environment: unsupported pool field')
+  return item.value
+}
+function demoOwnerReferencesPool(owner, id) {
+  return [...Object.values(owner.git || {}), ...Object.values(owner.codex || {})].some((intent) => intent?.poolItemId === id) ||
+    Object.values(owner.tools || {}).some((configuration) => Object.values(configuration.poolItemIds || {}).includes(id))
+}
+function demoSetToolPoolValue(configuration, item) {
+  const value = demoPoolTypedValue(item)
+  if (item.field.startsWith('connection.')) configuration.connection = { ...configuration.connection, [item.field.slice(11)]: value }
+  else configuration.settings = { ...configuration.settings, [item.field]: value }
+}
+function demoResolveToolConfiguration(tool, source) {
+  const configuration = clone(source)
+  for (const [field, id] of Object.entries(configuration.poolItemIds || {})) {
+    const item = demoEnvironment.config.resources.settings.find((candidate) => candidate.id === id)
+    if (!item) throw new Error('pool_item_not_found')
+    if (item.adapter !== tool || item.field !== field || !demoIsToolPoolField(tool, field)) throw new Error('pool_reference_mismatch')
+    demoSetToolPoolValue(configuration, item)
+  }
+  return configuration
+}
+
+const demoToolPlans = new Map()
+const demoToolHistory = new Map()
+// This synthetic native source is readable/importable without files or network.
+const demoToolFiles = new Map([['/Users/demo/.claude.json', JSON.stringify({ mcpServers: { 'demo-native-context': { type: 'http', url: 'https://native.example.test/mcp' } } }, null, 2) + '\n']])
+const demoToolServers = new Map()
+const demoNativeCustomSettings = new Map()
+
+function demoToolOwners() {
+  return [demoEnvironment.config.defaults, ...demoEnvironment.config.presets, ...demoEnvironment.config.rules, ...demoEnvironment.config.targets]
+}
+function validateDemoToolConnection(connection) {
+  if (!connection) return
+  if (connection.apiKey && connection.token) throw new Error('invalid_environment: select either API key or token')
+  for (const value of Object.values(connection)) {
+    if (typeof value !== 'string' || /[\u0000-\u001f\u007f-\u009f]/u.test(value)) throw new Error('invalid_environment: invalid tool connection')
+  }
+  if (connection.baseUrl) {
+    let url
+    try { url = new URL(connection.baseUrl) } catch { throw new Error('invalid_environment: invalid connection URL') }
+    if (!['http:', 'https:'].includes(url.protocol) || !url.hostname || url.username || url.password) throw new Error('invalid_environment: invalid connection URL')
+  }
+}
+function validateDemoToolConfigurations() {
+  for (const owner of demoToolOwners()) {
+    for (const [name, config] of Object.entries(owner.tools || {})) {
+      if (!['codex', 'claude', 'antigravity'].includes(name)) throw new Error('invalid_environment: unsupported tool')
+      const resolved = demoResolveToolConfiguration(name, config)
+      validateDemoToolConnection(resolved.connection)
+      validateDemoToolSettings(name, resolved.settings || {})
+      const ids = config.mcpServerIds || []
+      if (new Set(ids).size !== ids.length || ids.some((id) => !demoEnvironment.config.resources.mcpServers.some((server) => server.id === id))) throw new Error('invalid_environment: missing or duplicate MCP resource')
+    }
+  }
+}
+function demoSavedToolConfiguration(request) {
+  let presetId = request.presetId || ''
+  let layer
+  if (request.ruleId) {
+    if (request.presetId) throw new Error('rule tool preview cannot select a client-supplied preset')
+    if (!ruleApplicationTargets(request.ruleId).some((target) => target.id === request.targetId)) throw new Error('tool target does not match this rule')
+    layer = request.ruleId === 'defaults' ? demoEnvironment.config.defaults : demoEnvironment.config.targets.find((target) => target.id === request.ruleId && target.kind !== 'directory') || demoEnvironment.config.rules.find((rule) => rule.id === request.ruleId)
+    presetId = layer.presetId || ''
+    if (Object.hasOwn(layer.tools || {}, request.tool)) return { config: demoResolveToolConfiguration(request.tool, layer.tools[request.tool]), presetId }
+  }
+  const config = demoEnvironment.config.presets.find((preset) => preset.id === presetId)?.tools?.[request.tool]
+  if (!config) throw new Error('saved source has no configuration for this tool')
+  return { config: demoResolveToolConfiguration(request.tool, config), presetId }
+}
+function demoToolConnectionEnvironment(tool, config) {
+  const connection = config.connection
+  validateDemoToolConnection(connection)
+  if (!connection) return undefined
+  const names = { codex: ['OPENAI_API_KEY', 'OPENAI_API_KEY', 'OPENAI_BASE_URL'], claude: ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL'], antigravity: ['GEMINI_API_KEY', '', 'GOOGLE_GEMINI_BASE_URL'] }[tool]
+  if (tool === 'antigravity') {
+    if (connection.token) throw new Error('Antigravity CLI model connections do not support an arbitrary token')
+    if (connection.apiKey && config.settings?.modelProvider !== 'gemini') throw new Error('Antigravity CLI API keys require modelProvider to be gemini')
+  }
+  const environment = {}
+  for (const [index, key] of ['apiKey', 'token', 'baseUrl'].entries()) {
+    if (connection[key]) environment[names[index]] = connection[key]
+  }
+  return Object.keys(environment).length ? environment : undefined
+}
+function validateDemoToolSettings(tool, settings) {
+  const builtin = {}
+  for (const [key, value] of Object.entries(settings)) {
+    const definition = settingFieldFor(demoEnvironment.config.settingFields, tool, key)
+    if (!definition?.custom) { builtin[key] = value; continue }
+    const raw = definition.type === 'string' ? value : JSON.stringify(value)
+    demoCustomPoolValue(definition, raw)
+  }
+  settings = builtin
+  if (tool === 'codex' && Object.keys(settings).length) throw new Error('tool settings are unsupported here')
+  if (tool === 'claude') {
+    for (const [key, value] of Object.entries(settings)) {
+      if (!demoToolPoolFields.claude.includes(key)) throw new Error('invalid_environment: unsupported Claude setting')
+      if (['model', 'language', 'effortLevel'].includes(key) && (typeof value !== 'string' || !value.trim())) throw new Error('invalid_environment: Claude string required')
+      if (key === 'alwaysThinkingEnabled' && typeof value !== 'boolean') throw new Error('invalid_environment: Claude boolean required')
+      if (['env', 'permissions', 'hooks'].includes(key) && (!value || typeof value !== 'object' || Array.isArray(value))) throw new Error('invalid_environment: Claude object required')
+      if (key === 'env' && Object.entries(value).some(([name, text]) => !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) || typeof text !== 'string' || /[\0\r\n]/.test(text))) throw new Error('invalid_environment: Claude env required')
+    }
+    return
+  }
+  if (tool !== 'antigravity') return
+  const enums = { modelProvider: ['', 'gemini'], agentMode: ['', 'accept-edits', 'auto', 'plan'], toolPermission: ['request-review', 'proceed-in-sandbox', 'always-proceed', 'strict'], artifactReviewPolicy: ['asks-for-review', 'agent-decides', 'always-proceed'], verbosity: ['high', 'medium', 'low'] }
+  for (const [key, value] of Object.entries(settings)) {
+    if (Object.hasOwn(enums, key)) {
+      if (!enums[key].includes(value)) throw new Error(`invalid_environment: invalid Antigravity CLI setting: ${key}`)
+    } else if (key === 'model') {
+      if (typeof value !== 'string' || /[\u0000-\u001f\u007f-\u009f]/u.test(value)) throw new Error('invalid_environment: invalid Antigravity CLI model')
+    } else if (['enableTerminalSandbox', 'allowNonWorkspaceAccess', 'notifications'].includes(key)) {
+      if (typeof value !== 'boolean') throw new Error(`invalid_environment: invalid Antigravity CLI setting: ${key}`)
+    } else if (key === 'permissions') {
+      if (!value || typeof value !== 'object' || Array.isArray(value) || Object.entries(value).some(([kind, rules]) => !['allow', 'ask', 'deny'].includes(kind) || !Array.isArray(rules) || rules.some((rule) => typeof rule !== 'string' || !/^(command|read_file|write_file|read_url|execute_url|mcp|unsandboxed)\(.*\)$/.test(rule) || /[\u0000-\u001f\u007f-\u009f]/u.test(rule)))) throw new Error('invalid_environment: invalid Antigravity CLI permissions')
+    } else throw new Error(`invalid_environment: unsupported Antigravity CLI setting: ${key}`)
+  }
+}
+
+function demoToolPaths(targetId, tool) {
+  if (!['codex', 'claude', 'antigravity'].includes(tool)) throw new Error('unsupported tool')
+  const target = demoEnvironment.config.targets.find((item) => item.id === targetId)
+  if (!target) throw new Error('target_not_found')
+  if (target.kind === 'system') throw new Error('system tool publication is unsupported')
+  const base = target.kind === 'user' ? '/Users/demo' : target.path
+  if (tool === 'codex') return [`${base}/.codex/config.toml`]
+  if (tool === 'antigravity') return target.kind === 'user' ? [`${base}/.gemini/config/mcp_config.json`, `${base}/.gemini/antigravity-cli/settings.json`] : [`${base}/.agents/mcp_config.json`]
+  return target.kind === 'user' ? [`${base}/.claude.json`, `${base}/.claude/settings.json`] : [`${base}/.mcp.json`, `${base}/.claude/settings.local.json`]
+}
+function demoNativeMCP(server, tool) {
+  const entry = server.transport === 'stdio' ? { command: server.command, ...(server.args?.length ? { args: server.args } : {}), ...(Object.keys(server.env || {}).length ? { env: server.env } : {}) } : { [tool === 'antigravity' ? 'serverUrl' : 'url']: server.url, ...(Object.keys(server.headers || {}).length ? { [tool === 'codex' ? 'http_headers' : 'headers']: server.headers } : {}) }
+  if (tool === 'claude') entry.type = server.transport
+  return clone(entry)
+}
+function demoToolAfterContent(path, tool, settings, servers) {
+  if (tool === 'codex') {
+    // Only generated demo tables are edited; their exact previous bytes are kept
+    // in the issued preview and archive, just like the native backend boundary.
+    const merged = new Map(demoToolServers.get(path) || [])
+    for (const server of servers) merged.set(server.name, clone(server))
+    let rootContent = (demoToolFiles.get(path) || '').split(/(?=^\[)/m)[0]
+    for (const [key, value] of Object.entries(settings)) {
+      const nativeKey = key.split('.').map(segment => JSON.stringify(segment)).join('.')
+      const lines = rootContent.split('\n').filter(line => !line.startsWith(nativeKey + ' = '))
+      rootContent = lines.filter(Boolean).join('\n') + '\n' + nativeKey + ' = ' + demoTOMLLiteral(value) + '\n'
+    }
+    return rootContent + [...merged].map(([name, server]) => {
+      const lines = [`[mcp_servers.${JSON.stringify(name)}]`]
+      for (const [key, value] of Object.entries(demoNativeMCP(server, tool))) {
+        const literal = value && typeof value === 'object' && !Array.isArray(value) ? `{ ${Object.entries(value).map(([k, v]) => `${JSON.stringify(k)} = ${JSON.stringify(v)}`).join(', ')} }` : JSON.stringify(value)
+        lines.push(`${key} = ${literal}`)
+      }
+      return lines.join('\n') + '\n'
+    }).join('\n')
+  }
+  const root = JSON.parse(demoToolFiles.get(path) || '{}')
+  for (const [key, value] of Object.entries(settings)) demoSetNativePath(root, key, clone(value))
+  if (servers.length) {
+    root.mcpServers ||= {}
+    for (const server of servers) root.mcpServers[server.name] = demoNativeMCP(server, tool)
+  }
+  return JSON.stringify(root, null, 2) + '\n'
+}
+export async function PlanEnvironmentTool(request) {
+  const plan = { id: `toolplan_demo_${++environmentId}`, revision: demoEnvironment.revision, ruleId: request.ruleId || '', targetId: request.targetId, presetId: '', tool: request.tool, files: [], blockers: [] }
+  try {
+    const paths = demoToolPaths(request.targetId, request.tool)
+    const { config, presetId } = demoSavedToolConfiguration(request)
+    plan.presetId = presetId
+    const environment = demoToolConnectionEnvironment(request.tool, config)
+    if (environment) plan.environment = environment
+    const settings = config.settings || {}
+    if (request.tool === 'antigravity' && Object.keys(settings).length && paths.length < 2) throw new Error('Antigravity CLI settings support only the current user scope')
+    validateDemoToolSettings(request.tool, settings)
+    const selected = (config.mcpServerIds || []).map((id) => {
+      const server = demoEnvironment.config.resources.mcpServers.find((item) => item.id === id)
+      if (!server) throw new Error('resource_not_found')
+      return server
+    })
+    paths.forEach((path, index) => {
+      const separateSettings = ['claude', 'antigravity'].includes(request.tool) && index === 1
+      const servers = separateSettings ? [] : selected
+      const desired = separateSettings || request.tool === 'codex' ? settings : {}
+      if (!servers.length && !Object.keys(desired).length) return
+      const beforeContent = demoToolFiles.get(path) || ''
+      plan.files.push({ path, beforeFingerprint: `demo-native:${demoToolFiles.has(path)}:${beforeContent}`, beforeExists: demoToolFiles.has(path), beforeMode: 384, beforeContent, afterContent: demoToolAfterContent(path, request.tool, desired, servers) })
+    })
+    demoToolPlans.set(plan.id, clone(plan))
+  } catch (error) {
+    plan.blockers.push({ code: 'invalid_environment', message: error.message, blocking: true })
+  }
+  return clone(plan)
+}
+export async function ApplyEnvironmentToolPlan(plan) {
+  const issued = demoToolPlans.get(plan.id)
+  if (!issued || !samePlanContent(issued, plan) || plan.blockers.length) throw new Error('stale_plan')
+  if (plan.revision !== demoEnvironment.revision) throw new Error('environment_stale')
+  if (plan.files.some((file) => file.beforeContent !== (demoToolFiles.get(file.path) || '') || file.beforeExists !== demoToolFiles.has(file.path))) throw new Error('stale_plan')
+  const result = { id: `toolapply_demo_${++environmentId}`, targetId: plan.targetId, tool: plan.tool, status: 'success', files: [] }
+  const previousSettings = plan.files.map(file => [file.path, clone(demoNativeCustomSettings.get(file.path) || null)])
+  const previousServers = plan.files.map((file) => [file.path, clone([...(demoToolServers.get(file.path) || [])])])
+  for (const file of plan.files) {
+    demoToolFiles.set(file.path, file.afterContent)
+    result.files.push({ path: file.path, status: file.beforeContent === file.afterContent ? 'unchanged' : 'success' })
+  }
+  const { config } = demoSavedToolConfiguration({ ...plan, presetId: plan.ruleId ? '' : plan.presetId })
+  for (const file of plan.files) {
+    const prior = demoNativeCustomSettings.get(file.path)?.settings || {}
+    const isSettings = plan.tool === 'codex' || file.path === demoToolPaths(plan.targetId, plan.tool)[1]
+    if (isSettings) demoNativeCustomSettings.set(file.path, { tool: plan.tool, settings: { ...prior, ...clone(config.settings || {}) } })
+    if (file.path !== demoToolPaths(plan.targetId, plan.tool)[0]) continue
+    const merged = new Map(demoToolServers.get(file.path) || [])
+    for (const id of config.mcpServerIds || []) {
+      const server = demoEnvironment.config.resources.mcpServers.find((item) => item.id === id)
+      merged.set(server.name, clone(server))
+    }
+    demoToolServers.set(file.path, merged)
+  }
+  demoToolPlans.delete(plan.id)
+  demoToolHistory.set(result.id, { ...clone(result), ruleId: plan.ruleId, presetId: plan.presetId, createdAt: new Date().toISOString(), rolledBack: false, plan: clone(plan), previousServers, previousSettings })
+  return clone(result)
+}
+export async function GetEnvironmentToolHistory(targetId, tool) {
+  return clone([...demoToolHistory.values()].filter((entry) => entry.targetId === targetId && entry.tool === tool).reverse().map(({ previousServers, previousSettings, ...entry }) => entry))
+}
+export async function RollbackEnvironmentTool(id) {
+  const entry = demoToolHistory.get(id)
+  if (!entry || entry.rolledBack) throw new Error('tool archive already rolled back or missing')
+  const paths = demoToolPaths(entry.targetId, entry.tool)
+  if (entry.plan.files.some((file) => !paths.includes(file.path) || ![file.beforeContent, file.afterContent].includes(demoToolFiles.get(file.path) || ''))) throw new Error('stale_plan')
+  const files = entry.plan.files.map((file) => {
+    if (file.beforeExists) demoToolFiles.set(file.path, file.beforeContent)
+    else demoToolFiles.delete(file.path)
+    return { path: file.path, status: 'success' }
+  })
+  for (const [path, previous] of entry.previousSettings || []) { if (previous) demoNativeCustomSettings.set(path, clone(previous)); else demoNativeCustomSettings.delete(path) }
+  for (const [path, servers] of entry.previousServers) demoToolServers.set(path, new Map(clone(servers)))
+  entry.rolledBack = true
+  return clone({ id, targetId: entry.targetId, tool: entry.tool, files, status: 'success' })
+}
+function demoReadMCP(path, tool) {
+  if (tool === 'codex') return [...(demoToolServers.get(path) || new Map()).values()]
+  return Object.entries(JSON.parse(demoToolFiles.get(path) || '{}').mcpServers || {}).map(([name, entry]) => ({ name, transport: entry.command ? 'stdio' : 'http', ...(entry.command ? { command: entry.command, args: entry.args || [], env: entry.env || {} } : { url: entry.url || entry.serverUrl, headers: entry.headers || {} }) }))
+}
+export async function ImportEnvironmentToolMCPServers(request) {
+  return editEnvironment(request, () => {
+    const [path] = demoToolPaths(request.targetId, request.tool)
+    const servers = demoReadMCP(path, request.tool)
+    for (const server of servers) {
+      if (!demoEnvironment.config.resources.mcpServers.some((item) => item.name === server.name)) demoEnvironment.config.resources.mcpServers.push({ ...clone(server), id: `mcp-demo-${++environmentId}` })
+    }
+  })
+}
+
+function demoCustomPoolValue(definition, raw) {
+  if (typeof raw !== 'string' || raw.includes('\0')) throw new Error('invalid_environment: custom setting value required')
+  if (definition.type === 'string') return raw
+  if (definition.type === 'boolean') { if (!['true', 'false'].includes(raw)) throw new Error('invalid_environment: boolean required'); return raw === 'true' }
+  let value
+  try { value = JSON.parse(raw) } catch { throw new Error('invalid_environment: JSON value required') }
+  if (definition.type === 'number' && (typeof value !== 'number' || !Number.isFinite(value))) throw new Error('invalid_environment: number required')
+  return value
+}
+function demoSetNativePath(root, path, value) {
+  const keys = path.split('.')
+  let current = root
+  for (const key of keys.slice(0, -1)) {
+    if (['__proto__', 'prototype', 'constructor'].includes(key)) throw new Error('invalid_environment: native object path')
+    if (!Object.hasOwn(current, key)) current[key] = {}
+    if (!current[key] || typeof current[key] !== 'object' || Array.isArray(current[key])) throw new Error('invalid_environment: native path crosses a scalar')
+    current = current[key]
+  }
+  if (['__proto__', 'prototype', 'constructor'].includes(keys.at(-1))) throw new Error('invalid_environment: native object path')
+  current[keys.at(-1)] = value
+}
+function demoTOMLLiteral(value) {
+  if (Array.isArray(value)) return '[' + value.map(demoTOMLLiteral).join(', ') + ']'
+  if (value && typeof value === 'object') return '{ ' + Object.entries(value).map(([key, child]) => JSON.stringify(key) + ' = ' + demoTOMLLiteral(child)).join(', ') + ' }'
+  if (value === null) throw new Error('invalid_environment: TOML cannot represent null')
+  return JSON.stringify(value)
+}
+function demoSettingFieldUsed(field) {
+  if ([...demoEnvironment.config.resources.settings, ...demoEnvironment.config.resources.ignoredSettings].some(item => item.adapter === field.adapter && item.field === field.key)) return true
+  return demoToolOwners().some(owner => Object.hasOwn(owner[field.adapter] || {}, field.key) || Object.hasOwn(owner.tools?.[field.adapter]?.settings || {}, field.key) || Object.hasOwn(owner.tools?.[field.adapter]?.poolItemIds || {}, field.key))
+}
+export async function SaveEnvironmentSettingFields(request) {
+  return editEnvironment(request, () => {
+    if (!Array.isArray(request.fields)) throw new Error('invalid_environment: setting fields required')
+    const identities = new Set()
+    for (const field of request.fields) {
+      const identity = field.adapter + '\0' + field.key
+      if (identities.has(identity)) throw new Error('invalid_environment: duplicate setting field')
+      identities.add(identity)
+      const builtin = builtinSettingFields.find(item => item.adapter === field.adapter && item.key === field.key)
+      if (builtin) {
+        if (field.custom || field.type !== builtin.type || field.sensitive !== builtin.sensitive) throw new Error('invalid_environment: immutable builtin setting field')
+      } else if (!field.custom || !['string', 'boolean', 'number', 'json'].includes(field.type) || !isCustomSettingKeyValid(field.adapter, field.key, request.fields.filter(item => item !== field))) throw new Error('invalid_environment: custom setting field')
+    }
+    const next = effectiveSettingFields(request.fields)
+    for (const old of effectiveSettingFields(demoEnvironment.config.settingFields)) {
+      if (!old.custom || !demoSettingFieldUsed(old)) continue
+      const field = next.find(item => item.adapter === old.adapter && item.key === old.key)
+      if (!field || field.type !== old.type || field.sensitive !== old.sensitive) throw new Error('pool_item_in_use: setting has saved values or references')
+    }
+    demoEnvironment.config.settingFields = clone(next)
+  })
+}
+
+function demoCustomScannedSettings() {
+  const sources = []
+  for (const { tool, settings } of demoNativeCustomSettings.values()) {
+    for (const field of effectiveSettingFields(demoEnvironment.config.settingFields)) {
+      if (field.adapter !== tool || !field.enabled || !field.custom || !Object.hasOwn(settings, field.key)) continue
+      const value = settings[field.key]
+      sources.push({ adapter: tool, field: field.key, value: field.type === 'string' ? value : JSON.stringify(demoCanonicalJSON(value)) })
+    }
+  }
+  return sources
+}
+
+// Protect numeric tokens while sorting JSON keys so metadata edits do not round
+// user-owned native values through JavaScript's floating-point number type.
+function demoCanonicalRawJSON(raw) {
+  let prefix = '__rootyard_numeric_token_'
+  while (raw.includes(prefix)) prefix += '_'
+  const tokens = []
+  const protectedText = raw.replace(/("(?:\\.|[^"\\])*")|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/g, (match, text, number) => {
+    if (text) return match
+    const marker = prefix + tokens.length
+    let value = number, sign = ''
+    if (value.startsWith('-')) { sign = '-'; value = value.slice(1) }
+    const [mantissa, exponent = '0'] = value.toLowerCase().split('e')
+    const decimal = mantissa.indexOf('.')
+    let scale = Number(exponent) - (decimal < 0 ? 0 : mantissa.length - decimal - 1)
+    if (!Number.isInteger(scale) || Math.abs(scale) > 10000) throw new Error('invalid_environment: number exponent out of range')
+    let digits = mantissa.replace('.', '').replace(/^0+/, '')
+    let canonical = '0'
+    if (digits) {
+      while (digits.endsWith('0')) { digits = digits.slice(0, -1); scale++ }
+      const point = digits.length + scale
+      canonical = sign + (scale >= 0 ? digits + '0'.repeat(scale) : point > 0 ? digits.slice(0, point) + '.' + digits.slice(point) : '0.' + '0'.repeat(-point) + digits)
+    }
+    tokens.push([JSON.stringify(marker), canonical])
+    return JSON.stringify(marker)
+  })
+  let serialized = JSON.stringify(demoCanonicalJSON(JSON.parse(protectedText)))
+  for (const [marker, number] of tokens) serialized = serialized.split(marker).join(number)
+  return serialized
 }

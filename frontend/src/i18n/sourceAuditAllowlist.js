@@ -3,13 +3,22 @@
 // e.g. "Rootyard product name", "native config key", or "shell path example".
 // Do not use regular expressions, globs, substring matching, or blanket reasons.
 export const SOURCE_AUDIT_ALLOWLIST = [
+  { file: 'components/environments/EnvironmentSettingFieldsDrawer.vue', text: 'core.autocrlf', reason: 'Literal Git native key example; keys remain unchanged in all locales.' },
+  { file: 'components/environments/EnvironmentSettingFieldsDrawer.vue', text: 'features.example', reason: 'Literal native object path example; keys remain unchanged in all locales.' },
+  { file: 'components/environments/EnvironmentToolPresetEditor.vue', text: 'gemini', reason: 'Native Antigravity modelProvider identifier required for API key activation.' },
+  { file: 'components/environments/EnvironmentMCPManager.vue', text: 'stdio', reason: 'Native MCP transport identifier.' },
+  { file: 'components/environments/EnvironmentMCPManager.vue', text: 'HTTP', reason: 'Native network protocol identifier.' },
+  { file: 'components/environments/EnvironmentMCPManager.vue', text: 'npx', reason: 'Literal executable example, not presentation copy.' },
+  { file: 'components/environments/EnvironmentMCPManager.vue', text: 'KEY=value', reason: 'Literal environment assignment syntax.' },
+  { file: 'components/environments/EnvironmentMCPManager.vue', text: 'https://example.com/mcp', reason: 'Example MCP endpoint URL.' },
+  { file: 'components/environments/EnvironmentMCPManager.vue', text: 'Authorization=Bearer ...', reason: 'Literal HTTP header assignment syntax.' },
   { file: 'App.vue', text: 'Rootyard', reason: 'Rootyard is the product display name and remains unchanged in every locale.' },
   { file: 'components/AddProjectDialog.vue', text: '/home/attson/GolandProjects/rootyard', reason: 'This literal example is a filesystem path, which remains raw in every locale.' },
   { file: 'components/fileExplorer/EditorStatusBar.vue', text: 'UTF-8', reason: 'UTF-8 is the native document encoding identifier and remains unchanged in every locale.' },
   { file: 'components/environments/EnvironmentPoolScanDialog.vue', text: 'message', reason: 'Native scan warning field key used to display the original backend-provided diagnostic message.' },
   { file: 'components/environments/EnvironmentPoolScanDialog.vue', text: 'adapter', reason: 'Native scanned-setting adapter identifier displayed unchanged so users can identify the discovered setting.' },
+  { file: 'components/environments/EnvironmentPoolScanDialog.vue', text: 'transport', reason: 'Native MCP transport field key; its protocol identifier remains unchanged in every locale.' },
   { file: 'components/environments/EnvironmentPoolScanDialog.vue', text: 'field', reason: 'Native scanned-setting field identifier displayed unchanged so users can identify the discovered setting.' },
-  { file: 'components/environments/EnvironmentPoolScanDialog.vue', text: 'value', reason: 'User-owned scanned-setting value displayed unchanged in the resource scan result preview.' },
   { file: 'components/environments/EnvironmentPoolScanDialog.vue', text: 'name', reason: 'Skill metadata name from the scanned artifact is user-owned data and remains unchanged in every locale.' },
   { file: 'components/environments/EnvironmentPoolScanDialog.vue', text: 'description', reason: 'Skill metadata description from the scanned artifact is user-owned data and remains unchanged in every locale.' },
   { file: 'components/ProjectDetail.vue', text: 'running', reason: 'Native RunStatus.State enum value checked before translating the corresponding status label.' },

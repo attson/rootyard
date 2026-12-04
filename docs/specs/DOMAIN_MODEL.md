@@ -28,7 +28,7 @@ Codex intent. Docker, files, logs, groups, environments, and updates remain in o
 | Branch | `git.Branches` | Local/remote branch list plus worktree status for one project | `internal/git/git.go` |
 | Control State | `control.State` | Runtime-only localhost control discovery for CLI/MCP | `internal/control/protocol.go` |
 | App Settings | `store.AppSettings` | Cross-project language, shell, and log typography preferences | `internal/store/model.go` |
-| Configuration Pool Item | `projectenv.PoolItem` | Deduplicated Git or Codex field value reusable through preset references | `internal/projectenv/model.go` |
+| Configuration Pool Item | `projectenv.PoolItem` | Deduplicated Git, Codex, Claude or Antigravity field value reusable through exact references | `internal/projectenv/model.go` |
 | Environment Preset | `projectenv.Preset` | Named, reusable Git and Codex field intents independent of filesystem paths | `internal/projectenv/model.go` |
 | Directory Rule | `projectenv.Rule` | Canonical directory path, match/discovery scope, optional preset, and inline overrides | `internal/projectenv/model.go` |
 | Application Scope | `projectenv.ManagedTarget` | Durable user-global, system-global, or directory location where one Preset can take effect | `internal/projectenv/model.go` |
@@ -212,11 +212,23 @@ deduplicates legacy concrete preset values, preserves IDs/references, and adds t
 It creates no separate backup; a failure before replacement preserves the original document. Launcher config and
 rebuildable state keep their independent schema versions.
 
-A **Resource** is either a **Setting** or a **Skill**. Setting identity is the exact
+A **Resource** is a **Setting**, **Skill**, or structured **MCPServer**. MCP resources are selected
+through `Preset.tools`; `Preset.launchEnv` holds an optional command-variable snapshot in the same Preset.
+Legacy top-level `LaunchEnvPreset` records migrate into Presets without overwriting existing data.
+Their detailed ownership and reference contracts are in `ENVIRONMENT_TOOLS.md`. Setting identity is the exact
 `(adapter, field, value)` tuple; ignored identities use the same tuple and cannot overlap active values.
 The compatibility Go/API name `PoolItem` and persisted `poolItemId` field remain in use for Settings.
 Setting usage is derived from Presets and their effective bindings; it is never persisted. In-use values
 cannot be deleted/ignored. Replacement migrates only explicitly selected Preset references atomically.
+Tool configurations also hold exact field-to-resource references in `poolItemIds`; cached direct values
+may coexist, but referenced values win during resolution. Defaults, rules and targets protect their inline
+references. A whole-client inline override suppresses inherited tool references. Structured tool values
+use canonical JSON identity; native discovery and typed reference rules are defined in `ENVIRONMENT_TOOLS.md`.
+Optional `settingFields` owns user-selected built-in fields and custom typed native keys for all four
+adapters. Disabling a definition preserves resources/references; used custom definitions protect their
+key, type and sensitivity. Missing registry data enables Git identity (`user.name`, `user.email`) and
+AI connection fields (`connection.apiKey`, `connection.token`, `connection.baseUrl`); other built-ins
+remain available but unchecked. Explicit saved selections take precedence.
 
 A **Skill** is an immutable, copied artifact identified by normalized name plus content hash. Metadata
 contains an opaque ID, name, description, SHA256 hash, relative artifact path, sorted file inventory and
@@ -228,6 +240,14 @@ verify all canonical bytes, executable modes and the exact file inventory agains
 edited content requires a new import. Scanning does not execute any
 Skill script. Same-name different-content artifacts coexist; a Preset cannot select conflicting native
 link names. In-use Skills cannot be removed.
+
+Token estimates are derived read-only views, not Skill metadata or configuration resources. Skill views
+separate catalog entry, body and optional additional text; scope views aggregate the selected managed
+Skill versions and resolved AI configuration. Native `available` views instead aggregate observed
+Skill paths and separately count non-sensitive native Codex settings; they require no Preset binding.
+They carry the document revision, local estimation method, completeness and skipped-file information.
+Managed projections do not assert installed state, and neither view measures actual model usage.
+Bounds, exclusions and resolution are specified in `ENVIRONMENT_TOOLS.md`.
 
 A **Skill Package** is a durable relationship over independently managed Skill resources, not a separate
 resource pool or native directory. Its stable ID is derived from an authoritative recognizer's canonical
@@ -307,13 +327,17 @@ It can select a Preset and override Setting fields inline. `AutoDiscover` author
 Legacy setting resolution expands references, applies defaults, matching rules shallowest-to-deepest,
 and request-scoped session fields. Manual scope binding bypasses these inherited layers.
 
-A resource scan imports selected supported Settings/Skills and may return **pending Application Scope
-candidates**. Candidates are session-local suggestions, not durable scopes. Explicit acceptance registers a candidate
-and imports only its checked Skills under the expected revision; dismissal makes no persistent change.
-Resource scans always include configured user-global Skill sources and every registered directory scope.
-The machine-wide source is included only when its native directory exists. Additional recorded folders are
-optional inputs, and their bounded recursive traversal defaults to depth three. Repository traversal discovers
-only repository-native `.agents/skills` directories.
+A resource scan imports supported Settings/Skills/MCP and registers discovered repositories and safe
+native-configuration directories as durable ManagedTargets in the same revision-checked publication.
+Registration preserves existing names and bindings, never creates launcher Projects, and never writes
+native configuration. New scan-created scopes carry `pendingSkillImport` across rescans and restarts;
+their Skills remain pending until explicit acceptance imports only the checked Skills and clears that
+marker. Dismissing a candidate leaves its registered directory visible without importing its Skills.
+Resource scans include configured user-global sources and every registered directory scope. User-global
+paths are not registered as directories. Additional recorded folders are optional inputs; bounded
+recursive traversal defaults to depth three. Discovery covers Git, native Codex/Claude settings, Skills
+and supported client MCP files. Unsafe links are rejected; stale, failed or canceled scans register
+nothing. Same-name MCP resources are retained with conflict warnings.
 
 A **TargetPlan** binds a config revision, target identity, effective Preset, ordered Setting plans and one
 Skill plan to a content fingerprint. It includes warnings, blockers and `authorizationRequired`. Preview

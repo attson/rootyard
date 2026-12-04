@@ -65,6 +65,9 @@ The home page demo uses `frontend/src/App.vue` in embedded mode:
 - Keep file APIs project-scoped and synthetic. Mock file paths should look realistic but remain fake.
 - Container file APIs use a separate in-memory filesystem with nested fixtures, bounded filename
   search, same-container mutations and conflict-safe duplicate naming; unsupported entries stay disabled.
+- Native configuration inspection and `scope: "available"` Token estimates share synthetic Skill paths
+  and settings, including unbound directories and same-name Skills from different scopes. Full-text
+  readers and inventories stay synthetic; credential fields never contribute to estimates.
 - Keep git branch APIs synthetic and in-memory. The demo must never run a real `git` command.
 - Keep release/update data synthetic and non-actionable.
 - `mockWailsCoverage.test.mjs` enforces "every binding the frontend imports is exported by the mock".

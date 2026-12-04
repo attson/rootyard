@@ -256,7 +256,7 @@ defineExpose({ refresh, beforeLeave })
                 <AppButton variant="secondary" size="sm" iconOnly :title="t('common.remove')" :aria-label="t('common.remove')" @click="requestRemove(selected)"><template #icon><AppIcon :icon="Trash2" :size="13" /></template></AppButton>
               </div>
             </div>
-            <div class="detail-tabs">
+            <div class="detail-tabs app-tabs">
               <button class="detail-tab" :class="{ active: detailTab === 'logs' }" @click="detailTab = 'logs'">{{ t('containers.logs') }}</button>
               <button class="detail-tab" :class="{ active: detailTab === 'files' }" @click="detailTab = 'files'">{{ t('containers.files') }}</button>
             </div>
@@ -275,8 +275,6 @@ defineExpose({ refresh, beforeLeave })
 
 <style scoped>
 .detail-tabs { display: flex; gap: var(--space-5); padding: 0 var(--space-6); border-bottom: 1px solid var(--border); }
-.detail-tab { padding: var(--space-4) var(--space-2); border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--text-subtle); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
-.detail-tab.active { color: var(--text); border-bottom-color: var(--accent); }
 .detail-body { display: flex; flex: 1; min-height: 0; flex-direction: column; }
 .panel { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .banner { margin: var(--space-7); padding: var(--space-5) var(--space-6); border: 1px solid var(--warn, #6b5a2c); background: rgba(217,164,65,.1); border-radius: var(--radius-md); color: var(--warn, #d9a441); font-size: var(--fs-sm); display: flex; align-items: center; gap: var(--space-5); }
