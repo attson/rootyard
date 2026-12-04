@@ -3,6 +3,7 @@ package projectenv
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -34,6 +35,17 @@ func noScanArtifacts(t *testing.T, s *Service) {
 	if len(entries) != 0 {
 		t.Fatalf("unpublished artifacts: %v", entries)
 	}
+}
+
+func scanCodexPlugin(t *testing.T, s *Service, marketplace, plugin, version string, skills map[string]string) string {
+	t.Helper()
+	root := filepath.Join(filepath.Dir(s.store.targetPaths.UserCodex), "plugins", "cache", marketplace, plugin, version)
+	manifest := fmt.Sprintf("{\"name\":%q,\"version\":%q,\"skills\":\"./skills\"}\n", plugin, version)
+	artifactWrite(t, root, ".codex-plugin/plugin.json", manifest, 0644)
+	for folder, name := range skills {
+		scanSkill(t, filepath.Join(root, "skills"), folder, name)
+	}
+	return root
 }
 
 // Break: treating native built-in paths as directory roots or ignoring selected targets loses scopes.
@@ -95,6 +107,140 @@ func TestResourceScanIncludesAllUserSkillSources(t *testing.T) {
 	if len(repeated.Imported) != 0 || len(repeated.Existing) != 3 || len(repeated.Candidates) != 0 {
 		t.Fatalf("repeat multi-source scan = %+v", repeated)
 	}
+}
+
+// Break: user scans that ignore enabled Codex plugins leave the resource pool
+// inconsistent with the Skills Codex can actually invoke.
+func TestResourceScanIncludesEnabledCodexPluginCurrentVersion(t *testing.T) {
+	s, doc := targetTestService(t)
+	artifactWrite(t, filepath.Dir(s.store.targetPaths.UserCodex), filepath.Base(s.store.targetPaths.UserCodex), `
+[plugins."enabled@team"]
+enabled = true
+[plugins."disabled@team"]
+enabled = false
+`, 0600)
+	scanSkill(t, s.store.targetPaths.UserSkills, "native", "native")
+	scanCodexPlugin(t, s, "team", "enabled", "0.9.0", map[string]string{"old": "old"})
+	scanCodexPlugin(t, s, "team", "enabled", "0.10.0", map[string]string{"current-folder": "current"})
+	scanCodexPlugin(t, s, "team", "disabled", "1.0.0", map[string]string{"disabled": "disabled"})
+
+	result := scanResources(t, s, ResourceScanRequest{Revision: doc.Revision, IncludeUser: true})
+	if len(result.Imported) != 2 || len(result.Existing) != 0 || len(result.Warnings) != 0 {
+		t.Fatalf("plugin scan = %+v", result)
+	}
+	resources := map[string]SkillResource{}
+	for _, resource := range result.Imported {
+		resources[resource.Name] = resource
+	}
+	if resources["native"].ID == "" || resources["current"].ID == "" || resources["old"].ID != "" || resources["disabled"].ID != "" {
+		t.Fatalf("plugin resources = %+v", resources)
+	}
+	if len(result.SkillPackages) != 1 {
+		t.Fatalf("plugin packages = %+v", result.SkillPackages)
+	}
+	pkg := result.SkillPackages[0]
+	if pkg.Source != "codex-plugin:enabled@team" || pkg.Name != "enabled" || pkg.Version != "0.10.0" || len(pkg.Members) != 1 || pkg.Members[0] != (SkillPackageMember{Name: "current", SkillID: resources["current"].ID}) {
+		t.Fatalf("enabled plugin package = %+v", pkg)
+	}
+
+	after, err := s.GetDocument(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	repeated := scanResources(t, s, ResourceScanRequest{Revision: after.Revision, IncludeUser: true})
+	if len(repeated.Imported) != 0 || len(repeated.Existing) != 2 || !reflect.DeepEqual(repeated.SkillPackages, result.SkillPackages) {
+		t.Fatalf("repeat plugin scan = %+v", repeated)
+	}
+}
+
+// Break: malformed version directories must not outrank a valid cached plugin
+// version merely because their numeric core is larger.
+func TestResourceScanIgnoresInvalidCodexPluginVersions(t *testing.T) {
+	s, doc := targetTestService(t)
+	artifactWrite(t, filepath.Dir(s.store.targetPaths.UserCodex), filepath.Base(s.store.targetPaths.UserCodex), "[plugins.\"enabled@team\"]\nenabled = true\n", 0600)
+	scanCodexPlugin(t, s, "team", "enabled", "1.0.0", map[string]string{"valid": "valid"})
+	scanCodexPlugin(t, s, "team", "enabled", "999.0.0+", map[string]string{"invalid": "invalid"})
+
+	result := scanResources(t, s, ResourceScanRequest{Revision: doc.Revision, IncludeUser: true})
+	if len(result.Imported) != 1 || result.Imported[0].Name != "valid" || len(result.SkillPackages) != 1 || result.SkillPackages[0].Version != "1.0.0" {
+		t.Fatalf("invalid plugin version selected: %+v", result)
+	}
+}
+
+func TestCodexPluginSemanticVersions(t *testing.T) {
+	for _, value := range []string{"0.0.0", "1.2.3-alpha.1+build.5", "999999999999999999999999.0.1"} {
+		if _, ok := parseCodexPluginVersion(value); !ok {
+			t.Fatalf("valid semantic version rejected: %q", value)
+		}
+	}
+	for _, value := range []string{"", "v1.2.3", "01.2.3", "1.02.3", "1.2.03", "1.2", "1.2.3-", "1.2.3-01", "1.2.3+", "1.2.3+bad_value"} {
+		if _, ok := parseCodexPluginVersion(value); ok {
+			t.Fatalf("invalid semantic version accepted: %q", value)
+		}
+	}
+
+	ordered := []string{"1.0.0-alpha", "1.0.0-alpha.1", "1.0.0-beta", "1.0.0"}
+	for index := 1; index < len(ordered); index++ {
+		left, _ := parseCodexPluginVersion(ordered[index-1])
+		right, _ := parseCodexPluginVersion(ordered[index])
+		if compareCodexPluginVersion(left, right) >= 0 {
+			t.Fatalf("semantic version order: %q must precede %q", left.raw, right.raw)
+		}
+	}
+	left, _ := parseCodexPluginVersion("1.0.0+one")
+	right, _ := parseCodexPluginVersion("1.0.0+two")
+	if compareCodexPluginVersion(left, right) != 0 {
+		t.Fatal("build metadata changed semantic version precedence")
+	}
+}
+
+// Break: a missing or malformed plugin cache must not block independent native
+// sources or another enabled plugin from being imported.
+func TestResourceScanIsolatesCodexPluginFailures(t *testing.T) {
+	s, doc := targetTestService(t)
+	artifactWrite(t, filepath.Dir(s.store.targetPaths.UserCodex), filepath.Base(s.store.targetPaths.UserCodex), `
+[plugins."missing@team"]
+enabled = true
+[plugins."broken@team"]
+enabled = true
+[plugins."valid@team"]
+enabled = true
+[plugins."escape@../team"]
+enabled = true
+`, 0600)
+	scanSkill(t, s.store.targetPaths.UserSkills, "native", "native")
+	broken := scanCodexPlugin(t, s, "team", "broken", "1.0.0", nil)
+	artifactWrite(t, broken, ".codex-plugin/plugin.json", `{"name":"other","version":"1.0.0"}`, 0644)
+	valid := scanCodexPlugin(t, s, "team", "valid", "2.0.0", map[string]string{"good": "good"})
+	artifactWrite(t, valid, ".codex-plugin/plugin.json", `{"name":"valid","version":"2.0.0"}`, 0644)
+	artifactWrite(t, filepath.Join(valid, "skills", "bad"), "SKILL.md", "invalid", 0644)
+
+	result := scanResources(t, s, ResourceScanRequest{Revision: doc.Revision, IncludeUser: true})
+	resources := map[string]bool{}
+	for _, resource := range result.Imported {
+		resources[resource.Name] = true
+	}
+	if !reflect.DeepEqual(resources, map[string]bool{"native": true, "good": true}) {
+		t.Fatalf("isolated plugin resources = %+v", result)
+	}
+	if len(result.Warnings) != 4 {
+		t.Fatalf("plugin warnings = %+v", result.Warnings)
+	}
+	if len(result.SkillPackages) != 1 || result.SkillPackages[0].Source != "codex-plugin:valid@team" || len(result.SkillPackages[0].Members) != 1 || result.SkillPackages[0].Members[0].Name != "good" {
+		t.Fatalf("valid plugin package = %+v", result.SkillPackages)
+	}
+}
+
+func TestResourceScanSkipsCodexPluginsWithoutUserScope(t *testing.T) {
+	s, doc := targetTestService(t)
+	artifactWrite(t, filepath.Dir(s.store.targetPaths.UserCodex), filepath.Base(s.store.targetPaths.UserCodex), "[plugins.\"enabled@team\"]\nenabled = true\n", 0600)
+	scanCodexPlugin(t, s, "team", "enabled", "1.0.0", map[string]string{"plugin": "plugin"})
+
+	result := scanResources(t, s, ResourceScanRequest{Revision: doc.Revision})
+	if len(result.Imported) != 0 || len(result.Existing) != 0 || len(result.SkillPackages) != 0 || len(result.Warnings) != 0 {
+		t.Fatalf("non-user plugin scan = %+v", result)
+	}
+	noScanArtifacts(t, s)
 }
 
 // Break: treating Codex's marked .system container as one Skill emits a false
