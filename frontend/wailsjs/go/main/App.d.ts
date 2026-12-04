@@ -82,6 +82,8 @@ export function GetEnvironmentDocument():Promise<projectenv.Document>;
 
 export function GetEnvironmentPoolScanRoots():Promise<Array<main.EnvironmentPoolScanRoot>>;
 
+export function GetEnvironmentSkillDiscoveryPaths():Promise<projectenv.SkillDiscoveryPathsView>;
+
 export function GetEnvironmentState():Promise<projectenv.StateDocument>;
 
 export function GetEnvironmentTargetHistory(arg1:main.EnvironmentTargetHistoryRequest):Promise<Array<projectenv.TargetApplyResult>>;
@@ -213,6 +215,8 @@ export function SaveEnvironmentPreset(arg1:projectenv.SavePresetRequest):Promise
 export function SaveEnvironmentRule(arg1:projectenv.SaveRuleRequest):Promise<projectenv.Document>;
 
 export function SaveEnvironmentSettingFields(arg1:projectenv.SaveSettingFieldsRequest):Promise<projectenv.Document>;
+
+export function SaveEnvironmentSkillDiscoveryPaths(arg1:projectenv.SaveSkillDiscoveryPathsRequest):Promise<projectenv.Document>;
 
 export function SaveGroup(arg1:store.LaunchGroup):Promise<store.LaunchGroup>;
 

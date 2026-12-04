@@ -165,14 +165,15 @@ type Rule struct {
 }
 
 type Config struct {
-	SettingFields    []SettingField    `json:"settingFields,omitempty"`
-	LaunchEnvPresets []LaunchEnvPreset `json:"launchEnvPresets,omitempty"`
-	Version          int               `json:"version"`
-	Resources        Resources         `json:"resources"`
-	Defaults         LayerConfig       `json:"defaults"`
-	Presets          []Preset          `json:"presets"`
-	Rules            []Rule            `json:"rules"`
-	Targets          []ManagedTarget   `json:"targets"`
+	SettingFields       []SettingField    `json:"settingFields,omitempty"`
+	LaunchEnvPresets    []LaunchEnvPreset `json:"launchEnvPresets,omitempty"`
+	SkillDiscoveryPaths []string          `json:"skillDiscoveryPaths,omitempty"`
+	Version             int               `json:"version"`
+	Resources           Resources         `json:"resources"`
+	Defaults            LayerConfig       `json:"defaults"`
+	Presets             []Preset          `json:"presets"`
+	Rules               []Rule            `json:"rules"`
+	Targets             []ManagedTarget   `json:"targets"`
 }
 
 type Document struct {

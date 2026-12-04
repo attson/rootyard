@@ -9,6 +9,7 @@ import * as settingFields from './settingFields.js'
 import * as dialogFocus from './dialogFocus.js'
 import * as projectEnvironmentUi from './projectEnvironmentUi.js'
 import * as skillFileBrowser from './skillFileBrowser.js'
+import * as skillDiscoveryPathsUi from './skillDiscoveryPathsUi.js'
 import * as toolPoolUi from './toolPoolUi.js'
 import * as toolPresetUi from './toolPresetUi.js'
 import * as launchEnvPresets from './launchEnvPresets.js'
@@ -24,7 +25,7 @@ function compile(name, cache = new Map()) {
   const url = new URL(`./components/${name}`, import.meta.url)
   if (cache.has(url.href)) return cache.get(url.href)
   const source = fs.readFileSync(url, 'utf8')
-  const dependencies = { vue, 'vue-i18n': { useI18n }, 'lucide-vue-next': icons, '../../tokenEstimateUi.js': tokenEstimateUi, '../../settingFields.js': settingFields, '../../dialogFocus.js': dialogFocus, '../../projectEnvironmentUi.js': projectEnvironmentUi, '../../skillFileBrowser.js': skillFileBrowser, '../../toolPoolUi.js': toolPoolUi, '../../toolPresetUi.js': toolPresetUi, '../../launchEnvPresets.js': launchEnvPresets, '../../../wailsjs/go/main/App': {}, '../../../wailsjs/runtime/runtime': { BrowserOpenURL() {} } }
+  const dependencies = { vue, 'vue-i18n': { useI18n }, 'lucide-vue-next': icons, '../../tokenEstimateUi.js': tokenEstimateUi, '../../settingFields.js': settingFields, '../../dialogFocus.js': dialogFocus, '../../projectEnvironmentUi.js': projectEnvironmentUi, '../../skillFileBrowser.js': skillFileBrowser, '../../skillDiscoveryPathsUi.js': skillDiscoveryPathsUi, '../../toolPoolUi.js': toolPoolUi, '../../toolPresetUi.js': toolPresetUi, '../../launchEnvPresets.js': launchEnvPresets, '../../../wailsjs/go/main/App': {}, '../../../wailsjs/runtime/runtime': { BrowserOpenURL() {} } }
   for (const [, path] of source.matchAll(/import \w+ from '([^']+\.vue)'/g)) dependencies[path] = compile(new URL(path, url).pathname.split('/components/')[1], cache)
   const component = compileComponent(source, dependencies); cache.set(url.href, component); return component
 }
@@ -34,7 +35,7 @@ const skillEstimate = (item, count = 123) => ({ skillId: item.id, contentHash: i
 const targetResponse = (id = 'one', revision = 'r1', more = {}) => ({ revision, method: 'local-text-v1', skills: [], target: { targetId: id, managed: true, skillCount: 1, entryTokens: 12, bodyTokens: 25, additionalTokens: 30, configTokens: 10, clients: [{ tool: 'codex', configTokens: 10 }], warnings: [], complete: true, ...more } })
 function mount(name, props) { const i18n = createI18n({ legacy: false, locale: 'en', messages: { en, 'zh-CN': zhCN } }); return { ...mountVueComponent(compile(`environments/${name}.vue`), { props, i18n }), i18n } }
 function drawerProps(extra = {}) { return { readOnly: true, view: { target: { id: 'one', kind: 'directory', name: 'One', path: '/one' }, capabilities: { available: true } }, document: documentFor(), save: async () => {}, remove: async () => {}, rollback: async () => {}, ...extra } }
-function poolProps(extra = {}) { return { saveItem: async () => {}, deleteItem: async () => {}, ignoreItem: async () => {}, restoreItem: async () => {}, replaceItem: async () => {}, savePreset: async () => {}, document: documentFor(), readSkillFile: async () => 'body', openSkillArtifact: async () => {}, loadScanRoots: async () => [], saveScanRoots: async () => {}, deleteScanRoot: async () => {}, pickScanRoot: async () => '', startScan: async () => {}, acceptCandidate: async () => {}, ...extra } }
+function poolProps(extra = {}) { return { saveItem: async () => {}, deleteItem: async () => {}, ignoreItem: async () => {}, restoreItem: async () => {}, replaceItem: async () => {}, savePreset: async () => {}, document: documentFor(), readSkillFile: async () => 'body', openSkillArtifact: async () => {}, loadScanRoots: async () => [], saveScanRoots: async () => {}, deleteScanRoot: async () => {}, pickScanRoot: async () => '', loadSkillDiscoveryPaths: async () => ({ builtInPaths: [], customPaths: [] }), saveSkillDiscoveryPaths: async () => {}, startScan: async () => {}, acceptCandidate: async () => {}, ...extra } }
 
 const observedSkill = (path = '/native/review') => ({ name: 'review', description: 'Observed native review', scope: 'user', path })
 const inspectionFor = (id = 'one', skills = [observedSkill()]) => ({ targetId: id, settings: [{ target: { adapter: 'git', configPath: '/repo/.git/config' }, values: { 'user.name': [{ value: 'Person' }] } }], skills, issues: [] })

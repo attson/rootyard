@@ -225,6 +225,38 @@ func TestRunEnvCLIScanResolveAndDiffOffline(t *testing.T) {
 	}
 }
 
+func TestRunEnvCLIResourceScanUsesPersistedSkillDiscoveryPaths(t *testing.T) {
+	dir := t.TempDir()
+	configPath := filepath.Join(dir, "config.json")
+	service := projectenv.NewService(configPath)
+	doc, err := service.GetDocument(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.SaveSkillDiscoveryPaths(context.Background(), projectenv.SaveSkillDiscoveryPathsRequest{
+		Revision: doc.Revision, Paths: []string{"tools/agent-skills"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(dir, "project")
+	skill := filepath.Join(root, "tools", "agent-skills", "release")
+	if err := os.MkdirAll(skill, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(skill, "SKILL.md"), []byte("---\nname: release\ndescription: Release project\n---\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	code, output, _ := runEnvironmentCLIForTest(t, configPath, "--json", "resource", "scan", "--root", root, "--max-depth", "1")
+	if code != 0 || !strings.Contains(output, `"name":"release"`) || decodeEnvironmentEnvelope(t, output)["ok"] != true {
+		t.Fatalf("resource scan: %d %s", code, output)
+	}
+	code, output, _ = runEnvironmentCLIForTest(t, configPath, "--json", "resource", "scan", "--root", root, "--max-depth", "7")
+	if code != 2 || !strings.Contains(output, "usage") {
+		t.Fatalf("invalid depth: %d %s", code, output)
+	}
+}
+
 func TestRunEnvCLIJSONApplyRequiresConfirmationThenYesApplies(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git is unavailable")

@@ -9,6 +9,7 @@ import { createI18n, useI18n } from 'vue-i18n'
 import * as icons from 'lucide-vue-next'
 import * as ui from './projectEnvironmentUi.js'
 import * as skillFileBrowser from './skillFileBrowser.js'
+import * as skillDiscoveryPathsUi from './skillDiscoveryPathsUi.js'
 import * as toolPoolUi from './toolPoolUi.js'
 import * as toolPresetUi from './toolPresetUi.js'
 import * as launchEnvPresets from './launchEnvPresets.js'
@@ -26,7 +27,7 @@ function compile(name, external = {}, cache = new Map()) {
   assert.ok(fs.existsSync(url), `${name} implements target workflow`)
   if (cache.has(url.href)) return cache.get(url.href)
   const source = fs.readFileSync(url, 'utf8')
-  const deps = { vue: { ...vue, Transition: { inheritAttrs: false, setup: (_, { slots }) => () => slots.default?.() } }, 'vue-i18n': { useI18n }, 'lucide-vue-next': icons, '../../settingFields.js': settingFields, '../../dialogFocus.js': dialogFocus, '../../tokenEstimateUi.js': tokenEstimateUi, '../../projectEnvironmentUi.js': ui, '../../skillFileBrowser.js': skillFileBrowser, '../../toolPresetUi.js': toolPresetUi, '../../toolPoolUi.js': toolPoolUi, '../../launchEnvPresets.js': launchEnvPresets, '../../../wailsjs/go/main/App': {}, '../../../wailsjs/runtime/runtime': { BrowserOpenURL() {} }, ...external }
+  const deps = { vue: { ...vue, Transition: { inheritAttrs: false, setup: (_, { slots }) => () => slots.default?.() } }, 'vue-i18n': { useI18n }, 'lucide-vue-next': icons, '../../settingFields.js': settingFields, '../../dialogFocus.js': dialogFocus, '../../tokenEstimateUi.js': tokenEstimateUi, '../../projectEnvironmentUi.js': ui, '../../skillFileBrowser.js': skillFileBrowser, '../../skillDiscoveryPathsUi.js': skillDiscoveryPathsUi, '../../toolPresetUi.js': toolPresetUi, '../../toolPoolUi.js': toolPoolUi, '../../launchEnvPresets.js': launchEnvPresets, '../../../wailsjs/go/main/App': {}, '../../../wailsjs/runtime/runtime': { BrowserOpenURL() {} }, ...external }
   for (const [, path] of source.matchAll(/import \w+ from '([^']+\.vue)'/g)) deps[path] = compile(new URL(path, url).pathname.split('/components/')[1], external, cache)
   const result = compileComponent(source, deps); cache.set(url.href, result); return result
 }

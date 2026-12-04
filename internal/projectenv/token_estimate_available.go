@@ -11,7 +11,8 @@ func (s *Service) estimateAvailableTokens(ctx context.Context, doc Document, tar
 	result := TokenEstimateResult{Revision: doc.Revision, Method: tokenEstimateMethod, Skills: []SkillTokenEstimate{}, AvailableSkills: []AvailableSkillTokenEstimate{}}
 	estimate := TargetTokenEstimate{TargetID: target.ID, Source: "available", Complete: true, Clients: []ClientTokenEstimate{}, Warnings: []string{}}
 	result.Target = &estimate
-	reader := newAvailableSkillReader(s.store.targetPaths, s.configuredCodexSkillSource())
+	projectPaths := projectSkillDiscoveryPaths(doc.Config)
+	reader := newAvailableSkillReader(s.store.targetPaths, s.configuredCodexSkillSource(), projectPaths)
 	skills, issues := reader.inspect(ctx, target)
 	if err := ctx.Err(); err != nil {
 		return TokenEstimateResult{}, err
@@ -73,7 +74,7 @@ func (s *Service) estimateAvailableTokens(ctx context.Context, doc Document, tar
 	}
 	// Re-observe native metadata without the per-request discovery cache. A changed
 	// catalog is incomplete, never an authoritative estimate of the displayed list.
-	latestSkills, latestIssues := newAvailableSkillReader(s.store.targetPaths, s.configuredCodexSkillSource()).inspect(ctx, target)
+	latestSkills, latestIssues := newAvailableSkillReader(s.store.targetPaths, s.configuredCodexSkillSource(), projectPaths).inspect(ctx, target)
 	if err := ctx.Err(); err != nil {
 		return TokenEstimateResult{}, err
 	}

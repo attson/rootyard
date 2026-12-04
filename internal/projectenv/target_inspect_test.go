@@ -152,6 +152,39 @@ func TestInspectTargetsRecognizesOnlySkillMetadataAndProjectAncestors(t *testing
 	}
 }
 
+func TestInspectTargetsUsesConfiguredProjectSkillDiscoveryPaths(t *testing.T) {
+	s, doc := targetTestService(t)
+	root := targetTestDirectory(t)
+	artifactWrite(t, root, ".claude/skills/claude/SKILL.md", "---\nname: claude\ndescription: Claude project Skill\n---\n", 0o644)
+	artifactWrite(t, root, "tools/agent-skills/custom/SKILL.md", "---\nname: custom\ndescription: Custom project Skill\n---\n", 0o644)
+	if err := os.Mkdir(filepath.Join(root, ".agents"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.FromSlash("../.claude/skills"), filepath.Join(root, ".agents", "skills")); err != nil {
+		t.Fatal(err)
+	}
+	var err error
+	doc, err = s.SaveSkillDiscoveryPaths(context.Background(), SaveSkillDiscoveryPathsRequest{Revision: doc.Revision, Paths: []string{"tools/agent-skills"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err = s.AddTarget(context.Background(), AddTargetRequest{Revision: doc.Revision, Path: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := s.InspectTargets(context.Background(), TargetPlanRequest{TargetIDs: []string{doc.Config.Targets[2].ID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result) != 1 || len(result[0].Issues) != 0 || len(result[0].Skills) != 2 {
+		t.Fatalf("inspection = %+v", result)
+	}
+	names := []string{result[0].Skills[0].Name, result[0].Skills[1].Name}
+	if !reflect.DeepEqual(names, []string{"claude", "custom"}) {
+		t.Fatalf("names = %#v", names)
+	}
+}
+
 func TestInspectTargetsIgnoresAbsentRootsAndReadsOnlyBoundedSkillMetadata(t *testing.T) {
 	s, _, target, _ := targetPlanFixture(t, false)
 	root := filepath.Join(s.store.targetPaths.UserSkills, "metadata-only")

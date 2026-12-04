@@ -32,6 +32,7 @@ type PendingTargetCandidate struct {
 	Path         string             `json:"path"`
 	Capabilities TargetCapabilities `json:"capabilities"`
 	Skills       []DiscoveredSkill  `json:"skills"`
+	sources      map[string]projectSkillSource
 }
 
 type ResourceScanResult struct {
@@ -78,11 +79,17 @@ func (s *Service) ScanResources(ctx context.Context, request ResourceScanRequest
 	}
 	artifacts := NewSkillArtifactStore(s.store.paths)
 	known := make(map[string]ManagedTarget, len(doc.Config.Targets))
+	directoryTargets := make(map[string]ManagedTarget, len(doc.Config.Targets))
+	projectPaths := projectSkillDiscoveryPaths(doc.Config)
 	selected := make(map[string]bool, len(request.TargetIDs))
 	for _, id := range request.TargetIDs {
 		selected[id] = true
 	}
 	for _, target := range doc.Config.Targets {
+		if target.Kind == TargetDirectory {
+			directoryTargets[target.Path] = target
+			continue
+		}
 		for _, location := range s.nativeSkillDirectories(target) {
 			known[location] = target
 		}
@@ -90,31 +97,52 @@ func (s *Service) ScanResources(ctx context.Context, request ResourceScanRequest
 	visited := map[string]bool{}
 	imports := []DiscoveredSkill{}
 	pending := []PendingTargetCandidate{}
+	pendingByRoot := map[string]int{}
 	scopePaths := []string{}
 	recognizedPackages := []recognizedSkillPackage{}
 	userSkillPaths := map[string][]string{}
 	resourcesByPath := map[string]SkillResource{}
 	discoveredByLocation := map[string][]DiscoveredSkill{}
+	projectSources := map[string]projectSkillSource{}
 	codexSkillSource := s.configuredCodexSkillSource()
 	progress := func(path string, done bool) {
 		emitScanProgress(emit, "", path, len(visited)+len(mcpScan.visited), len(result.Warnings)+len(result.MCPWarnings), done)
 	}
 	warn := func(path string, err error) { result.Warnings = append(result.Warnings, skillScanIssue(path, err)) }
-	scan := func(location, root string, userScope bool) error {
+	scan := func(location, root string, userScope bool, source *projectSkillSource) error {
 		if err := ctx.Err(); err != nil {
 			return err
+		}
+		requestedLocation := location
+		if source != nil {
+			requestedLocation = filepath.Join(source.Root, filepath.FromSlash(source.Relative))
+			resolved, err := resolveProjectSkillLocation(source.Root, source.Relative)
+			if err != nil {
+				if !errors.Is(err, os.ErrNotExist) {
+					warn(requestedLocation, err)
+				}
+				progress(requestedLocation, false)
+				return ctx.Err()
+			}
+			source.Location = resolved
+			location = resolved
 		}
 		if visited[location] {
 			return nil
 		}
 		visited[location] = true
 		knownTarget, isKnown := known[location]
-		if err := safeSkillLocation(location, root); err != nil {
-			if !errors.Is(err, os.ErrNotExist) {
-				warn(location, err)
+		if target, ok := directoryTargets[root]; root != "" && ok {
+			knownTarget, isKnown = target, true
+		}
+		if source == nil {
+			if err := safeSkillLocation(location, root); err != nil {
+				if !errors.Is(err, os.ErrNotExist) {
+					warn(location, err)
+				}
+				progress(location, false)
+				return ctx.Err()
 			}
-			progress(location, false)
-			return ctx.Err()
 		}
 		entries, err := os.ReadDir(location)
 		if err != nil {
@@ -173,7 +201,11 @@ func (s *Service) ScanResources(ctx context.Context, request ResourceScanRequest
 				continue
 			}
 			names[inspection.Name] = true
-			skills = append(skills, DiscoveredSkill{Path: candidate.path, Name: inspection.Name, Description: inspection.Description, ContentHash: inspection.ContentHash, Files: inspection.Files})
+			discovered := DiscoveredSkill{Path: candidate.path, Name: inspection.Name, Description: inspection.Description, ContentHash: inspection.ContentHash, Files: inspection.Files}
+			skills = append(skills, discovered)
+			if source != nil {
+				projectSources[candidate.path] = *source
+			}
 			if userScope {
 				userSkillPaths[inspection.Name] = append(userSkillPaths[inspection.Name], candidate.path)
 			}
@@ -195,14 +227,34 @@ func (s *Service) ScanResources(ctx context.Context, request ResourceScanRequest
 			if isKnown && !knownTarget.PendingSkillImport {
 				imports = append(imports, skills...)
 			} else {
-				id, err := s.idGenerator("candidate_")
-				if err != nil {
-					return err
+				index, exists := pendingByRoot[root]
+				if !exists {
+					id, err := s.idGenerator("candidate_")
+					if err != nil {
+						return err
+					}
+					index = len(pending)
+					pendingByRoot[root] = index
+					pending = append(pending, PendingTargetCandidate{ID: id, Path: root, Capabilities: targetCapabilities(ManagedTarget{Kind: TargetDirectory, Path: root}), Skills: []DiscoveredSkill{}, sources: map[string]projectSkillSource{}})
 				}
-				pending = append(pending, PendingTargetCandidate{ID: id, Path: root, Capabilities: targetCapabilities(ManagedTarget{Kind: TargetDirectory, Path: root}), Skills: skills})
+				pending[index].Skills = append(pending[index].Skills, skills...)
+				for _, skill := range skills {
+					if source, ok := projectSources[skill.Path]; ok {
+						pending[index].sources[skill.Path] = source
+					}
+				}
 			}
 		}
 		progress(location, false)
+		return ctx.Err()
+	}
+	scanProject := func(root string) error {
+		for _, relative := range projectPaths {
+			source := &projectSkillSource{Root: root, Relative: relative}
+			if err := scan("", root, false, source); err != nil {
+				return err
+			}
+		}
 		return ctx.Err()
 	}
 	for _, target := range doc.Config.Targets {
@@ -228,8 +280,14 @@ func (s *Service) ScanResources(ctx context.Context, request ResourceScanRequest
 		if err := mcpScan.inspect(ctx, target, progress); err != nil {
 			return fail(err)
 		}
+		if target.Kind == TargetDirectory {
+			if err := scanProject(root); err != nil {
+				return fail(err)
+			}
+			continue
+		}
 		for _, location := range s.nativeSkillDirectories(target) {
-			if err := scan(location, root, target.Kind == TargetUser); err != nil {
+			if err := scan(location, root, target.Kind == TargetUser, nil); err != nil {
 				return fail(err)
 			}
 		}
@@ -251,7 +309,7 @@ func (s *Service) ScanResources(ctx context.Context, request ResourceScanRequest
 		result.Warnings = append(result.Warnings, issues...)
 		for _, plugin := range plugins {
 			known[plugin.skillRoot] = ManagedTarget{ID: UserTargetID, Kind: TargetUser, Path: s.store.targetPaths.UserSkills}
-			if err := scan(plugin.skillRoot, "", false); err != nil {
+			if err := scan(plugin.skillRoot, "", false, nil); err != nil {
 				return fail(err)
 			}
 			for _, skill := range discoveredByLocation[plugin.skillRoot] {
@@ -282,16 +340,16 @@ func (s *Service) ScanResources(ctx context.Context, request ResourceScanRequest
 			progress(raw, false)
 			continue
 		}
-		// Detect fixed native components before resolving links. Only the selected
-		// containing target root may be resolved, as with target registration.
-		if filepath.Base(selected) == "skills" && filepath.Base(filepath.Dir(selected)) == ".agents" {
-			root, err := CanonicalRulePath(filepath.Dir(filepath.Dir(selected)))
+		// Match configured discovery suffixes before resolving links. Only the
+		// containing project root may be resolved, as with target registration.
+		if containingRoot, direct := selectedProjectRootForDiscoveryPath(selected, projectPaths); direct {
+			root, err := CanonicalRulePath(containingRoot)
 			if err != nil {
 				warn(raw, err)
 				progress(raw, false)
 				continue
 			}
-			if err := scan(filepath.Join(root, ".agents", "skills"), root, false); err != nil {
+			if err := scanProject(root); err != nil {
 				return fail(err)
 			}
 			if err := mcpScan.inspect(ctx, ManagedTarget{ID: "scan", Kind: TargetDirectory, Path: root}, progress); err != nil {
@@ -343,7 +401,7 @@ func (s *Service) ScanResources(ctx context.Context, request ResourceScanRequest
 			if err := mcpScan.inspect(ctx, ManagedTarget{ID: "scan", Kind: TargetDirectory, Path: path}, progress); err != nil {
 				return err
 			}
-			if err := scan(filepath.Join(path, ".agents", "skills"), path, false); err != nil {
+			if err := scanProject(path); err != nil {
 				return err
 			}
 			if level == depth {
@@ -378,7 +436,16 @@ func (s *Service) ScanResources(ctx context.Context, request ResourceScanRequest
 				return err
 			}
 			for _, skill := range imports {
-				if err := safeSkillLocation(filepath.Dir(skill.Path), ""); err != nil {
+				if source, ok := projectSources[skill.Path]; ok {
+					location, resolveErr := resolveProjectSkillLocation(source.Root, source.Relative)
+					if resolveErr != nil || location != source.Location {
+						if resolveErr == nil {
+							resolveErr = newError(ErrInvalidSkill, "Skill discovery location changed during scan", source.Location)
+						}
+						warn(skill.Path, resolveErr)
+						continue
+					}
+				} else if err := safeSkillLocation(filepath.Dir(skill.Path), ""); err != nil {
 					warn(skill.Path, err)
 					continue
 				}
@@ -582,6 +649,11 @@ func containsSkillResource(resources []SkillResource, id string) bool {
 }
 func clonePendingCandidate(candidate PendingTargetCandidate) PendingTargetCandidate {
 	candidate.Skills = append([]DiscoveredSkill{}, candidate.Skills...)
+	sources := candidate.sources
+	candidate.sources = make(map[string]projectSkillSource, len(sources))
+	for path, source := range sources {
+		candidate.sources[path] = source
+	}
 	for i := range candidate.Skills {
 		candidate.Skills[i].Files = append([]string{}, candidate.Skills[i].Files...)
 	}
@@ -624,9 +696,6 @@ func (s *Service) AcceptTargetCandidate(ctx context.Context, request AcceptTarge
 		if err != nil || path != candidate.Path {
 			return newError(ErrTargetUnavailable, "pending target directory changed", candidate.Path)
 		}
-		if err := safeSkillLocation(filepath.Join(path, ".agents", "skills"), path); err != nil {
-			return err
-		}
 		registered := false
 		for index, target := range cfg.Targets {
 			if target.Path == path {
@@ -639,6 +708,17 @@ func (s *Service) AcceptTargetCandidate(ctx context.Context, request AcceptTarge
 			}
 		}
 		for _, skill := range selected {
+			source, ok := candidate.sources[skill.Path]
+			if !ok {
+				return newError(ErrInvalidSkill, "pending Skill source is unavailable", skill.Path)
+			}
+			location, err := resolveProjectSkillLocation(source.Root, source.Relative)
+			if err != nil || location != source.Location {
+				if err == nil {
+					err = newError(ErrInvalidSkill, "pending Skill location changed; scan again", skill.Path)
+				}
+				return err
+			}
 			inspection, err := artifacts.Inspect(ctx, skill.Path)
 			if err != nil {
 				return err

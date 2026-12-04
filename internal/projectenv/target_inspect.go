@@ -41,7 +41,7 @@ func (s *Service) InspectTargets(ctx context.Context, request TargetPlanRequest)
 		}
 	}
 	result := make([]TargetInspection, 0, len(ids))
-	skills := newAvailableSkillReader(s.store.targetPaths, s.configuredCodexSkillSource())
+	skills := newAvailableSkillReader(s.store.targetPaths, s.configuredCodexSkillSource(), projectSkillDiscoveryPaths(doc.Config))
 	for _, id := range dedupeStrings(ids) {
 		if err := ctx.Err(); err != nil {
 			return nil, err

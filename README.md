@@ -85,6 +85,7 @@ Codex、Claude Code、Antigravity（agy）的用户配置与所选目录配置�
 ```bash
 rootyard env preset list
 rootyard env scan
+rootyard env resource scan --root /path/to/project
 rootyard env diff /path/to/repository
 rootyard env apply /path/to/repository          # 交互确认
 rootyard env apply /path/to/repository --yes    # 自动化中的显式确认

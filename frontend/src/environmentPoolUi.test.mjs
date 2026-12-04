@@ -9,6 +9,7 @@ import { createI18n, useI18n } from 'vue-i18n'
 import * as icons from 'lucide-vue-next'
 import * as projectEnvironmentUi from './projectEnvironmentUi.js'
 import * as skillFileBrowser from './skillFileBrowser.js'
+import * as skillDiscoveryPathsUi from './skillDiscoveryPathsUi.js'
 import * as toolPoolUi from './toolPoolUi.js'
 import * as toolPresetUi from './toolPresetUi.js'
 import * as launchEnvPresets from './launchEnvPresets.js'
@@ -42,6 +43,7 @@ const appButton = compileComponent(read('./components/ui/AppButton.vue'), { vue 
 const appIcon = compileComponent(read('./components/ui/AppIcon.vue'), { vue })
 const scanDialog = compileComponent(read('./components/environments/EnvironmentPoolScanDialog.vue'), {
   vue,
+  '../../skillDiscoveryPathsUi.js': skillDiscoveryPathsUi,
   '../../settingFields.js': settingFields, '../../dialogFocus.js': dialogFocus, '../../projectEnvironmentUi.js': projectEnvironmentUi,
   '../../toolPoolUi.js': toolPoolUi,
     '../../toolPresetUi.js': toolPresetUi,
@@ -51,6 +53,74 @@ const scanDialog = compileComponent(read('./components/environments/EnvironmentP
   'lucide-vue-next': icons,
   '../ui/AppButton.vue': appButton,
   '../ui/AppIcon.vue': appIcon,
+})
+
+test('resource scan dialog persists discovery paths before starting the scan', async () => {
+  const calls = []
+  const i18n = createI18n({ legacy: false, locale: 'en', messages: { en, 'zh-CN': zhCN } })
+  const host = mountVueComponent(scanDialog, {
+    props: {
+      open: true,
+      resourceMode: true,
+      targets: [{ id: 'target', kind: 'directory' }],
+      loadRoots: async () => [{ path: '/workspace', selected: true, available: true }],
+      saveRoots: async () => { calls.push('roots') },
+      deleteRoot: async () => {},
+      pickDirectory: async () => '',
+      loadSkillDiscoveryPaths: async () => ({
+        revision: 'rev-paths',
+        builtInPaths: ['.agents/skills', '.claude/skills'],
+        customPaths: ['tools/agent-skills'],
+      }),
+      saveSkillDiscoveryPaths: async (paths) => { calls.push(['paths', paths]) },
+      onScan: (request) => calls.push(['scan', request]),
+    },
+    i18n,
+  })
+  try {
+    for (let index = 0; index < 6; index += 1) await vue.nextTick()
+    host.state.advancedOpen = true
+    await vue.nextTick()
+    assert.match(host.visibleText(), /\.agents\/skills/)
+    assert.match(host.visibleText(), /\.claude\/skills/)
+    assert.equal(host.find((element) => element.type === 'input' && element.props['aria-label'] === 'Custom Skill discovery path 1')?.props.value, 'tools/agent-skills')
+
+    host.state.customSkillPaths = [' tools\\release-skills ']
+    await host.state.submit()
+    await vue.nextTick()
+    assert.deepEqual(calls, [
+      'roots',
+      ['paths', ['tools/release-skills']],
+      ['scan', { includeUser: true, includeSystem: false, targetIds: ['target'], roots: ['/workspace'], maxDepth: 3 }],
+    ])
+  } finally { host.unmount() }
+})
+
+test('resource scan dialog blocks invalid discovery path drafts', async () => {
+  let writes = 0
+  const host = mountVueComponent(scanDialog, {
+    props: {
+      open: true,
+      resourceMode: true,
+      loadRoots: async () => [],
+      saveRoots: async () => { writes += 1 },
+      deleteRoot: async () => {},
+      pickDirectory: async () => '',
+      loadSkillDiscoveryPaths: async () => ({ builtInPaths: ['.agents/skills', '.claude/skills'], customPaths: ['../outside'] }),
+      saveSkillDiscoveryPaths: async () => { writes += 1 },
+      onScan: () => { writes += 1 },
+    },
+    i18n: createI18n({ legacy: false, locale: 'en', messages: { en } }),
+  })
+  try {
+    for (let index = 0; index < 6; index += 1) await vue.nextTick()
+    host.state.advancedOpen = true
+    await vue.nextTick()
+    assert.equal(host.state.canScan, false)
+    assert.match(host.visibleText(), /parent directory|relative/i)
+    await host.state.submit()
+    assert.equal(writes, 0)
+  } finally { host.unmount() }
 })
 const dialog = compileComponent(read('./components/environments/EnvironmentPoolItemDialog.vue'), {
   vue,
@@ -707,6 +777,7 @@ function mountResourceManager(callbacks = {}) {
       ignoreItem: async () => document, restoreItem: async () => document, replaceItem: async () => document,
       savePreset: async () => document, startScan: async () => {},
       loadScanRoots: async () => [], saveScanRoots: async () => {}, deleteScanRoot: async () => {}, pickScanRoot: async () => '',
+      loadSkillDiscoveryPaths: async () => ({ builtInPaths: ['.agents/skills', '.claude/skills'], customPaths: [] }), saveSkillDiscoveryPaths: async () => {},
       readSkillFile: async () => '# Review\nRaw <script>example</script>', openSkillArtifact: async () => {},
       acceptCandidate: async () => document, resourceScanResult: null, settingsScanResult: null,
       scanProgress: {}, scanPhases: { setting: 'idle', skill: 'idle' }, ...callbacks },
@@ -1182,6 +1253,7 @@ test('resource pool forwards template-style scan root bindings into Skill scope'
     document: resourceDocument(), saveItem: async () => {}, deleteItem: async () => {}, ignoreItem: async () => {}, restoreItem: async () => {}, replaceItem: async () => {}, savePreset: async () => {}, startScan: async () => {},
     'load-scan-roots': async () => { loads.push(true); return [{ path: '/saved-template-root', selected: true, available: true }] },
     'save-scan-roots': async () => {}, 'delete-scan-root': async () => {}, 'pick-scan-root': async () => '',
+    'load-skill-discovery-paths': async () => ({ builtInPaths: [], customPaths: [] }), 'save-skill-discovery-paths': async () => {},
     acceptCandidate: async () => {}, readSkillFile: async () => '', openSkillArtifact: async () => {},
   }, i18n: createI18n({ legacy: false, locale: 'en', messages: { en, 'zh-CN': zhCN } }) })
   try {

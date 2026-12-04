@@ -205,7 +205,7 @@ running -> error
 ### 4.5 Managed Resources, Presets, And Application Scopes
 
 `environments.json` schema version 3 owns `resources.settings`, `resources.ignoredSettings`,
-`resources.skills`, `resources.skillPackages`, Global Defaults, Presets, Directory Rules, and durable Application Scopes stored as
+`resources.skills`, `resources.skillPackages`, optional project-relative `skillDiscoveryPaths`, Global Defaults, Presets, Directory Rules, and durable Application Scopes stored as
 `ManagedTarget` records. Version 1/2 are
 migration inputs, never new-write formats. Migration atomically replaces the document under its lock,
 deduplicates legacy concrete preset values, preserves IDs/references, and adds the built-in scopes.
@@ -240,6 +240,13 @@ verify all canonical bytes, executable modes and the exact file inventory agains
 edited content requires a new import. Scanning does not execute any
 Skill script. Same-name different-content artifacts coexist; a Preset cannot select conflicting native
 link names. In-use Skills cannot be removed.
+
+Project Skill discovery always combines built-in `.agents/skills` and `.claude/skills` with the ordered
+custom paths in `Config.skillDiscoveryPaths`. The persisted field contains custom values only; missing
+data means no custom paths. Paths are normalized project-relative directory names and are shared by
+resource scans, read-only target inspection and available Token estimates. Discovery directory containers
+must not be links except for the exact same-project `.agents/skills -> ../.claude/skills` alias. Resolved
+sources deduplicate, while publication remains fixed to `.agents/skills`.
 
 Token estimates are derived read-only views, not Skill metadata or configuration resources. Skill views
 separate catalog entry, body and optional additional text; scope views aggregate the selected managed
@@ -450,6 +457,7 @@ backend preference.
 | `environments.json.resources.settings[]` | Setting Resource | Authoritative deduplicated active values referenced by presets |
 | `environments.json.resources.ignoredSettings[]` | Ignored Setting identity | Authoritative long-lived identities excluded from manual import |
 | `environments.json.resources.skills[]` | Skill Resource | Immutable artifact metadata |
+| `environments.json.skillDiscoveryPaths[]` | Skill discovery configuration | Ordered custom project-relative read locations; built-ins are not persisted |
 | `environments.json.targets[]` | Managed Target / Application Scope | Durable built-in and directory destinations |
 | `environment-state.json.targetHistory` | TargetApplyResult | Apply/rollback records with retained archive references |
 | `environment-resources/skills/<id>` | Skill artifact | Owned immutable content |

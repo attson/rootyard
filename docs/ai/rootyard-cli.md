@@ -148,6 +148,9 @@ startup and after enabled rule saves; it does not grant permission to apply.
 rootyard env scan
 rootyard env scan --rule RULE_ID
 
+rootyard env resource scan --root /work/company/api
+rootyard env resource scan --root /work/company --target TARGET_ID --include-user --max-depth 4
+
 rootyard env resolve /work/company/api
 rootyard env resolve /work/company/api --git-set user.email=session@example.com
 
@@ -167,7 +170,13 @@ rootyard env doctor /work/company/api
 rootyard env doctor --rule RULE_ID
 ```
 
-`scan --rule` is repeatable; no rule filter scans all rules. `diff` and
+`scan --rule` is repeatable; no rule filter scans all rules. `resource scan`
+uses the persisted project Skill discovery paths, accepts repeatable `--root`
+and `--target`, optionally includes user-level sources with `--include-user`,
+and bounds project traversal with `--max-depth 1..6`. It imports discovered
+resources and leaves unregistered project candidates pending, matching the
+desktop Resource Pool scan without writing native project configuration.
+`diff` and
 `apply` accept positional repository paths, repeatable `--repo PATH`, repeatable
 `--rule ID`, and session field flags. `doctor` accepts paths and repeatable
 `--rule ID`.

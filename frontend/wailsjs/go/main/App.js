@@ -150,6 +150,10 @@ export function GetEnvironmentPoolScanRoots() {
   return window['go']['main']['App']['GetEnvironmentPoolScanRoots']();
 }
 
+export function GetEnvironmentSkillDiscoveryPaths() {
+  return window['go']['main']['App']['GetEnvironmentSkillDiscoveryPaths']();
+}
+
 export function GetEnvironmentState() {
   return window['go']['main']['App']['GetEnvironmentState']();
 }
@@ -412,6 +416,10 @@ export function SaveEnvironmentRule(arg1) {
 
 export function SaveEnvironmentSettingFields(arg1) {
   return window['go']['main']['App']['SaveEnvironmentSettingFields'](arg1);
+}
+
+export function SaveEnvironmentSkillDiscoveryPaths(arg1) {
+  return window['go']['main']['App']['SaveEnvironmentSkillDiscoveryPaths'](arg1);
 }
 
 export function SaveGroup(arg1) {

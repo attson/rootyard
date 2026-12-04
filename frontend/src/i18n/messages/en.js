@@ -833,6 +833,19 @@ export default {
       "scanDialog": {
         "advanced": "Advanced options",
         "depth": "Skills / MCP maximum depth",
+        "skillPaths": "Project Skill discovery paths",
+        "builtIn": "Built-in",
+        "addSkillPath": "Add path",
+        "customSkillPath": "Custom Skill discovery path {number}",
+        "skillPathPlaceholder": "tools/agent-skills",
+        "removeSkillPath": "Remove Skill discovery path {path}",
+        "skillPathErrors": {
+          "required": "Skill discovery path is required.",
+          "relative": "Skill discovery paths must be project-relative.",
+          "unsafeSegment": "Skill discovery paths cannot contain empty, current, or parent directory segments.",
+          "glob": "Skill discovery paths cannot contain glob patterns.",
+          "duplicate": "Skill discovery paths must be unique."
+        },
         "oneTime": "One-time folder",
         "addOneTime": "Add one-time folder",
         "title": "Scan scope",

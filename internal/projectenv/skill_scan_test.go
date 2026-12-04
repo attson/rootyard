@@ -918,3 +918,98 @@ func TestResourceScanDirectNativeRootNormalizesTargetRootAlias(t *testing.T) {
 		})
 	}
 }
+
+func TestResourceScanDiscoversBuiltInClaudeAndCustomProjectPaths(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		relative   string
+		custom     []string
+		directRoot bool
+	}{
+		{name: "built-in Claude", relative: ".claude/skills"},
+		{name: "custom nested", relative: "tools/agent-skills", custom: []string{"tools/agent-skills"}},
+		{name: "direct Claude root", relative: ".claude/skills", directRoot: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, doc := targetTestService(t)
+			if len(tc.custom) != 0 {
+				var err error
+				doc, err = s.SaveSkillDiscoveryPaths(context.Background(), SaveSkillDiscoveryPathsRequest{Revision: doc.Revision, Paths: tc.custom})
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			root := targetTestDirectory(t)
+			skill := scanSkill(t, filepath.Join(root, filepath.FromSlash(tc.relative)), "review", "review")
+			scanRoot := root
+			if tc.directRoot {
+				scanRoot = filepath.Join(root, filepath.FromSlash(tc.relative))
+			}
+			got := scanResources(t, s, ResourceScanRequest{Revision: doc.Revision, Roots: []string{scanRoot}})
+			if len(got.Warnings) != 0 || len(got.Candidates) != 1 || len(got.Candidates[0].Skills) != 1 || got.Candidates[0].Path != root || got.Candidates[0].Skills[0].Path != skill {
+				t.Fatalf("result = %+v", got)
+			}
+		})
+	}
+}
+
+func TestResourceScanTreatsAgentsToClaudeLinkAsDeduplicatedProjectAlias(t *testing.T) {
+	s, doc := targetTestService(t)
+	root := targetTestDirectory(t)
+	skill := scanSkill(t, filepath.Join(root, ".claude", "skills"), "review", "review")
+	if err := os.Mkdir(filepath.Join(root, ".agents"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.FromSlash("../.claude/skills"), filepath.Join(root, ".agents", "skills")); err != nil {
+		t.Fatal(err)
+	}
+
+	got := scanResources(t, s, ResourceScanRequest{Revision: doc.Revision, Roots: []string{root}})
+	if len(got.Warnings) != 0 || len(got.Candidates) != 1 || len(got.Candidates[0].Skills) != 1 || got.Candidates[0].Skills[0].Path != skill {
+		t.Fatalf("result = %+v", got)
+	}
+}
+
+func TestResourceScanRejectsLinkedCustomDiscoveryContainer(t *testing.T) {
+	s, doc := targetTestService(t)
+	var err error
+	doc, err = s.SaveSkillDiscoveryPaths(context.Background(), SaveSkillDiscoveryPathsRequest{Revision: doc.Revision, Paths: []string{"tools/agent-skills"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, outside := targetTestDirectory(t), targetTestDirectory(t)
+	scanSkill(t, filepath.Join(outside, "agent-skills"), "outside", "outside")
+	if err := os.Symlink(outside, filepath.Join(root, "tools")); err != nil {
+		t.Fatal(err)
+	}
+
+	got := scanResources(t, s, ResourceScanRequest{Revision: doc.Revision, Roots: []string{root}})
+	if len(got.Candidates) != 0 || len(got.Imported) != 0 || len(got.Warnings) != 1 || got.Warnings[0].Code != ErrSkillLinkUnsafe {
+		t.Fatalf("result = %+v", got)
+	}
+}
+
+func TestAcceptTargetCandidateImportsSkillFromCustomDiscoveryPath(t *testing.T) {
+	s, doc := targetTestService(t)
+	var err error
+	doc, err = s.SaveSkillDiscoveryPaths(context.Background(), SaveSkillDiscoveryPathsRequest{Revision: doc.Revision, Paths: []string{"tools/agent-skills"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := targetTestDirectory(t)
+	skill := scanSkill(t, filepath.Join(root, "tools", "agent-skills"), "review", "review")
+	candidate := scanResources(t, s, ResourceScanRequest{Revision: doc.Revision, Roots: []string{root}}).Candidates[0]
+	afterScan, err := s.GetDocument(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	accepted, err := s.AcceptTargetCandidate(context.Background(), AcceptTargetCandidateRequest{
+		Revision: afterScan.Revision, CandidateID: candidate.ID, SkillPaths: []string{skill},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(accepted.Config.Resources.Skills) != 1 || accepted.Config.Resources.Skills[0].Name != "review" {
+		t.Fatalf("accepted = %+v", accepted.Config.Resources.Skills)
+	}
+}

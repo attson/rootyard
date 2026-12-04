@@ -833,6 +833,19 @@ export default {
       "scanDialog": {
         "advanced": "高级选项",
         "depth": "Skills / MCP 最大深度",
+        "skillPaths": "项目 Skill 发现目录",
+        "builtIn": "内置",
+        "addSkillPath": "添加目录",
+        "customSkillPath": "自定义 Skill 发现目录 {number}",
+        "skillPathPlaceholder": "tools/agent-skills",
+        "removeSkillPath": "移除 Skill 发现目录 {path}",
+        "skillPathErrors": {
+          "required": "Skill 发现目录不能为空。",
+          "relative": "Skill 发现目录必须是项目相对路径。",
+          "unsafeSegment": "Skill 发现目录不能包含空目录、当前目录或上级目录段。",
+          "glob": "Skill 发现目录不能包含通配符。",
+          "duplicate": "Skill 发现目录不能重复。"
+        },
         "oneTime": "单次目录",
         "addOneTime": "添加单次目录",
         "title": "扫描范围",

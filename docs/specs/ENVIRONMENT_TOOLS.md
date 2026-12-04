@@ -75,6 +75,17 @@ scopes and bounded traversal of explicitly selected roots (same depth/exclusions
 It reuses native tool path resolution, including CODEX_HOME and CLAUDE_CONFIG_DIR, and the bounded,
 link-rejecting reader. Missing files are skipped; malformed/unsafe files and invalid servers produce
 MCP warnings while other files continue. Scanning never executes servers or changes native files.
+Project Skill discovery checks `.agents/skills` and `.claude/skills` first, followed by the ordered
+project-relative paths persisted in optional `Config.skillDiscoveryPaths`. Values are normalized to
+slash-separated relative paths and reject absolute/volume/UNC paths, empty/current/parent segments,
+globs and duplicates. Missing directories are empty sources. Every existing container component must
+be a real directory; the only container-link exception is the exact same-project alias
+`.agents/skills -> ../.claude/skills`, which resolves to a real unlinked `.claude/skills` directory
+and deduplicates by its resolved source. Other container links produce an unsafe-location issue.
+Resource scanning, Repository Status and `available` Token estimates consume this same policy. Directly
+selected configured Skill directories are mapped back to their project root using platform-aware path
+identity. Import sources may vary, but preview/apply/rollback continue publishing directory Skills only
+to `.agents/skills`.
 When the user scope is included, Skill discovery also reads explicit
 `[plugins."<plugin>@<marketplace>"] enabled = true` entries from the Codex user configuration. It scans
 only the highest valid semantic-version cache whose manifest name/version match, using the conventional
@@ -89,6 +100,10 @@ different configurations produce a conflict warning. Safe native MCP/configurati
 Results expose `mcpImported`, `mcpExisting` and `mcpWarnings` alongside existing Skill results. The
 dialog shows separate Settings, Skills and MCP results, names/transports and warnings; it omits secret
 ENV/header values. Skills and MCP share one native scan job and its lifecycle status.
+The offline `rootyard env resource scan` command invokes the same revision-checked resource scan and
+persisted discovery policy. It accepts repeatable `--root` and `--target`, `--include-user`, and
+`--max-depth 1..6`; it may import resources or register/publish pending Application Scopes, but never
+writes project-native configuration or a discovery source.
 
 ## Local context Token estimates
 

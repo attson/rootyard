@@ -69,6 +69,24 @@ func TestEstimateAvailableTokensWithoutPresetUsesObservedPaths(t *testing.T) {
 	_ = doc
 }
 
+func TestEstimateAvailableTokensUsesConfiguredProjectSkillDiscoveryPaths(t *testing.T) {
+	s, doc, target, _ := targetPlanFixture(t, false)
+	var err error
+	doc, err = s.SaveSkillDiscoveryPaths(context.Background(), SaveSkillDiscoveryPathsRequest{Revision: doc.Revision, Paths: []string{"tools/agent-skills"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(target.Path, "tools", "agent-skills", "custom")
+	artifactWrite(t, root, "SKILL.md", "---\nname: custom\ndescription: Custom project Skill\n---\nbody", 0o644)
+	got, err := s.EstimateTokens(context.Background(), TokenEstimateRequest{Scope: "available", TargetID: target.ID, Revision: doc.Revision})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.AvailableSkills) != 1 || got.AvailableSkills[0].Name != "custom" || got.AvailableSkills[0].Path != root || !got.AvailableSkills[0].Complete {
+		t.Fatalf("estimate = %+v", got)
+	}
+}
+
 func TestEstimateAvailableSkillRejectsUnsafeChangedAndOverLimitTrees(t *testing.T) {
 	for _, kind := range []string{"root-link", "inner-link", "metadata-changed", "request-limit", "skill-limit", "cancel"} {
 		t.Run(kind, func(t *testing.T) {
