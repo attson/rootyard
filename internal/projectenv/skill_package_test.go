@@ -194,11 +194,19 @@ func TestRecognizeLarkSkillPackageFallsBackOnlyWhenCLIIsMissing(t *testing.T) {
 }
 
 func TestReadLarkSkillLockRejectsLinksAndOversizedFiles(t *testing.T) {
-	outside := filepath.Join(t.TempDir(), ".skill-lock.json")
+	canonicalTempDir := func() string {
+		root, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return root
+	}
+
+	outside := filepath.Join(canonicalTempDir(), ".skill-lock.json")
 	if err := os.WriteFile(outside, []byte(`{"version":3,"skills":{},"dismissed":{}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	linked := filepath.Join(t.TempDir(), ".skill-lock.json")
+	linked := filepath.Join(canonicalTempDir(), ".skill-lock.json")
 	if err := os.Symlink(outside, linked); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
@@ -206,7 +214,7 @@ func TestReadLarkSkillLockRejectsLinksAndOversizedFiles(t *testing.T) {
 		t.Fatal("linked lock accepted")
 	}
 
-	oversized := filepath.Join(t.TempDir(), ".skill-lock.json")
+	oversized := filepath.Join(canonicalTempDir(), ".skill-lock.json")
 	if err := os.WriteFile(oversized, bytes.Repeat([]byte("x"), larkSkillPackageLockLimit+1), 0o600); err != nil {
 		t.Fatal(err)
 	}
