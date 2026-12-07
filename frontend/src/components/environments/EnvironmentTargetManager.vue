@@ -66,11 +66,11 @@ const inspectionSkillCount = (id) => {
   return (inspection.skills || inspection.Skills || []).length
 }
 const tokenStateFor = (id) => tokenStates.value.get(id)
-const tokenTotal = (id) => tokenEstimateRows(tokenStateFor(id)?.estimate, true).find(row => row.key === 'allRead')?.count ?? null
+const tokenEntry = (id) => tokenEstimateRows(tokenStateFor(id)?.estimate, true).find(row => row.key === 'entry')?.count ?? null
 const tokenSortProgress = computed(() => pendingTokenSort.value ? { total: pendingTokenSort.value.ids.length, done: pendingTokenSort.value.ids.filter(tokenEstimateSettled).length } : null)
 const compareRows = (left, right) => {
   if (!sortState.value.key) return 0
-  const value = sortState.value.key === 'skills' ? inspectionSkillCount : tokenTotal
+  const value = sortState.value.key === 'skills' ? inspectionSkillCount : tokenEntry
   const a = value(left.target.id), b = value(right.target.id)
   if (a === null || b === null) return a === null && b === null ? 0 : a === null ? 1 : -1
   return (a - b) * (sortState.value.direction === 'asc' ? 1 : -1)
@@ -335,7 +335,7 @@ function preview(row) {
             <span v-if="tokenStateFor(row.target.id)?.status === 'loading'" class="target-token-state" role="status">{{ t('environments.repositoryStatus.estimatingTokens') }}</span>
             <span v-else-if="tokenStateFor(row.target.id)?.status === 'error'" class="target-token-state" :title="t('tokenEstimates.unavailable')">—</span>
             <div v-else-if="tokenStateFor(row.target.id)?.estimate" class="token-trigger" tabindex="0" :aria-label="tokenSummaryLabel(row.target.id)" :aria-describedby="activeTokenTooltip?.id === row.target.id ? 'repository-token-breakdown' : undefined" @mouseenter="showTokenTooltip($event, row.target.id)" @mouseleave="hideTokenTooltip" @focus="showTokenTooltip($event, row.target.id)" @blur="hideTokenTooltip">
-              <strong :aria-label="tokenValueLabel(tokenTotal(row.target.id))">≈ {{ formatTokenCount(tokenTotal(row.target.id), locale) }}</strong>
+              <strong :aria-label="tokenValueLabel(tokenEntry(row.target.id))">≈ {{ formatTokenCount(tokenEntry(row.target.id), locale) }}</strong>
             </div>
             <span v-else class="target-token-state" :aria-label="t('environments.repositoryStatus.estimatingTokens')">—</span>
           </div>
@@ -360,7 +360,7 @@ function preview(row) {
     <Teleport :to="tokenTooltipTarget" :disabled="!tokenTooltipTarget">
       <div v-if="activeTokenTooltip" id="repository-token-breakdown" class="token-breakdown" role="tooltip" :style="tokenTooltipStyle">
         <strong>{{ t('environments.repositoryStatus.tokenBreakdown') }}</strong>
-        <dl><template v-for="metric in tokenRowsFor(activeTokenTooltip.id)" :key="metric.key"><dt>{{ t(`tokenEstimates.${metric.key}`) }}</dt><dd>{{ tokenValueLabel(metric.count) }}</dd></template></dl>
+        <dl><template v-for="metric in tokenRowsFor(activeTokenTooltip.id)" :key="metric.key"><dt>{{ t(`tokenEstimates.${metric.key}`) }}</dt><dd :title="tokenValueLabel(metric.count)" :aria-label="tokenValueLabel(metric.count)">{{ metric.count === null ? '—' : `≈ ${formatTokenCount(metric.count, locale)}` }}</dd></template></dl>
         <small v-if="!tokenStateFor(activeTokenTooltip.id)?.estimate?.complete">{{ t('tokenEstimates.incomplete') }}</small>
       </div>
     </Teleport>

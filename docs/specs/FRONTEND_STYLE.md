@@ -289,11 +289,13 @@ Applicable to `EnvironmentWorkspace.vue`, `components/environments/*`, and
    with per-directory results and individually confirmed rollback; older target history stays accessible.
    Repository Status lists directories only, including discovered repositories and custom non-Git folders.
    It keeps last application, status-derived totals/filters and a navigation badge, while the primary
-   row metrics are observed Skill count and the available-context all-text Token estimate. Skill count
+   row metrics are observed Skill count and the available-context Skill-entry Token estimate. The Token
+   value and its sort order use Skill names and descriptions rather than the all-text total. Skill count
    and Token headers are keyboard-operable ascending/descending sort controls; unavailable values stay
    last. Token values load through a three-request visible-row queue, and sorting waits for the complete
    filtered set before moving rows. Hover or keyboard focus opens a viewport-bounded five-metric Token
-   breakdown without clipping inside the scrolling table. Compact layouts retain repository identity,
+   breakdown with compact K/M values and exact-count titles/accessibility labels, without clipping inside
+   the scrolling table. Compact layouts retain repository identity,
    Skill count and Token, hide last application, and move the details action below the metrics.
    Its read-only inspection API never resolves pending rules or Presets. Git values include native inheritance
    with per-value origins; Codex values are explicitly directory-local. Missing local fields are not rule drift.
