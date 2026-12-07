@@ -9,6 +9,7 @@ type ErrorCode string
 
 const (
 	ErrResourceNotFound          ErrorCode = "resource_not_found"
+	ErrMCPInUse                  ErrorCode = "mcp_in_use"
 	ErrSkillNotFound             ErrorCode = "skill_not_found"
 	ErrSkillInUse                ErrorCode = "skill_in_use"
 	ErrDuplicateSkill            ErrorCode = "duplicate_skill"

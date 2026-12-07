@@ -178,6 +178,19 @@ test('normalizes Go-shaped and missing environment document values', () => {
   assert.equal(got.config.rules[0].id, 'rule')
 })
 
+test('normalizes user Skill sources while legacy targets inherit', () => {
+  const got = normalizeEnvironmentDocument({ Config: { Targets: [
+    { ID: 'legacy-user', Kind: 'user' },
+    { ID: 'custom-user', Kind: 'user', SkillSource: { Mode: 'custom', ResourceIDs: ['review', 'build'] } },
+    { ID: 'unmanaged-user', Kind: 'user', SkillSource: { Mode: 'unmanaged' } },
+  ] } })
+  assert.deepEqual(got.config.targets.map((target) => target.skillSource), [
+    { mode: 'inherit', resourceIds: [] },
+    { mode: 'custom', resourceIds: ['review', 'build'] },
+    { mode: 'unmanaged', resourceIds: [] },
+  ])
+})
+
 test('normalizes Codex fields independently from Git', () => {
   const document = normalizeEnvironmentDocument({ Config: { Version: 1, Presets: [{
     ID: 'p', Name: 'Company',
@@ -281,6 +294,24 @@ test('dangerous Codex combination requires the effective sandbox and approval pa
     sandbox_mode: { intent: { mode: 'set', value: 'workspace-write' } },
     approval_policy: { intent: { mode: 'set', value: 'never' } },
   }), false)
+})
+
+test('user target MCP sources preserve explicit modes and missing legacy clients', () => {
+  const normalized = normalizeEnvironmentDocument({ config: { targets: [{
+    ID: 'target_user', Kind: 'user', Path: '/user/skills',
+    MCPSources: {
+      codex: { Mode: 'custom', ResourceIDs: ['mcp_two', 'mcp_one'] },
+      claude: { Mode: 'inherit', ResourceIDs: [] },
+      antigravity: { Mode: 'unmanaged', ResourceIDs: [] },
+    },
+  }] } })
+  assert.deepEqual(normalized.config.targets[0].mcpSources, {
+    codex: { mode: 'custom', resourceIds: ['mcp_two', 'mcp_one'] },
+    claude: { mode: 'inherit', resourceIds: [] },
+    antigravity: { mode: 'unmanaged', resourceIds: [] },
+  })
+  const legacy = normalizeEnvironmentDocument({ config: { targets: [{ id: 'target_user', kind: 'user', path: '/user/skills' }] } })
+  assert.deepEqual(legacy.config.targets[0].mcpSources, {})
 })
 
 test('Codex field layers preserve inherit and replace with set or clear', () => {

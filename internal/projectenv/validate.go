@@ -105,7 +105,7 @@ func ValidateConfig(cfg Config) error {
 		}
 	}
 
-	return validateTargets(cfg.Targets, presets, cfg)
+	return validateTargets(cfg.Targets, presets, skills, cfg)
 }
 
 func ValidateEnvironmentFields(fields EnvironmentFields) error {
@@ -495,7 +495,7 @@ func validatePresetSkills(ids []string, skills map[string]SkillResource) error {
 	return nil
 }
 
-func validateTargets(targets []ManagedTarget, presets map[string]Preset, configs ...Config) error {
+func validateTargets(targets []ManagedTarget, presets map[string]Preset, skills map[string]SkillResource, configs ...Config) error {
 	ids := make(map[string]struct{}, len(targets))
 	paths := make(map[string]string, len(targets))
 	for _, target := range targets {
@@ -551,6 +551,56 @@ func validateTargets(targets []ManagedTarget, presets map[string]Preset, configs
 		}
 		if err := validatePresetReference(target.PresetID, presets); err != nil {
 			return err
+		}
+		if target.SkillSource != nil {
+			if target.Kind != TargetUser || target.ID != UserTargetID {
+				return newError(ErrInvalidEnvironment, "Skill source is supported only for the user target", target.ID)
+			}
+			switch target.SkillSource.Mode {
+			case ResourceSelectionCustom:
+				if err := validatePresetSkills(target.SkillSource.ResourceIDs, skills); err != nil {
+					return err
+				}
+			case ResourceSelectionUnmanaged:
+				if len(target.SkillSource.ResourceIDs) != 0 {
+					return newError(ErrInvalidEnvironment, "unmanaged Skill source cannot select resources", target.ID)
+				}
+			default:
+				return newError(ErrInvalidEnvironment, "persisted Skill source must be custom or unmanaged", string(target.SkillSource.Mode))
+			}
+		}
+		if len(target.MCPSources) > 0 {
+			if target.Kind != TargetUser || target.ID != UserTargetID {
+				return newError(ErrInvalidEnvironment, "MCP sources are supported only for the user target", target.ID)
+			}
+			mcpResources := map[string]struct{}{}
+			for _, server := range cfg.Resources.MCPServers {
+				mcpResources[server.ID] = struct{}{}
+			}
+			for tool, selection := range target.MCPSources {
+				if !oneOf(tool, "codex", "claude", "antigravity") {
+					return newError(ErrInvalidEnvironment, "invalid MCP source client", tool)
+				}
+				switch selection.Mode {
+				case ResourceSelectionInherit, ResourceSelectionUnmanaged:
+					if len(selection.ResourceIDs) != 0 {
+						return newError(ErrInvalidEnvironment, "only a custom MCP source can select resources", tool)
+					}
+				case ResourceSelectionCustom:
+					seen := map[string]struct{}{}
+					for _, id := range selection.ResourceIDs {
+						if _, exists := seen[id]; exists {
+							return newError(ErrInvalidEnvironment, "duplicate MCP source resource", id)
+						}
+						seen[id] = struct{}{}
+						if _, exists := mcpResources[id]; !exists {
+							return newError(ErrResourceNotFound, "MCP source resource not found", id)
+						}
+					}
+				default:
+					return newError(ErrInvalidEnvironment, "invalid MCP source mode", string(selection.Mode))
+				}
+			}
 		}
 	}
 	return nil

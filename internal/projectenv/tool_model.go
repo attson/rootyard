@@ -46,6 +46,7 @@ type ToolFilePlan struct {
 }
 type ToolPlan struct {
 	Environment map[string]string `json:"environment,omitempty"`
+	MCPSource   ResolvedMCPSource `json:"mcpSource"`
 	RuleID      string            `json:"ruleId,omitempty"`
 	ID          string            `json:"id"`
 	Revision    string            `json:"revision"`

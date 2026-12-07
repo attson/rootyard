@@ -696,7 +696,7 @@ onUnmounted(() => {
         @invalidate-preview="clearPreview"
       />
       </div>
-      <EnvironmentDiffPanel v-if="plans.length" modal :setting-fields="document.config.settingFields" :plans="plans" :results="applyResults" :applying="applying" :targets-available="plannedTargetsAvailable" @apply="applyDisplayedPlans" @close="clearPreview" @repreview="repreviewStale" />
+      <EnvironmentDiffPanel v-if="plans.length" modal :setting-fields="document.config.settingFields" :presets="document.config.presets" :plans="plans" :results="applyResults" :applying="applying" :targets-available="plannedTargetsAvailable" @apply="applyDisplayedPlans" @close="clearPreview" @repreview="repreviewStale" />
       </div>
       <div v-else-if="activeView === 'targets'" class="repository-flow">
         <div class="target-list-flow">

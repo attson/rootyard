@@ -2,8 +2,9 @@
 
 ## Ownership and launch behavior
 
-`internal/projectenv` owns additive schema-v3 `Preset.launchEnv`, `resources.mcpServers`, and
-`Preset.tools` in `environments.json`. Existing documents without these optional fields remain valid.
+`internal/projectenv` owns additive schema-v3 `Preset.launchEnv`, `resources.mcpServers`,
+`Preset.tools`, and the built-in user target's optional `skillSource` plus per-client `mcpSources` in
+`environments.json`. Existing documents without these optional fields remain valid.
 The offline environment service can read/save these records; launch configuration remains owned by
 `internal/store` and native tool operations remain behind generated Wails bindings in the desktop UI.
 
@@ -151,8 +152,9 @@ with unavailable values kept last. List mode sorts all matching rows; directory-
 sibling repository nodes and retains the path hierarchy. Cache identity includes document revision,
 target ID and the observed Skill snapshot, and no list estimate is persisted.
 
-The retained managed projection uses `EffectivePreset` for the selected Skill set and exact resource
-references. An explicit scope binding selects only its Preset and scope overrides. Otherwise managed
+The retained managed projection resolves the selected Skill source and exact resource references. For
+the built-in user target, this may be its exact custom set, no managed Skills, or inherited Preset Skills;
+other scopes continue to use `EffectivePreset`. An explicit scope binding selects only its Preset and scope overrides. Otherwise managed
 AI configuration is projected from Defaults followed by matching Directory Rules in resolver order,
 applying each layer's Preset then whole-client inline overrides; this projection does not establish
 what was last applied to native files. Legacy Codex FieldIntents retain resolver precedence and count even when Defaults/rules do not select a Preset; they do not select Skills or imply native publication. Each
@@ -248,14 +250,61 @@ validated permission rule arrays. They publish to `~/.gemini/antigravity-cli/set
 of MCP. Directory settings are unsupported; these are CLI settings, not IDE preferences. This feature does not publish Skills into additional client-native directories.
 
 JSON uses `mcpServers`; Antigravity HTTP uses `serverUrl`; Codex TOML uses `mcp_servers` and
-`http_headers`. Unselected entries and unrelated settings survive. Selected entries preserve
+`http_headers`. Legacy and inherited incremental sources preserve unselected entries; custom exact
+sources remove unselected MCP entries while unrelated settings survive. Selected entries preserve
 client-specific fields while owned transport fields change. Unselected TOML bytes/comments remain
 unchanged. Selected inline/dotted TOML layouts block rather than silently rewrite unrelated data.
 Malformed/duplicate JSON keys, unsafe paths and unavailable destinations block.
 
+### User rule Skill source
+
+Only the built-in user rule can select a Skill source independently of its Preset. Its Skills tab offers
+`inherit`, `custom`, and `unmanaged` while retaining the same Preset, Git, Codex and inline tool drafts.
+The system rule, directory rules and Global Defaults do not expose or accept this selector.
+
+A missing persisted `skillSource` is legacy `inherit`: a selected Preset contributes its exact Skill IDs;
+without a Preset, user Skills are unmanaged. `custom` persists an exact immutable Skill ID set and manages
+that set even when it is empty. The empty custom state remains visibly destructive because its eventual
+plan archives every currently managed native user Skill. `unmanaged` creates no Skill changes and leaves
+native user Skills untouched. Returning to `inherit` removes the persisted field.
+
+One domain resolver supplies the normalized mode, exact IDs, managed flag and source evidence to target
+planning, resource relationships, deletion protection and managed Token projection. A custom reference
+therefore prevents deletion of its Skill resource; unmanaged and inherit-without-Preset establish no Skill
+reference. Preview identifies the resolved source even when it produces no native Skill changes. Apply
+continues to consume only the displayed revision- and fingerprint-bound plan, so changing or saving the
+source invalidates older previews and never mutates native files by itself.
+
+### User rule MCP sources
+
+Only the built-in user rule may select MCP independently for Codex, Claude and Antigravity. Each client
+persists its own optional `mcpSources[client]` selection, separate from that client's Settings,
+Connection and pool references. System and directory targets, Directory Rules and Global Defaults do not
+accept this field. Saving a source clears only the same client's legacy `mcpServerIds`; an otherwise empty
+inline client is removed, while its Settings, Connection and pool references remain unchanged.
+
+A missing client entry is the legacy whole-client source and retains incremental merge behavior. Explicit
+`inherit` reads only the current Preset client's MCP IDs and also merges incrementally; without such a
+Preset configuration it selects nothing and preserves native MCP. `custom` stores an exact immutable ID
+set: selected native entries retain client extension fields while Rootyard-owned transport fields are
+replaced, unselected entries are removed, and an empty set removes the client's entire native MCP section.
+`unmanaged` does not add, update or remove MCP, but separately saved client settings can still be applied.
+
+The domain resolver returns Settings/Connection data with legacy MCP IDs removed plus one
+`ResolvedMCPSource` containing mode, IDs, source evidence and incremental/exact/unmanaged policy. Tool
+planning, resource relationships, `mcp_in_use` deletion protection and managed Token projection consume
+that single result. `ToolPlan` includes the evidence in its digest and preview; Apply re-resolves the saved
+source and rejects a changed source before consuming the displayed native file plan. Exact empty plans
+still read and diff the native MCP file, while unmanaged plans never create an MCP file change.
+
+JSON exact-empty removes the empty `mcpServers` object. Codex exact mode removes safely located
+`[mcp_servers.*]` tables and preserves unrelated TOML bytes; inline or dotted layouts that cannot be
+located unambiguously block instead of partially deleting. Existing exact preview, explicit confirmation,
+history and rollback contracts apply to all three clients.
+
 ## Exact preview, publication and rollback
 
-`ToolPlan` binds its ID, config revision, destination/Preset/tool, canonical files, original existence,
+`ToolPlan` binds its ID, config revision, destination/Preset/tool, resolved MCP source, canonical files, original existence,
 mode, content/fingerprint, missing parents, exact proposed content and blockers. An in-memory digest
 authorizes only the exact displayed plan. It expires when consumed or when the service restarts;
 users must preview again. A changed destination, Preset, document revision or superseding UI request
@@ -287,7 +336,9 @@ Defaults, Directory Rules and ManagedTargets also hold optional per-client `tool
 map preserves saved data; a supplied map replaces it. In rule mode, the saved rule/default tool entry
 overrides its selected Preset per client. Preview binds RuleID, inferred PresetID, destination and exact
 saved source; destinations must be authorized by that rule. Dirty drafts require saving before preview.
-All inline MCP references participate in deletion protection.
+All inline MCP references participate in deletion protection. The built-in user target is the sole
+exception that may separate each client's MCP source from the rest of its inline tool configuration, as
+defined above.
 
 Connection fields are API Key, Token and HTTP(S) Base URL; key and token are mutually exclusive. They
 remain managed metadata and never modify project `.env`, shell profiles or system credential stores.
@@ -303,3 +354,9 @@ Official Antigravity CLI settings and auth references checked 2026-12-03:
 https://antigravity.google/schemas/v1/settings.json,
 https://antigravity.google/docs/settings/?tab=cli,
 https://antigravity.google/docs/install/#using-a-gemini-api-key.
+
+## 决策记录
+
+### 2026-12-08 用户规则 MCP 自定义来源采用精确集合
+
+用户规则把每个客户端的 MCP 来源从整客户端配置中解耦；legacy 与 inherit 保持增量兼容，custom 则以资源池 ID 构成精确集合并允许空集合清空。这样牺牲了 custom 的默认保留行为，以换取可预览、可回滚且不会被未登记原生项稀释的确定配置。

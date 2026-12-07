@@ -251,6 +251,93 @@ func TestApplySkillsArchivesUnselectedEntries(t *testing.T) {
 	t.Fatal("missing Skill archive")
 }
 
+// Break: custom Skill management is inferred from a Preset binding, so an
+// empty custom set without a Preset cannot pass the pre-publication recheck.
+func TestApplyUserCustomEmptySkillsArchivesAndRollsBackWithoutPreset(t *testing.T) {
+	s, doc := targetTestService(t)
+	native := s.store.targetPaths.UserSkills
+	artifactWrite(t, native, "existing/SKILL.md", "existing", 0644)
+	before := filesystemSnapshot(t, native)
+
+	doc, err := s.UpdateTarget(context.Background(), UpdateTargetRequest{
+		Revision: doc.Revision,
+		ID:       UserTargetID,
+		SkillSource: &ResourceSelection{
+			Mode:        ResourceSelectionCustom,
+			ResourceIDs: []string{},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := oneTargetPlan(t, s, UserTargetID)
+	if plan.EffectivePresetID != "" || len(plan.Skills.Changes) != 1 || plan.Skills.Changes[0].Operation != SkillArchiveEntry {
+		t.Fatalf("plan = %+v", plan)
+	}
+
+	result := s.ApplyTargetPlans(context.Background(), []TargetPlan{plan})[0]
+	if result.Status != TargetApplySuccess {
+		t.Fatalf("apply = %+v", result)
+	}
+	entries, err := os.ReadDir(native)
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("custom empty native entries = %v, %v", entries, err)
+	}
+
+	rolled := s.RollbackTarget(context.Background(), RollbackTargetRequest{TargetID: UserTargetID, ApplyID: result.ApplyID})
+	if rolled.Status != TargetApplyRolledBack || !rolled.RolledBack {
+		t.Fatalf("rollback = %+v", rolled)
+	}
+	if after := filesystemSnapshot(t, native); !reflect.DeepEqual(before, after) {
+		t.Fatalf("rollback did not restore native Skills\nbefore: %v\nafter: %v", before, after)
+	}
+}
+
+// Break: an unmanaged Skill source still publishes the bound Preset's Skills.
+func TestApplyUserUnmanagedSkillsLeavesNativeDirectoryUntouched(t *testing.T) {
+	s, doc := targetTestService(t)
+	resource, _, err := NewSkillArtifactStore(s.store.paths).Import(context.Background(), artifactFixture(t), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err = s.store.Update(context.Background(), doc.Revision, func(cfg *Config) error {
+		cfg.Resources.Skills = []SkillResource{resource}
+		cfg.Presets = []Preset{{ID: "preset", Name: "Preset", SkillIDs: []string{resource.ID}}}
+		cfg.Targets[0].PresetID = "preset"
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err = s.UpdateTarget(context.Background(), UpdateTargetRequest{
+		Revision: doc.Revision,
+		ID:       UserTargetID,
+		SkillSource: &ResourceSelection{
+			Mode:        ResourceSelectionUnmanaged,
+			ResourceIDs: []string{},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	native := s.store.targetPaths.UserSkills
+	artifactWrite(t, native, "existing/SKILL.md", "existing", 0644)
+	before := filesystemSnapshot(t, native)
+	plan := oneTargetPlan(t, s, UserTargetID)
+	if plan.EffectivePresetID != "preset" || len(plan.Skills.DesiredIDs) != 0 || len(plan.Skills.Changes) != 0 {
+		t.Fatalf("plan = %+v", plan)
+	}
+
+	result := s.ApplyTargetPlans(context.Background(), []TargetPlan{plan})[0]
+	if result.Status != TargetApplyUnchanged || result.Archive != "" {
+		t.Fatalf("apply = %+v", result)
+	}
+	if after := filesystemSnapshot(t, native); !reflect.DeepEqual(before, after) {
+		t.Fatalf("unmanaged apply changed native Skills\nbefore: %v\nafter: %v", before, after)
+	}
+}
+
 // Break: rollback reuses the old archive as its only recovery copy or loses original state.
 func TestRollbackCreatesSafetyArchiveAndRestoresManifest(t *testing.T) {
 	s, target, _ := applyFixture(t)

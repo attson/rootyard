@@ -314,7 +314,11 @@ func (x *targetExecutor) checkSkills(ctx context.Context, plan TargetPlan) error
 	if doc.Revision != plan.Revision {
 		return newError(ErrStalePlan, "configuration changed during target publication", "")
 	}
-	current, err := planSkills(ctx, x.s.store.paths, plan.Target, doc.Config.Resources.Skills, plan.Skills.DesiredIDs, plan.EffectivePresetID != "", x.s.store.systemAuthority)
+	skillSource, err := resolveTargetSkillSource(doc.Config, plan.Target)
+	if err != nil {
+		return err
+	}
+	current, err := planSkills(ctx, x.s.store.paths, plan.Target, doc.Config.Resources.Skills, skillSource.ResourceIDs, skillSource.Managed, x.s.store.systemAuthority)
 	if err != nil {
 		return err
 	}

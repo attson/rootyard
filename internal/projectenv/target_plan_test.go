@@ -205,6 +205,39 @@ func TestTargetPlanUnboundTargetsInspectWithoutDesiredChanges(t *testing.T) {
 	}
 }
 
+func TestTargetPlanUserSkillSourceOverridesPresetWithoutChangingPresetBinding(t *testing.T) {
+	s, doc, _, resource := targetPlanFixture(t, false)
+	artifactWrite(t, s.store.targetPaths.UserSkills, "native/SKILL.md", "native", 0644)
+	presetID := "preset"
+
+	doc, err := s.UpdateTarget(context.Background(), UpdateTargetRequest{
+		Revision: doc.Revision, ID: UserTargetID, PresetID: &presetID,
+		SkillSource: &ResourceSelection{Mode: ResourceSelectionCustom, ResourceIDs: []string{}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	customEmpty := oneTargetPlan(t, s, UserTargetID)
+	if customEmpty.EffectivePresetID != presetID || len(customEmpty.Skills.DesiredIDs) != 0 || len(customEmpty.Skills.Changes) != 1 || customEmpty.Skills.Changes[0].Operation != SkillArchiveEntry {
+		t.Fatalf("custom empty source = %+v", customEmpty)
+	}
+
+	doc, err = s.UpdateTarget(context.Background(), UpdateTargetRequest{
+		Revision: doc.Revision, ID: UserTargetID,
+		SkillSource: &ResourceSelection{Mode: ResourceSelectionUnmanaged, ResourceIDs: []string{}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	unmanaged := oneTargetPlan(t, s, UserTargetID)
+	if unmanaged.EffectivePresetID != presetID || len(unmanaged.Skills.DesiredIDs) != 0 || len(unmanaged.Skills.Changes) != 0 || unmanaged.Skills.Fingerprint == "" {
+		t.Fatalf("unmanaged source = %+v", unmanaged)
+	}
+	if !reflect.DeepEqual(doc.Config.Presets[0].SkillIDs, []string{resource.ID}) {
+		t.Fatalf("Skill source changed preset: %+v", doc.Config.Presets[0])
+	}
+}
+
 func TestTargetPlanSelectionOrderMissingTargetsAndAuthorization(t *testing.T) {
 	s, doc, target, resource := targetPlanFixture(t, false)
 	doc, err := s.UpdateTarget(context.Background(), UpdateTargetRequest{Revision: doc.Revision, ID: SystemTargetID, PresetID: stringPointer("preset")})

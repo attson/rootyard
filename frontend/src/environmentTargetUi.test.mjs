@@ -289,6 +289,34 @@ test('unnamed discovered repositories show their folder name above the full path
   } finally { host.unmount() }
 })
 
+test('user Skill source remains visible in preview when unmanaged has no changes', async () => {
+  const plan = {
+    id: 'user-unmanaged', revision: 'rev-1', fingerprint: 'fingerprint', effectivePresetId: 'work',
+    target: { id: 'target_user', kind: 'user', path: '/home/skills', presetId: 'work', skillSource: { mode: 'unmanaged', resourceIds: [] } },
+    settingPlans: [], skills: { nativePath: '/home/skills', desiredIds: [], changes: [], blockers: [], warnings: [] },
+    blockers: [], warnings: [], authorizationRequired: false,
+  }
+  const host = mountVueComponent(compile('environments/EnvironmentDiffPanel.vue'), { props: {
+    plans: [plan], presets: [{ id: 'work', name: 'Work' }],
+  }, i18n: createI18n({ legacy: false, locale: 'en', messages: { en } }) })
+  try {
+    assert.match(host.visibleText(), /Skill source/)
+    assert.match(host.visibleText(), /Not managed/)
+    assert.match(host.visibleText(), /Existing user Skills will not be changed/)
+    assert.doesNotMatch(host.visibleText(), /No directory changes/)
+
+    host.props.plans = [{ ...plan, id: 'user-inherit', target: { id: 'target_user', kind: 'user', path: '/home/skills', presetId: 'work' } }]
+    await flush()
+    assert.match(host.visibleText(), /Inherit preset/)
+    assert.match(host.visibleText(), /Work/)
+
+    host.props.plans = [{ ...plan, id: 'user-custom', target: { id: 'target_user', kind: 'user', path: '/home/skills', presetId: 'work', skillSource: { mode: 'custom', resourceIds: ['review'] } } }]
+    await flush()
+    assert.match(host.visibleText(), /Custom/)
+    assert.match(host.visibleText(), /1 Skill selected/)
+  } finally { host.unmount() }
+})
+
 test('user-global preset is edited in directory rules and saving does not apply it', async () => {
   const { host, calls } = await workspace()
   try {
@@ -296,7 +324,7 @@ test('user-global preset is edited in directory rules and saving does not apply 
     assert.match(host.visibleText(), /User rule/)
     input(host, 'Preset').props['onUpdate:modelValue']('work'); await flush()
     await click(host, 'Save')
-    assert.deepEqual(calls.updates, [{revision:'rev-1',id:'user',presetId:'work',git:{},codex:{},tools:{}}])
+    assert.deepEqual(calls.updates, [{revision:'rev-1',id:'user',presetId:'work',git:{},codex:{},tools:{},skillSource:{mode:'inherit',resourceIds:[]},mcpSources:{}}])
     assert.deepEqual(calls.applies, [])
   } finally { host.unmount() }
 })
@@ -875,6 +903,185 @@ test('native rule editor exposes Git and Codex overrides and saves them with its
   assert.equal(calls[0].git['user.name'].value,'After')
   assert.equal(calls[0].codex.model.value,'native-model')
  } finally {host.unmount()}
+})
+
+test('user rule edits an independent Skill source without changing other draft fields', async () => {
+  const document = ui.normalizeEnvironmentDocument({ revision: 'skill-source-r1', config: {
+    resources: { skills: [{ id: 'review', name: 'Review', description: 'Review changes', contentHash: '1234567890abcdef', files: ['SKILL.md'] }] },
+    presets: [{ id: 'work', name: 'Work', skillIds: ['review'] }],
+    targets: [
+      { id: 'target_user', kind: 'user', path: '/home/skills', presetId: 'work', git: { 'user.name': { mode: 'set', value: 'Ada' } }, codex: { model: { mode: 'set', value: 'gpt-6' } }, tools: { claude: { settings: { model: 'sonnet' } } } },
+      { id: 'target_system', kind: 'system', path: '/system/skills', presetId: 'work' },
+    ],
+  } })
+  const calls = []
+  const host = mountVueComponent(compile('environments/EnvironmentRuleManager.vue'), { props: {
+    document, state: {}, targets: document.config.targets.map((target) => ({ target, locations: [] })),
+    saveDefaults: async () => document, saveRule: async () => document, deleteRule: async () => {},
+    pickDirectory: async () => '', scanRule: async () => {}, saveTarget: async (draft) => { calls.push(JSON.parse(JSON.stringify(draft))) },
+  }, i18n: createI18n({ legacy: false, locale: 'en', messages: { en } }) })
+  try {
+    await click(host, 'Skills')
+    assert.ok(button(host, 'Inherit preset'))
+    assert.ok(button(host, 'Custom'))
+    assert.ok(button(host, 'Not managed'))
+    assert.match(host.visibleText(), /Inherited from Preset Work · 1 Skill/)
+
+    await click(host, 'Custom')
+    const review = input(host, 'Include Review')
+    assert.ok(review)
+    assert.equal(review.props.checked, true)
+    review.props.onChange({ target: { checked: false } }); await flush()
+    assert.match(host.visibleText(), /Applying will archive all managed user Skills/)
+    await click(host, 'Save')
+    assert.deepEqual(calls[0], {
+      id: 'target_user', presetId: 'work',
+      git: { 'user.name': { mode: 'set', value: 'Ada', poolItemId: '' } },
+      codex: { model: { mode: 'set', value: 'gpt-6', poolItemId: '' } },
+      tools: { claude: { settings: { model: 'sonnet' } } },
+      skillSource: { mode: 'custom', resourceIds: [] },
+      mcpSources: {},
+    })
+
+    await click(host, 'Not managed')
+    assert.match(host.visibleText(), /will not change the existing user Skill directory/)
+    await click(host, 'Save')
+    assert.deepEqual(calls[1].skillSource, { mode: 'unmanaged', resourceIds: [] })
+    assert.equal(calls[1].presetId, 'work')
+    assert.deepEqual(calls[1].tools, calls[0].tools)
+
+    await click(host, 'System rule')
+    await click(host, 'Skills')
+    assert.equal(button(host, 'Inherit preset'), undefined)
+    assert.equal(button(host, 'Custom'), undefined)
+    assert.equal(button(host, 'Not managed'), undefined)
+  } finally { host.unmount() }
+})
+
+test('user rule edits independent per-client MCP sources without materializing inherited tools', async () => {
+  const document = ui.normalizeEnvironmentDocument({ revision: 'mcp-source-r1', config: {
+    settingFields: settingFields.builtinSettingFields.map(field => ({ ...field, enabled: true })),
+    resources: { mcpServers: [
+      { id: 'context', name: 'Context', description: 'Preset context', transport: 'stdio', command: 'context' },
+      { id: 'metrics', name: 'Metrics', description: 'Legacy metrics', transport: 'stdio', command: 'metrics' },
+    ] },
+    presets: [{ id: 'work', name: 'Work', tools: { claude: { settings: { model: 'sonnet' }, mcpServerIds: ['context'] } } }],
+    targets: [
+      { id: 'target_user', kind: 'user', path: '/home/skills', presetId: 'work', tools: { claude: { settings: { model: 'opus' }, mcpServerIds: ['metrics'] } } },
+      { id: 'target_system', kind: 'system', path: '/system/skills' },
+    ],
+  } })
+  const calls = []
+  const historyTools = []
+  const bindings = { GetEnvironmentToolHistory: async (_target, tool) => { historyTools.push(tool); return [] }, PlanEnvironmentTool: async () => ({ files: [], blockers: [] }), ApplyEnvironmentToolPlan: async () => ({}), RollbackEnvironmentTool: async () => ({}) }
+  const host = mountVueComponent(compile('environments/EnvironmentRuleManager.vue', { '../../../wailsjs/go/main/App': bindings }), { props: {
+    document, state: {}, targets: document.config.targets.map((target) => ({ target, locations: [] })),
+    saveDefaults: async () => document, saveRule: async () => document, deleteRule: async () => {},
+    pickDirectory: async () => '', scanRule: async () => {}, saveTarget: async (draft) => { calls.push(JSON.parse(JSON.stringify(draft))) },
+    previewRule: async () => [], rollback: async () => {},
+  }, i18n: createI18n({ legacy: false, locale: 'en', messages: { en } }) })
+  try {
+    await click(host, 'Claude Code')
+    assert.match(host.visibleText(), /Legacy MCP source/)
+    await click(host, 'Custom')
+    const metrics = input(host, 'Include Metrics')
+    assert.ok(metrics)
+    assert.equal(metrics.props.checked, true)
+    metrics.props.onChange({ target: { checked: false } }); await flush()
+    assert.match(host.visibleText(), /Applying will remove all native MCP servers/)
+    await click(host, 'Save')
+    assert.deepEqual(calls[0].mcpSources, { claude: { mode: 'custom', resourceIds: [] } })
+    assert.deepEqual(calls[0].tools.claude, { settings: { model: 'opus' }, mcpServerIds: ['metrics'] })
+
+    await click(host, 'Codex')
+    assert.ok(button(host, 'Preview changes'))
+    assert.equal(button(host, 'Preview and apply'), undefined, 'Codex shows one application surface')
+    await click(host, 'Not managed')
+    await click(host, 'Save')
+    assert.deepEqual(calls[1].mcpSources, {
+      claude: { mode: 'custom', resourceIds: [] },
+      codex: { mode: 'unmanaged', resourceIds: [] },
+    })
+    assert.deepEqual(calls[1].tools, calls[0].tools)
+
+    await click(host, 'Skills')
+    assert.ok(button(host, 'Preview and apply'), 'the whole-rule application remains available outside client tabs')
+    assert.equal(historyTools.includes('git') || historyTools.includes('skills'), false, 'hidden non-client tabs do not load tool history')
+
+    await click(host, 'System rule')
+    await click(host, 'Claude Code')
+    assert.doesNotMatch(host.visibleText(), /MCP source/)
+  } finally { host.unmount() }
+})
+
+test('MCP-only user source can preview and displays resolved source evidence', async () => {
+  const requests = []
+  const document = ui.normalizeEnvironmentDocument({ revision: 'mcp-only-r1', config: {
+    resources: { mcpServers: [{ id: 'context', name: 'Context', transport: 'stdio', command: 'context' }] },
+    targets: [{ id: 'target_user', kind: 'user', path: '/home/skills', mcpSources: { codex: { mode: 'unmanaged', resourceIds: [] } } }],
+  } })
+  const bindings = {
+    GetEnvironmentToolHistory: async () => [],
+    PlanEnvironmentTool: async (request) => {
+      requests.push(request)
+      return { id: 'plan-mcp-only', mcpSource: { mode: 'unmanaged', resourceIds: [], managed: false, exact: false }, files: [], blockers: [] }
+    },
+    ApplyEnvironmentToolPlan: async () => ({}),
+    RollbackEnvironmentTool: async () => ({}),
+  }
+  const host = mountVueComponent(compile('environments/EnvironmentToolApply.vue', { '../../../wailsjs/go/main/App': bindings }), { props: {
+    document, ruleId: 'target_user', fixedTool: 'codex',
+  }, i18n: createI18n({ legacy: false, locale: 'en', messages: { en } }) })
+  try {
+    await flush()
+    assert.equal(Boolean(button(host, 'Preview changes').props.disabled), false)
+    await click(host, 'Preview changes')
+    assert.deepEqual(requests, [{ targetId: 'target_user', ruleId: 'target_user', tool: 'codex' }])
+    assert.match(host.visibleText(), /MCP source/)
+    assert.match(host.visibleText(), /Not managed/)
+    assert.match(host.visibleText(), /0 MCP servers selected/)
+    assert.match(host.visibleText(), /Native MCP servers are left unchanged/)
+
+    host.state.plan = { id: 'plan-exact', mcpSource: { mode: 'custom', resourceIds: ['context'], managed: true, exact: true }, files: [], blockers: [] }
+    await flush()
+    assert.match(host.visibleText(), /Custom/)
+    assert.match(host.visibleText(), /1 MCP server selected/)
+    assert.match(host.visibleText(), /Exact replacement/)
+  } finally { host.unmount() }
+})
+
+test('user MCP source save adopts backend-cleared legacy IDs and becomes previewable', async () => {
+  const initial = ui.normalizeEnvironmentDocument({ revision: 'mcp-save-r1', config: {
+    settingFields: settingFields.builtinSettingFields.map(field => ({ ...field, enabled: true })),
+    resources: { mcpServers: [{ id: 'legacy', name: 'Legacy', transport: 'stdio', command: 'legacy' }] },
+    targets: [{ id: 'target_user', kind: 'user', path: '/home/skills', tools: { claude: { settings: { model: 'opus' }, mcpServerIds: ['legacy'] } } }],
+  } })
+  const bindings = { GetEnvironmentToolHistory: async () => [], PlanEnvironmentTool: async () => ({ files: [], blockers: [] }), ApplyEnvironmentToolPlan: async () => ({}), RollbackEnvironmentTool: async () => ({}) }
+  let host
+  const saveTarget = async (request) => {
+    const saved = structuredClone(initial)
+    saved.revision = 'mcp-save-r2'
+    const target = saved.config.targets[0]
+    target.mcpSources = JSON.parse(JSON.stringify(request.mcpSources))
+    target.tools = JSON.parse(JSON.stringify(request.tools))
+    target.tools.claude.mcpServerIds = []
+    host.props.document = saved
+    host.props.targets = [{ target, locations: [] }]
+    return saved
+  }
+  host = mountVueComponent(compile('environments/EnvironmentRuleManager.vue', { '../../../wailsjs/go/main/App': bindings }), { props: {
+    document: initial, state: {}, targets: initial.config.targets.map(target => ({ target, locations: [] })),
+    saveDefaults: async () => initial, saveRule: async () => initial, deleteRule: async () => {},
+    pickDirectory: async () => '', scanRule: async () => {}, saveTarget,
+  }, i18n: createI18n({ legacy: false, locale: 'en', messages: { en } }) })
+  try {
+    await click(host, 'Claude Code')
+    await click(host, 'Custom')
+    await click(host, 'Save')
+    assert.deepEqual(host.state.draft.tools.claude, { settings: { model: 'opus' }, mcpServerIds: [] })
+    assert.equal(host.state.dirty, false)
+    assert.equal(Boolean(button(host, 'Preview changes').props.disabled), false)
+  } finally { host.unmount() }
 })
 
 test('Claude and Antigravity rule tabs inherit preset tools and save independent inline overrides', async () => {

@@ -128,6 +128,223 @@ func TestToolPreservesUnselectedAndStale(t *testing.T) {
 		t.Fatal("stale plan accepted")
 	}
 }
+
+func TestToolPlanCustomEmptyCreatesExactDeletionAndRollback(t *testing.T) {
+	s, doc, target := toolFixture(t, "claude")
+	ctx := context.Background()
+	presetID := doc.Config.Presets[0].ID
+	doc, err := s.UpdateTarget(ctx, UpdateTargetRequest{
+		Revision: doc.Revision,
+		ID:       UserTargetID,
+		PresetID: &presetID,
+		MCPSources: map[string]ResourceSelection{
+			"claude": {Mode: ResourceSelectionCustom, ResourceIDs: []string{}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(os.Getenv("HOME"), ".claude.json")
+	before := `{"account":{"keep":true},"mcpServers":{"one":{"command":"one"},"two":{"command":"two"}}}`
+	if err := os.WriteFile(path, []byte(before), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	plan, err := s.PlanTool(ctx, ToolPlanRequest{RuleID: UserTargetID, TargetID: target.ID, Tool: "claude"})
+	if err != nil || len(plan.Blockers) > 0 || len(plan.Files) != 1 {
+		t.Fatalf("deletion plan = %+v, %v", plan, err)
+	}
+	if plan.MCPSource.Mode != MCPSourceCustom || !plan.MCPSource.Exact || !plan.MCPSource.Managed || len(plan.MCPSource.ResourceIDs) != 0 {
+		t.Fatalf("plan MCP source = %+v", plan.MCPSource)
+	}
+	if strings.Contains(plan.Files[0].AfterContent, "mcpServers") || !strings.Contains(plan.Files[0].AfterContent, "account") {
+		t.Fatalf("deletion result = %s", plan.Files[0].AfterContent)
+	}
+	result, err := s.ApplyToolPlan(ctx, plan)
+	if err != nil || result.Status != "success" {
+		t.Fatalf("apply = %+v, %v", result, err)
+	}
+	result, err = s.RollbackTool(ctx, result.ID)
+	if err != nil || result.Status != "success" {
+		t.Fatalf("rollback = %+v, %v", result, err)
+	}
+	restored, err := os.ReadFile(path)
+	if err != nil || string(restored) != before {
+		t.Fatalf("restored = %s, %v", restored, err)
+	}
+}
+
+func TestUserMCPSourceCodexExactPlansApplyAndRollback(t *testing.T) {
+	for _, empty := range []bool{false, true} {
+		t.Run(fmt.Sprintf("empty_%t", empty), func(t *testing.T) {
+			s, doc, target := toolFixture(t, "codex")
+			ctx := context.Background()
+			presetID := doc.Config.Presets[0].ID
+			resourceIDs := []string{doc.Config.Resources.MCPServers[0].ID}
+			if empty {
+				resourceIDs = []string{}
+			}
+			doc, err := s.UpdateTarget(ctx, UpdateTargetRequest{
+				Revision: doc.Revision,
+				ID:       UserTargetID,
+				PresetID: &presetID,
+				MCPSources: map[string]ResourceSelection{
+					"codex": {Mode: ResourceSelectionCustom, ResourceIDs: resourceIDs},
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(os.Getenv("CODEX_HOME"), "config.toml")
+			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			before := "model = 'keep'\n\n[mcp_servers.sample]\ncommand = 'old'\nenabled = false\n\n[mcp_servers.remove]\ncommand = 'remove'\n\n[features]\nkeep = true\n"
+			if err := os.WriteFile(path, []byte(before), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			plan, err := s.PlanTool(ctx, ToolPlanRequest{RuleID: UserTargetID, TargetID: target.ID, Tool: "codex"})
+			if err != nil || len(plan.Blockers) > 0 || len(plan.Files) != 1 {
+				t.Fatalf("Codex exact plan = %+v, %v", plan, err)
+			}
+			if plan.MCPSource.Mode != MCPSourceCustom || !plan.MCPSource.Exact || plan.MCPSource.Policy != MCPPolicyExact {
+				t.Fatalf("Codex source = %+v", plan.MCPSource)
+			}
+			after := plan.Files[0].AfterContent
+			if strings.Contains(after, "mcp_servers.remove") || !strings.Contains(after, "model = 'keep'") || !strings.Contains(after, "[features]") {
+				t.Fatalf("Codex exact result = %s", after)
+			}
+			if empty {
+				if strings.Contains(after, "mcp_servers.") {
+					t.Fatalf("Codex exact empty retained MCP = %s", after)
+				}
+			} else if !strings.Contains(after, "mcp_servers.sample") || !strings.Contains(after, "enabled = false") || !strings.Contains(after, "never-execute") {
+				t.Fatalf("Codex exact selected result = %s", after)
+			}
+
+			result, err := s.ApplyToolPlan(ctx, plan)
+			if err != nil || result.Status != "success" {
+				t.Fatalf("Codex exact apply = %+v, %v", result, err)
+			}
+			current, err := os.ReadFile(path)
+			if err != nil || string(current) != after {
+				t.Fatalf("Codex exact bytes = %s, %v", current, err)
+			}
+			result, err = s.RollbackTool(ctx, result.ID)
+			if err != nil || result.Status != "success" {
+				t.Fatalf("Codex exact rollback = %+v, %v", result, err)
+			}
+			restored, err := os.ReadFile(path)
+			if err != nil || string(restored) != before {
+				t.Fatalf("Codex restored = %s, %v", restored, err)
+			}
+		})
+	}
+}
+
+func TestUserMCPSourceAntigravityUnmanagedStillAppliesSettings(t *testing.T) {
+	s, doc, target := toolFixture(t, "antigravity")
+	ctx := context.Background()
+	presetID := doc.Config.Presets[0].ID
+	doc, err := s.UpdateTarget(ctx, UpdateTargetRequest{
+		Revision: doc.Revision,
+		ID:       UserTargetID,
+		PresetID: &presetID,
+		Tools: map[string]ToolConfiguration{
+			"antigravity": {Settings: map[string]json.RawMessage{"model": json.RawMessage(`"managed-model"`)}},
+		},
+		MCPSources: map[string]ResourceSelection{
+			"antigravity": {Mode: ResourceSelectionUnmanaged},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mcpPath := filepath.Join(os.Getenv("HOME"), ".gemini", "config", "mcp_config.json")
+	settingsPath := filepath.Join(os.Getenv("HOME"), ".gemini", "antigravity-cli", "settings.json")
+	for _, path := range []string{mcpPath, settingsPath} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mcpBefore := `{"mcpServers":{"outside":{"command":"keep"}}}`
+	settingsBefore := `{"unrelated":true,"model":"old"}`
+	if err := os.WriteFile(mcpPath, []byte(mcpBefore), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(settingsPath, []byte(settingsBefore), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	plan, err := s.PlanTool(ctx, ToolPlanRequest{RuleID: UserTargetID, TargetID: target.ID, Tool: "antigravity"})
+	if err != nil || len(plan.Blockers) > 0 || len(plan.Files) != 1 {
+		t.Fatalf("Antigravity unmanaged plan = %+v, %v", plan, err)
+	}
+	if plan.MCPSource.Mode != MCPSourceUnmanaged || plan.MCPSource.Managed || plan.Files[0].Path != settingsPath || !strings.Contains(plan.Files[0].AfterContent, "managed-model") || !strings.Contains(plan.Files[0].AfterContent, "unrelated") {
+		t.Fatalf("Antigravity unmanaged plan = %+v", plan)
+	}
+	result, err := s.ApplyToolPlan(ctx, plan)
+	if err != nil || result.Status != "success" {
+		t.Fatalf("Antigravity unmanaged apply = %+v, %v", result, err)
+	}
+	mcpCurrent, err := os.ReadFile(mcpPath)
+	if err != nil || string(mcpCurrent) != mcpBefore {
+		t.Fatalf("unmanaged MCP changed = %s, %v", mcpCurrent, err)
+	}
+	settingsCurrent, err := os.ReadFile(settingsPath)
+	if err != nil || string(settingsCurrent) != plan.Files[0].AfterContent {
+		t.Fatalf("settings not applied = %s, %v", settingsCurrent, err)
+	}
+}
+
+func TestUserMCPSourceLegacyAndInheritRemainIncrementalAndChangesMakePlansStale(t *testing.T) {
+	s, doc, target := toolFixture(t, "claude")
+	ctx := context.Background()
+	presetID := doc.Config.Presets[0].ID
+	doc, err := s.UpdateTarget(ctx, UpdateTargetRequest{Revision: doc.Revision, ID: UserTargetID, PresetID: &presetID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(os.Getenv("HOME"), ".claude.json")
+	before := `{"mcpServers":{"outside":{"command":"keep"}}}`
+	if err := os.WriteFile(path, []byte(before), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	legacy, err := s.PlanTool(ctx, ToolPlanRequest{RuleID: UserTargetID, TargetID: target.ID, Tool: "claude"})
+	if err != nil || len(legacy.Blockers) > 0 || legacy.MCPSource.Mode != MCPSourceLegacy || legacy.MCPSource.Policy != MCPPolicyIncremental || !strings.Contains(legacy.Files[0].AfterContent, "outside") {
+		t.Fatalf("legacy incremental plan = %+v, %v", legacy, err)
+	}
+	doc, err = s.UpdateTarget(ctx, UpdateTargetRequest{
+		Revision: doc.Revision,
+		ID:       UserTargetID,
+		MCPSources: map[string]ResourceSelection{
+			"claude": {Mode: ResourceSelectionInherit},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	inherit, err := s.PlanTool(ctx, ToolPlanRequest{RuleID: UserTargetID, TargetID: target.ID, Tool: "claude"})
+	if err != nil || len(inherit.Blockers) > 0 || inherit.MCPSource.Mode != MCPSourceInherit || inherit.MCPSource.Policy != MCPPolicyIncremental || !strings.Contains(inherit.Files[0].AfterContent, "outside") {
+		t.Fatalf("inherit incremental plan = %+v, %v", inherit, err)
+	}
+	doc, err = s.UpdateTarget(ctx, UpdateTargetRequest{
+		Revision: doc.Revision,
+		ID:       UserTargetID,
+		MCPSources: map[string]ResourceSelection{
+			"claude": {Mode: ResourceSelectionUnmanaged},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ApplyToolPlan(ctx, inherit); !IsCode(err, ErrEnvironmentStale) {
+		t.Fatalf("source-changed plan accepted: %v", err)
+	}
+}
+
 func TestToolRejectsSymlinkAncestor(t *testing.T) {
 	s, doc, target := toolFixture(t, "antigravity")
 	if err := os.Symlink(t.TempDir(), filepath.Join(os.Getenv("HOME"), ".gemini")); err != nil {
@@ -372,6 +589,44 @@ func TestToolSelectedServerRetainsNativeExtensions(t *testing.T) {
 	}
 	if !strings.Contains(string(tomlData), "enabled = false") || strings.Contains(string(tomlData), "remove") {
 		t.Fatalf("native extension lost or old field preserved: %s", tomlData)
+	}
+}
+
+func TestToolCodecsApplyExactAndUnmanagedMCPPolicies(t *testing.T) {
+	selected := MCPServer{ID: "selected", Name: "selected", Transport: "stdio", Command: "new"}
+	jsonNative := []byte(`{"account":{"keep":true},"mcpServers":{"selected":{"command":"old","disabled":true},"remove":{"command":"remove"}}}`)
+
+	exactJSON, err := mergeToolJSONPolicy(jsonNative, nil, []MCPServer{selected}, "claude", MCPPolicyExact)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(exactJSON), `"remove"`) || !strings.Contains(string(exactJSON), `"disabled": true`) || !strings.Contains(string(exactJSON), `"account"`) {
+		t.Fatalf("exact JSON result = %s", exactJSON)
+	}
+	emptyJSON, err := mergeToolJSONPolicy(jsonNative, nil, []MCPServer{}, "claude", MCPPolicyExact)
+	if err != nil || strings.Contains(string(emptyJSON), `"mcpServers"`) || !strings.Contains(string(emptyJSON), `"account"`) {
+		t.Fatalf("exact empty JSON result = %s, %v", emptyJSON, err)
+	}
+	unmanagedJSON, err := mergeToolJSONPolicy(jsonNative, nil, nil, "claude", MCPPolicyUnmanaged)
+	if err != nil || !strings.Contains(string(unmanagedJSON), `"remove"`) || !strings.Contains(string(unmanagedJSON), `"selected"`) {
+		t.Fatalf("unmanaged JSON result = %s, %v", unmanagedJSON, err)
+	}
+
+	tomlNative := []byte("model = 'keep'\n\n[mcp_servers.selected]\ncommand = 'old'\ndisabled = true\n\n[mcp_servers.remove]\ncommand = 'remove'\n\n[features]\nkeep = true\n")
+	exactTOML, err := mergeToolTOMLPolicy(tomlNative, []MCPServer{selected}, MCPPolicyExact)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(exactTOML), "mcp_servers.remove") || !strings.Contains(string(exactTOML), "disabled = true") || !strings.Contains(string(exactTOML), "[features]") {
+		t.Fatalf("exact TOML result = %s", exactTOML)
+	}
+	emptyTOML, err := mergeToolTOMLPolicy(tomlNative, []MCPServer{}, MCPPolicyExact)
+	if err != nil || strings.Contains(string(emptyTOML), "mcp_servers.") || !strings.Contains(string(emptyTOML), "[features]") {
+		t.Fatalf("exact empty TOML result = %s, %v", emptyTOML, err)
+	}
+	unmanagedTOML, err := mergeToolTOMLPolicy(tomlNative, nil, MCPPolicyUnmanaged)
+	if err != nil || string(unmanagedTOML) != string(tomlNative) {
+		t.Fatalf("unmanaged TOML changed = %s, %v", unmanagedTOML, err)
 	}
 }
 

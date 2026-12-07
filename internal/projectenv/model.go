@@ -12,6 +12,19 @@ const (
 	ResourceMCPServer ResourceKind = "mcpServer"
 )
 
+type ResourceSelectionMode string
+
+const (
+	ResourceSelectionInherit   ResourceSelectionMode = "inherit"
+	ResourceSelectionCustom    ResourceSelectionMode = "custom"
+	ResourceSelectionUnmanaged ResourceSelectionMode = "unmanaged"
+)
+
+type ResourceSelection struct {
+	Mode        ResourceSelectionMode `json:"mode"`
+	ResourceIDs []string              `json:"resourceIds"`
+}
+
 type SkillResource struct {
 	ID          string   `json:"id"`
 	Name        string   `json:"name"`
@@ -54,6 +67,8 @@ const (
 type ManagedTarget struct {
 	PendingSkillImport bool                         `json:"pendingSkillImport,omitempty"`
 	Tools              map[string]ToolConfiguration `json:"tools,omitempty"`
+	SkillSource        *ResourceSelection           `json:"skillSource,omitempty"`
+	MCPSources         map[string]ResourceSelection `json:"mcpSources,omitempty"`
 	ID                 string                       `json:"id"`
 	Kind               TargetKind                   `json:"kind"`
 	Path               string                       `json:"path"`

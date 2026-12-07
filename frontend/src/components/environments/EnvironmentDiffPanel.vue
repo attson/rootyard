@@ -10,6 +10,7 @@ const { t } = useI18n()
 
 const props = defineProps({
   settingFields: { type: Array, default: () => [] },
+  presets: { type: Array, default: () => [] },
   plans: { type: Array, required: true },
   results: { type: Array, default: () => [] },
   applying: { type: Boolean, default: false },
@@ -34,12 +35,26 @@ const blockers = computed(() => props.plans.flatMap((plan) => isTargetPlan(plan)
 const authorizationRequired = computed(() => props.plans.some((plan) => plan.authorizationRequired || plan.AuthorizationRequired))
 const targetApplyDisabled = computed(() => !props.targetsAvailable || props.plans.some((plan) => isTargetPlan(plan) && !canApplyTarget(plan)) || (props.plans.some(isTargetPlan) && props.results.length > 0))
 const summary = computed(() => summarizeApplyResults(props.results))
+function targetSkillSource(plan) {
+  const target = valueFor(plan, 'target', 'Target', {})
+  if (valueFor(target, 'kind', 'Kind', '') !== 'user') return null
+  const source = valueFor(target, 'skillSource', 'SkillSource', {}) || {}
+  const mode = valueFor(source, 'mode', 'Mode', 'inherit') || 'inherit'
+  const resourceIDs = valueFor(source, 'resourceIds', 'ResourceIDs', []) || []
+  const presetID = valueFor(plan, 'effectivePresetId', 'EffectivePresetID', '')
+  return { mode, count: mode === 'custom' ? resourceIDs.length : 0, presetName: props.presets.find((preset) => (preset.id || preset.ID) === presetID)?.name || props.presets.find((preset) => (preset.id || preset.ID) === presetID)?.Name || '' }
+}
+function skillSourceDetail(source) {
+  if (source.mode === 'inherit') return source.presetName || t('environments.rules.noPreset')
+  if (source.mode === 'custom') return t('environments.diff.customSkillCount', { count: source.count })
+  return t('environments.diff.unmanagedSkillSource')
+}
 const groups = computed(() => {
   const grouped = new Map()
   for (const plan of props.plans) {
     const worktree = targetLabel(plan)
     if (isTargetPlan(plan)) {
-      grouped.set(valueFor(plan, 'id', 'ID', worktree), { worktree, targetPlan: plan, plans: valueFor(plan, 'settingPlans', 'SettingPlans', []), skills: valueFor(plan, 'skills', 'Skills', {}) })
+      grouped.set(valueFor(plan, 'id', 'ID', worktree), { worktree, targetPlan: plan, plans: valueFor(plan, 'settingPlans', 'SettingPlans', []), skills: valueFor(plan, 'skills', 'Skills', {}), skillSource: targetSkillSource(plan) })
     } else {
       if (!grouped.has(worktree)) grouped.set(worktree, { worktree, plans: [] })
       grouped.get(worktree).plans.push(plan)
@@ -55,7 +70,7 @@ const groups = computed(() => {
 
 const onlyChanges = ref(true)
 const selectedKey = ref('')
-const visibleGroups = computed(() => groups.value.filter((group) => !onlyChanges.value || group.count > 0 || group.blockers.length || group.warnings.length))
+const visibleGroups = computed(() => groups.value.filter((group) => !onlyChanges.value || group.count > 0 || group.blockers.length || group.warnings.length || group.skillSource))
 const selectedGroup = computed(() => visibleGroups.value.find((group) => group.key === selectedKey.value) || visibleGroups.value[0])
 const changedDirectories = computed(() => groups.value.filter((group) => group.count > 0).length)
 const reviewGroups = computed(() => selectedGroup.value ? [selectedGroup.value] : [])
@@ -210,6 +225,11 @@ watch(() => props.plans, () => {
           <details v-if="(plan.nativeDiff || plan.NativeDiff || []).length" class="native-diff-details"><summary>{{ t('environments.diff.fileDiff') }}</summary><pre class="native-diff"><code>{{ (plan.nativeDiff || plan.NativeDiff).join('\n') }}</code></pre></details>
         </div>
         </div>
+        <section v-if="group.skillSource" class="skill-source-preview" :aria-label="t('environments.rules.skillSource')">
+          <h3>{{ t('environments.rules.skillSource') }}</h3>
+          <strong>{{ t(`environments.rules.skillSourceModes.${group.skillSource.mode}`) }}</strong>
+          <span>{{ skillSourceDetail(group.skillSource) }}</span>
+        </section>
         <section v-if="group.skills && skillChanges(group.skills).length" class="skill-plan">
           <div class="adapter-heading"><h3>{{ t('environments.targets.skills') }}</h3><code :title="nativeSkillPath(group.skills)">{{ relativePath(nativeSkillPath(group.skills), group.worktree) }}</code><span>{{ t('environments.diff.changes', { count: skillChanges(group.skills).length }) }}</span></div>
           <div v-for="change in skillChanges(group.skills)" :key="change.path" class="skill-change">
@@ -324,6 +344,9 @@ summary { cursor: pointer; }
 .native-diff { max-width: 100%; margin: var(--space-5) 0 0; padding: var(--space-5); background: var(--bg); overflow: auto; color: var(--text-secondary); font-size: var(--fs-xs); }
 .skill-plan { margin-top: var(--space-8); }
 .skill-plan h3 { margin: 0; }
+.skill-source-preview { display: grid; grid-template-columns: minmax(120px, auto) minmax(0, 1fr); align-items: center; gap: var(--space-3) var(--space-6); padding: var(--space-6) 0; margin-top: var(--space-6); border-block: 1px solid var(--border); font-size: var(--fs-sm); }
+.skill-source-preview h3 { grid-column: 1 / -1; margin: 0; }
+.skill-source-preview span { min-width: 0; color: var(--text-muted); overflow-wrap: anywhere; }
 .skill-change { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-3); padding: var(--space-6) 0; border-top: 1px solid var(--border); font-size: var(--fs-sm); }
 .skill-change > code, .skill-change details { grid-column: 1 / -1; }
 .skill-change code { display: block; overflow-wrap: anywhere; color: var(--text-muted); font-size: var(--fs-xs); }

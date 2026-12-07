@@ -2,6 +2,7 @@ package projectenv
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -400,6 +401,129 @@ func TestServiceTargetBuiltInsMayBindAndUnbindPresets(t *testing.T) {
 		if view := targetTestView(t, s, id); view.EffectivePresetID != "" {
 			t.Fatalf("built-in used rule fallback: %+v", view)
 		}
+	}
+}
+
+func TestServiceUserTargetPersistsCustomSkillSourceAndClearsToInherit(t *testing.T) {
+	s, doc := resourceTestService(t)
+	selection := &ResourceSelection{Mode: ResourceSelectionCustom, ResourceIDs: []string{"skill_review_b", "skill_build"}}
+
+	saved, err := s.UpdateTarget(context.Background(), UpdateTargetRequest{
+		Revision: doc.Revision, ID: UserTargetID, SkillSource: selection,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := saved.Config.Targets[0].SkillSource
+	if got == nil || got.Mode != ResourceSelectionCustom || !reflect.DeepEqual(got.ResourceIDs, []string{"skill_build", "skill_review_b"}) {
+		t.Fatalf("custom Skill source = %+v", got)
+	}
+	selection.ResourceIDs[0] = "skill_review_a"
+	reloaded, err := s.GetDocument(context.Background())
+	if err != nil || !reflect.DeepEqual(reloaded.Config.Targets[0].SkillSource.ResourceIDs, []string{"skill_build", "skill_review_b"}) {
+		t.Fatalf("persisted Skill source aliases request: %+v, %v", reloaded.Config.Targets[0].SkillSource, err)
+	}
+
+	inherited, err := s.UpdateTarget(context.Background(), UpdateTargetRequest{
+		Revision: saved.Revision, ID: UserTargetID,
+		SkillSource: &ResourceSelection{Mode: ResourceSelectionInherit, ResourceIDs: []string{}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if inherited.Config.Targets[0].SkillSource != nil {
+		t.Fatalf("inherit must remove persisted Skill source: %+v", inherited.Config.Targets[0].SkillSource)
+	}
+}
+
+func TestServiceRejectsInvalidUserSkillSources(t *testing.T) {
+	tests := []struct {
+		name      string
+		targetID  string
+		selection ResourceSelection
+	}{
+		{name: "inherit with resources", targetID: UserTargetID, selection: ResourceSelection{Mode: ResourceSelectionInherit, ResourceIDs: []string{"skill_build"}}},
+		{name: "unmanaged with resources", targetID: UserTargetID, selection: ResourceSelection{Mode: ResourceSelectionUnmanaged, ResourceIDs: []string{"skill_build"}}},
+		{name: "missing resource", targetID: UserTargetID, selection: ResourceSelection{Mode: ResourceSelectionCustom, ResourceIDs: []string{"missing"}}},
+		{name: "duplicate resource", targetID: UserTargetID, selection: ResourceSelection{Mode: ResourceSelectionCustom, ResourceIDs: []string{"skill_build", "skill_build"}}},
+		{name: "conflicting versions", targetID: UserTargetID, selection: ResourceSelection{Mode: ResourceSelectionCustom, ResourceIDs: []string{"skill_review_a", "skill_review_b"}}},
+		{name: "system target", targetID: SystemTargetID, selection: ResourceSelection{Mode: ResourceSelectionCustom, ResourceIDs: []string{"skill_build"}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s, doc := resourceTestService(t)
+			if _, err := s.UpdateTarget(context.Background(), UpdateTargetRequest{Revision: doc.Revision, ID: tt.targetID, SkillSource: &tt.selection}); err == nil {
+				t.Fatalf("invalid Skill source accepted: %+v", tt.selection)
+			}
+			loaded, err := s.GetDocument(context.Background())
+			if err != nil || loaded.Revision != doc.Revision || loaded.Config.Targets[0].SkillSource != nil {
+				t.Fatalf("rejected source changed document: %+v, %v", loaded, err)
+			}
+		})
+	}
+}
+
+func TestServiceUserTargetPatchesIndependentMCPSourcesAndClearsLegacyIDs(t *testing.T) {
+	s, doc := targetTestService(t)
+	doc, err := s.store.Update(context.Background(), doc.Revision, func(cfg *Config) error {
+		cfg.Resources.MCPServers = []MCPServer{
+			{ID: "mcp_alpha", Name: "alpha", Transport: "stdio", Command: "alpha"},
+			{ID: "mcp_beta", Name: "beta", Transport: "stdio", Command: "beta"},
+		}
+		cfg.Targets[0].Tools = map[string]ToolConfiguration{
+			"codex": {
+				Settings:     map[string]json.RawMessage{"model": json.RawMessage(`"gpt-test"`)},
+				MCPServerIDs: []string{"mcp_alpha"},
+			},
+			"claude": {
+				Settings:     map[string]json.RawMessage{"model": json.RawMessage(`"sonnet"`)},
+				MCPServerIDs: []string{"mcp_beta"},
+			},
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	saved, err := s.UpdateTarget(context.Background(), UpdateTargetRequest{
+		Revision: doc.Revision,
+		ID:       UserTargetID,
+		MCPSources: map[string]ResourceSelection{
+			"codex": {Mode: ResourceSelectionCustom, ResourceIDs: []string{"mcp_beta", "mcp_alpha"}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	user := saved.Config.Targets[0]
+	if !reflect.DeepEqual(user.MCPSources, map[string]ResourceSelection{
+		"codex": {Mode: ResourceSelectionCustom, ResourceIDs: []string{"mcp_alpha", "mcp_beta"}},
+	}) {
+		t.Fatalf("MCP sources = %+v", user.MCPSources)
+	}
+	if got := user.Tools["codex"]; len(got.MCPServerIDs) != 0 || string(got.Settings["model"]) != `"gpt-test"` {
+		t.Fatalf("Codex legacy cleanup changed settings: %+v", got)
+	}
+	if got := user.Tools["claude"]; !reflect.DeepEqual(got.MCPServerIDs, []string{"mcp_beta"}) {
+		t.Fatalf("Codex source changed Claude configuration: %+v", got)
+	}
+
+	inherited, err := s.UpdateTarget(context.Background(), UpdateTargetRequest{
+		Revision: saved.Revision,
+		ID:       UserTargetID,
+		MCPSources: map[string]ResourceSelection{
+			"claude": {Mode: ResourceSelectionInherit, ResourceIDs: []string{}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if inherited.Config.Targets[0].MCPSources["claude"].Mode != ResourceSelectionInherit {
+		t.Fatalf("explicit inherit was not persisted: %+v", inherited.Config.Targets[0].MCPSources)
+	}
+	if got := inherited.Config.Targets[0].Tools["claude"]; len(got.MCPServerIDs) != 0 || string(got.Settings["model"]) != `"sonnet"` {
+		t.Fatalf("Claude legacy cleanup changed settings: %+v", got)
 	}
 }
 

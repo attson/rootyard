@@ -206,14 +206,16 @@ running -> error
 
 `environments.json` schema version 3 owns `resources.settings`, `resources.ignoredSettings`,
 `resources.skills`, `resources.skillPackages`, optional project-relative `skillDiscoveryPaths`, Global Defaults, Presets, Directory Rules, and durable Application Scopes stored as
-`ManagedTarget` records. Version 1/2 are
+`ManagedTarget` records. The built-in user scope may additionally persist an optional `skillSource`
+and optional per-client `mcpSources` selections without changing the schema version. Version 1/2 are
 migration inputs, never new-write formats. Migration atomically replaces the document under its lock,
 deduplicates legacy concrete preset values, preserves IDs/references, and adds the built-in scopes.
 It creates no separate backup; a failure before replacement preserves the original document. Launcher config and
 rebuildable state keep their independent schema versions.
 
 A **Resource** is a **Setting**, **Skill**, or structured **MCPServer**. MCP resources are selected
-through `Preset.tools`; `Preset.launchEnv` holds an optional command-variable snapshot in the same Preset.
+through `Preset.tools` or the built-in user scope's explicit per-client MCP source; `Preset.launchEnv`
+holds an optional command-variable snapshot in the same Preset.
 Legacy top-level `LaunchEnvPreset` records migrate into Presets without overwriting existing data.
 Their detailed ownership and reference contracts are in `ENVIRONMENT_TOOLS.md`. Setting identity is the exact
 `(adapter, field, value)` tuple; ignored identities use the same tuple and cannot overlap active values.
@@ -289,7 +291,15 @@ is a discovery-only source and is not modified by apply/rollback. System Skills 
 (Windows: ProgramData/Codex/skills). Directory scopes have opaque IDs and canonical paths, need not be Git
 repositories, and survive missing folders. Directories support local Codex plus Skills; Git is available
 only for a valid repository. Built-in user and system scopes are protected native rules: both bind a Preset
-and concrete inline Git/Codex overrides and publish its Skills. Saving never applies native changes.
+and concrete inline Git/Codex overrides. The system scope always follows its Preset Skill source. The user
+scope may instead persist a `custom` exact Skill ID set or `unmanaged`; a missing selection is legacy
+`inherit`, which publishes the selected Preset Skills and remains unmanaged when no Preset is selected.
+An explicitly empty custom set is still managed and plans removal of all native user Skills. No other
+Application Scope, Directory Rule or Global Default accepts this override. The user scope may also persist
+an independent MCP source for each of Codex, Claude and Antigravity: `inherit` reads that client's Preset
+IDs incrementally, `custom` is an exact set including an explicitly destructive empty set, and `unmanaged`
+leaves native MCP data untouched while other client settings remain applicable. A missing client entry is
+the legacy whole-client incremental behavior; it is not silently migrated. Saving never applies native changes.
 User Git selects `GIT_CONFIG_GLOBAL`, otherwise the native `.gitconfig`/existing XDG write location;
 user Codex uses `$CODEX_HOME/config.toml` or `~/.codex/config.toml`. Native system Git/Codex paths are
 platform-owned (`/etc/gitconfig`, `/etc/codex/config.toml` on Unix), never document-selected. Git rules
@@ -437,7 +447,8 @@ backend preference.
 | `filetree.FileBytes` | `Data`, `ModTime`, `IsBinary`, `TruncatedAt` | Used for editor/preview bytes |
 | `projectenv.PoolItem` | `ID`, `Adapter`, `Field`, `Value`, `Name`, `Description`, timestamps | Active reusable value with exact tuple identity |
 | `projectenv.IgnoredPoolItem` | `Adapter`, `Field`, `Value`, `IgnoredAt` | Long-lived scan suppression identity |
-| `projectenv.ManagedTarget` | `ID`, `Kind`, `Path`, `PresetID`, timestamps | Internal durable representation of an Application Scope |
+| `projectenv.ManagedTarget` | `ID`, `Kind`, `Path`, `PresetID`, `SkillSource`, `MCPSources`, timestamps | Internal durable representation of an Application Scope; only `target_user` may persist independent Skill and per-client MCP sources |
+| `projectenv.ResourceSelection` | `Mode`, `ResourceIDs` | User resource source: custom is an exact set including empty; unmanaged leaves that native resource kind untouched; missing Skill means inherit while a missing MCP client retains legacy incremental behavior |
 | `projectenv.TargetLocation` | `Path`, `Role` | Derived primary publication or discovery-only location metadata |
 | `projectenv.TargetPlan` | revision, target, Setting plans, Skill plan, fingerprint | Exact confirmed transaction input |
 | `projectenv.FieldIntent` | `Mode`, `Value`, `PoolItemID` | Preset `set` uses `PoolItemID`; concrete `set` uses `Value`; other modes carry neither |
@@ -460,7 +471,7 @@ backend preference.
 | `environments.json.resources.ignoredSettings[]` | Ignored Setting identity | Authoritative long-lived identities excluded from manual import |
 | `environments.json.resources.skills[]` | Skill Resource | Immutable artifact metadata |
 | `environments.json.skillDiscoveryPaths[]` | Skill discovery configuration | Ordered custom project-relative read locations; built-ins are not persisted |
-| `environments.json.targets[]` | Managed Target / Application Scope | Durable built-in and directory destinations |
+| `environments.json.targets[]` | Managed Target / Application Scope | Durable built-in and directory destinations; `target_user` alone may carry optional `skillSource` and per-client `mcpSources` selections |
 | `environment-state.json.targetHistory` | TargetApplyResult | Apply/rollback records with retained archive references |
 | `environment-resources/skills/<id>` | Skill artifact | Owned immutable content |
 | `environment-resources/archives/<applyId>/<targetId>` | Archive | Native recovery data and manifest |

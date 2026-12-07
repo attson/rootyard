@@ -105,11 +105,12 @@ func (s *Service) PlanTool(ctx context.Context, req ToolPlanRequest) (ToolPlan, 
 	if err != nil {
 		return block(err)
 	}
-	config, presetID, err := savedToolConfiguration(doc.Config, req)
+	config, presetID, mcpSource, err := savedToolConfigurationWithMCPSource(doc.Config, req)
 	if err != nil {
 		return block(err)
 	}
 	plan.PresetID = presetID
+	plan.MCPSource = mcpSource
 	plan.Environment, err = toolConnectionEnvironment(req.Tool, config)
 	if err != nil {
 		return block(err)
@@ -121,7 +122,7 @@ func (s *Service) PlanTool(ctx context.Context, req ToolPlanRequest) (ToolPlan, 
 		return block(err)
 	}
 	servers := []MCPServer{}
-	for _, id := range config.MCPServerIDs {
+	for _, id := range mcpSource.ResourceIDs {
 		for _, v := range doc.Config.Resources.MCPServers {
 			if v.ID == id {
 				servers = append(servers, v)
@@ -133,7 +134,7 @@ func (s *Service) PlanTool(ctx context.Context, req ToolPlanRequest) (ToolPlan, 
 		selected := servers
 		if req.Tool == "claude" || req.Tool == "antigravity" {
 			if i == 0 {
-				if len(servers) == 0 {
+				if mcpSource.Policy == MCPPolicyUnmanaged || (len(servers) == 0 && mcpSource.Policy != MCPPolicyExact) {
 					continue
 				}
 			} else {
@@ -145,7 +146,7 @@ func (s *Service) PlanTool(ctx context.Context, req ToolPlanRequest) (ToolPlan, 
 			}
 		} else {
 			settings = config.Settings
-			if len(servers) == 0 && len(settings) == 0 {
+			if len(settings) == 0 && (mcpSource.Policy == MCPPolicyUnmanaged || (len(servers) == 0 && mcpSource.Policy != MCPPolicyExact)) {
 				continue
 			}
 		}
@@ -161,12 +162,16 @@ func (s *Service) PlanTool(ctx context.Context, req ToolPlanRequest) (ToolPlan, 
 		}
 		var after []byte
 		if req.Tool == "codex" {
-			after, err = mergeToolTOML(snapshot.NativeContent, selected)
+			after, err = mergeToolTOMLPolicy(snapshot.NativeContent, selected, mcpSource.Policy)
 			if err == nil {
 				after, err = mergeToolTOMLSettings(after, settings)
 			}
 		} else {
-			after, err = mergeToolJSON(snapshot.NativeContent, settings, selected, req.Tool)
+			policy := mcpSource.Policy
+			if i > 0 {
+				policy = MCPPolicyUnmanaged
+			}
+			after, err = mergeToolJSONPolicy(snapshot.NativeContent, settings, selected, req.Tool, policy)
 		}
 		if err != nil {
 			return block(err)
@@ -192,6 +197,54 @@ func (s *Service) PlanTool(ctx context.Context, req ToolPlanRequest) (ToolPlan, 
 	}
 	s.toolPlans[plan.ID] = toolPlanDigest(plan)
 	return plan, nil
+}
+
+func savedToolConfigurationWithMCPSource(cfg Config, req ToolPlanRequest) (ToolConfiguration, string, ResolvedMCPSource, error) {
+	if req.RuleID == UserTargetID {
+		if req.PresetID != "" {
+			return ToolConfiguration{}, "", ResolvedMCPSource{}, fmt.Errorf("rule tool preview cannot select a client-supplied preset")
+		}
+		ids, err := ruleApplicationTargets(cfg, req.RuleID)
+		if err != nil {
+			return ToolConfiguration{}, "", ResolvedMCPSource{}, err
+		}
+		allowed := false
+		for _, id := range ids {
+			if id == req.TargetID {
+				allowed = true
+				break
+			}
+		}
+		if !allowed {
+			return ToolConfiguration{}, "", ResolvedMCPSource{}, fmt.Errorf("tool target does not match this rule")
+		}
+		for _, target := range cfg.Targets {
+			if target.ID != UserTargetID {
+				continue
+			}
+			configuration, source, err := resolveTargetToolSource(cfg, target, req.Tool)
+			if err != nil {
+				return ToolConfiguration{}, target.PresetID, ResolvedMCPSource{}, err
+			}
+			configured := len(configuration.Settings) > 0 || configuration.Connection != nil || len(configuration.PoolItemIDs) > 0
+			if source.Mode == MCPSourceLegacy && !configured && len(source.ResourceIDs) == 0 {
+				return ToolConfiguration{}, target.PresetID, ResolvedMCPSource{}, fmt.Errorf("saved source has no configuration for this tool")
+			}
+			return configuration, target.PresetID, source, nil
+		}
+		return ToolConfiguration{}, "", ResolvedMCPSource{}, fmt.Errorf("target not found")
+	}
+
+	configuration, presetID, err := savedToolConfiguration(cfg, req)
+	if err != nil {
+		return ToolConfiguration{}, presetID, ResolvedMCPSource{}, err
+	}
+	ids := append([]string{}, configuration.MCPServerIDs...)
+	configuration.MCPServerIDs = nil
+	return configuration, presetID, ResolvedMCPSource{
+		Mode: MCPSourceLegacy, ResourceIDs: ids, Managed: len(ids) > 0,
+		Policy: MCPPolicyIncremental,
+	}, nil
 }
 
 // Rule previews bind a saved layer to its own authorized destinations. Inline
