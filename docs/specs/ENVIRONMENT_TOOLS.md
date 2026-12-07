@@ -140,11 +140,13 @@ Skills; native Git identity is excluded. Responses identify this source as `avai
 path/scope/description alongside each Skill estimate. UI checks target, revision and observed metadata
 before displaying results and ignores responses after refresh or selection changes.
 
-Repository Status rows show the observed available Skill count and the `available` all-text total
-(entry, body, additional text and native AI/MCP configuration). Hover or keyboard focus exposes those
-five metrics as localized exact counts. Visible rows enter an in-memory estimate queue with at most
-three requests in flight; selecting Token sort completes the current filtered set and applies the sort
-only after every request succeeds or fails. Skill count and Token support ascending/descending sort,
+Repository Status rows show the observed available Skill count and the `available` Skill-entry Token
+estimate (Skill names and descriptions), rather than the all-text total. Hover or keyboard focus exposes
+entry, body, additional text, native AI/MCP configuration and all-text total using compact K/M values;
+localized exact counts remain available through titles and accessible labels. Visible rows enter an
+in-memory estimate queue with at most three requests in flight; selecting Token sort completes the current
+filtered set and applies the sort by Skill-entry Tokens only after every request succeeds or fails. Skill
+count and Token support ascending/descending sort,
 with unavailable values kept last. List mode sorts all matching rows; directory-tree mode sorts only
 sibling repository nodes and retains the path hierarchy. Cache identity includes document revision,
 target ID and the observed Skill snapshot, and no list estimate is persisted.

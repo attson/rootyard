@@ -58,7 +58,7 @@ test('repository rows replace capability and status columns with Skill count and
     requests.push(request)
     const skills = request.targetId === 'one' ? oneSkills : []
     return availableResponse(request.targetId, 'r1', skills, request.targetId === 'one'
-      ? { entryTokens: 1200, bodyTokens: 3400, additionalTokens: 5600, configTokens: 800, complete: false }
+      ? { entryTokens: 5797, bodyTokens: 124153, additionalTokens: 1729581, configTokens: 0, complete: false }
       : { entryTokens: 0, bodyTokens: 0, additionalTokens: 0, configTokens: 0, skillCount: 0 })
   } }))
   try {
@@ -67,11 +67,12 @@ test('repository rows replace capability and status columns with Skill count and
     assert.ok(button(host, 'Sort by Skill count'))
     assert.ok(button(host, 'Sort by Token estimate'))
     assert.match(host.visibleText(), /Skill count/)
-    assert.match(host.visibleText(), /≈ 11K/)
+    assert.match(host.visibleText(), /≈ 5.8K/)
     const trigger = host.find(node => node.props.class === 'token-trigger')
     trigger.props.onFocus({ currentTarget: { getBoundingClientRect: () => ({ top: 200, right: 500, bottom: 224 }) } })
     await flush()
-    assert.match(host.visibleText(), /Skill catalog entries.*≈ 1,200 tokens.*SKILL\.md bodies.*≈ 3,400 tokens.*Additional text files.*≈ 5,600 tokens.*configuration.*≈ 800 tokens.*All-text scenario total.*≈ 11,000 tokens/s)
+    assert.match(host.visibleText(), /Skill catalog entries.*≈ 5.8K.*SKILL\.md bodies.*≈ 124.2K.*Additional text files.*≈ 1.7M.*configuration.*≈ 0.*All-text scenario total.*≈ 1.9M/s)
+    assert.equal(trigger.props['aria-label'].includes('≈ 5,797 tokens'), true)
     const tooltip = host.find(node => node.props.role === 'tooltip')
     assert.equal(tooltip.props.style.left, '240px')
     assert.equal(tooltip.props.style.top, '230px')
@@ -100,7 +101,7 @@ test('repository metric sorting waits for a three-concurrent Token queue and kee
     const item = pending.find(entry => entry.request.targetId === id)
     assert.ok(item, `${id} was queued`)
     if (failed) item.reject(new Error('token_estimate_unavailable'))
-    else item.resolve(availableResponse(id, 'r1', skillsByID[id], { entryTokens: tokens[id], bodyTokens: 0, additionalTokens: 0, configTokens: 0, skillCount: counts[id] }))
+    else item.resolve(availableResponse(id, 'r1', skillsByID[id], { entryTokens: tokens[id], bodyTokens: 0, additionalTokens: id === 'd' ? 1000 : 0, configTokens: 0, skillCount: counts[id] }))
     await flush()
   }
   try {
