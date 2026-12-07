@@ -9,10 +9,10 @@ function pathParts(path) {
   if (drive) return { root: `${drive[1]}/`, parts: value.slice(drive[0].length).split('/').filter(Boolean) }
   return { root: value.startsWith('/') ? '/' : '', parts: value.split('/').filter(Boolean) }
 }
-const compare = (a, b) => Number(Boolean(b.children.length)) - Number(Boolean(a.children.length)) || (a.row?.target.name || a.label).localeCompare(b.row?.target.name || b.label, 'en', { numeric: true, sensitivity: 'base' }) || a.key.localeCompare(b.key)
+const compare = (a, b, rowCompare = null) => Number(Boolean(b.children.length)) - Number(Boolean(a.children.length)) || (a.row && b.row && rowCompare ? rowCompare(a.row, b.row) : 0) || (a.row?.target.name || a.label).localeCompare(b.row?.target.name || b.label, 'en', { numeric: true, sensitivity: 'base' }) || a.key.localeCompare(b.key)
 const branch = (name, path) => ({ name, path, rows: [], children: new Map() })
 
-export function buildRepositoryTree(rows, visibleIds = null) {
+export function buildRepositoryTree(rows, visibleIds = null, rowCompare = null) {
   const roots = new Map(), seen = new Set()
   for (const row of rows) {
     if (row.target.kind !== 'directory' || !row.target.path || seen.has(row.target.id)) continue
@@ -36,7 +36,7 @@ export function buildRepositoryTree(rows, visibleIds = null) {
     const children = [...current.children.values()].map(finish)
     const row = current.rows.length === 1 ? current.rows[0] : null
     if (current.rows.length > 1) children.push(...current.rows.map(row => ({ key: `target:${row.target.id}`, row, path: current.path, label: current.name, children: [], count: 1 })))
-    children.sort(compare)
+    children.sort((a, b) => compare(a, b, rowCompare))
     return { key: row ? `target:${row.target.id}` : `directory:${current.path}`, row, path: current.path, label, children, count: Number(Boolean(row)) + children.reduce((sum, child) => sum + child.count, 0) }
   }
   function filter(node) {
@@ -45,7 +45,7 @@ export function buildRepositoryTree(rows, visibleIds = null) {
     if (!row && !children.length) return null
     return { ...node, row, key: row ? node.key : `directory:${node.path}`, children, count: Number(Boolean(row)) + children.reduce((sum, child) => sum + child.count, 0) }
   }
-  const tree = [...roots.values()].map(finish).map(node => visibleIds ? filter(node) : node).filter(Boolean).sort(compare)
+  const tree = [...roots.values()].map(finish).map(node => visibleIds ? filter(node) : node).filter(Boolean).sort((a, b) => compare(a, b, rowCompare))
   for (const node of tree) if (!node.row) node.label = node.path
   return tree
 }

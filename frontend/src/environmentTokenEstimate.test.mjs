@@ -21,6 +21,11 @@ const text = node => node.type === '#comment' ? '' : node.text + node.children.m
 const flush = async () => { for (let n = 0; n < 12; n++) await vue.nextTick() }
 const button = (host, label) => host.find(node => node.type === 'button' && (node.props['aria-label'] === label || text(node).trim() === label))
 const click = async (host, label) => { const control = button(host, label); assert.ok(control, label); await control.props.onClick(); await flush() }
+const targetOrder = host => {
+  const table = host.find(node => node.props.class?.includes?.('target-table'))
+  const all = node => [node, ...node.children.flatMap(all)]
+  return all(table).filter(node => node.props['data-target-id']).map(node => node.props['data-target-id'])
+}
 function compile(name, cache = new Map()) {
   const url = new URL(`./components/${name}`, import.meta.url)
   if (cache.has(url.href)) return cache.get(url.href)
@@ -33,13 +38,174 @@ const skill = (id, hash = `hash-${id}`) => ({ id, name: id, description: `${id} 
 const documentFor = (skills = [skill('one')], revision = 'r1') => projectEnvironmentUi.normalizeEnvironmentDocument({ revision, config: { resources: { skills }, targets: [{ id: 'one', kind: 'directory', name: 'One', path: '/one' }, { id: 'two', kind: 'directory', name: 'Two', path: '/two' }] } })
 const skillEstimate = (item, count = 123) => ({ skillId: item.id, contentHash: item.contentHash, entryTokens: count, bodyTokens: 25, additionalTokens: 30, textFiles: 2, skippedFiles: 0, complete: true })
 const targetResponse = (id = 'one', revision = 'r1', more = {}) => ({ revision, method: 'local-text-v1', skills: [], target: { targetId: id, managed: true, skillCount: 1, entryTokens: 12, bodyTokens: 25, additionalTokens: 30, configTokens: 10, clients: [{ tool: 'codex', configTokens: 10 }], warnings: [], complete: true, ...more } })
-function mount(name, props) { const i18n = createI18n({ legacy: false, locale: 'en', messages: { en, 'zh-CN': zhCN } }); return { ...mountVueComponent(compile(`environments/${name}.vue`), { props, i18n }), i18n } }
+function mount(name, props, beforeMount) { const i18n = createI18n({ legacy: false, locale: 'en', messages: { en, 'zh-CN': zhCN } }); return { ...mountVueComponent(compile(`environments/${name}.vue`), { props, i18n, beforeMount }), i18n } }
 function drawerProps(extra = {}) { return { readOnly: true, view: { target: { id: 'one', kind: 'directory', name: 'One', path: '/one' }, capabilities: { available: true } }, document: documentFor(), save: async () => {}, remove: async () => {}, rollback: async () => {}, ...extra } }
 function poolProps(extra = {}) { return { saveItem: async () => {}, deleteItem: async () => {}, ignoreItem: async () => {}, restoreItem: async () => {}, replaceItem: async () => {}, savePreset: async () => {}, document: documentFor(), readSkillFile: async () => 'body', openSkillArtifact: async () => {}, loadScanRoots: async () => [], saveScanRoots: async () => {}, deleteScanRoot: async () => {}, pickScanRoot: async () => '', loadSkillDiscoveryPaths: async () => ({ builtInPaths: [], customPaths: [] }), saveSkillDiscoveryPaths: async () => {}, startScan: async () => {}, acceptCandidate: async () => {}, ...extra } }
+function managerProps(extra = {}) {
+  const document = extra.document || documentFor()
+  return { document, directoryOnly: true, targets: document.config.targets.map(target => ({ target, capabilities: { available: true } })), pickDirectory: async () => '', addTarget: async () => {}, saveTarget: async () => {}, removeTarget: async () => {}, refreshTargets: async () => {}, loadHistory: async () => [], rollback: async () => {}, ...extra }
+}
 
 const observedSkill = (path = '/native/review') => ({ name: 'review', description: 'Observed native review', scope: 'user', path })
 const inspectionFor = (id = 'one', skills = [observedSkill()]) => ({ targetId: id, settings: [{ target: { adapter: 'git', configPath: '/repo/.git/config' }, values: { 'user.name': [{ value: 'Person' }] } }], skills, issues: [] })
 const availableResponse = (id = 'one', revision = 'r1', skills = [observedSkill()], more = {}) => ({ ...targetResponse(id, revision, { source: 'available', managed: false, ...more }), availableSkills: skills.map(item => ({ ...item, ...skillEstimate(skill(item.name)) })) })
+
+test('repository rows replace capability and status columns with Skill count and Token breakdown', async () => {
+  const oneSkills = [observedSkill('/one/a'), { ...observedSkill('/one/b'), name: 'build' }]
+  const inspections = [inspectionFor('one', oneSkills), inspectionFor('two', [])]
+  const requests = []
+  const host = mount('EnvironmentTargetManager', managerProps({ inspections, estimateTokens: async request => {
+    requests.push(request)
+    const skills = request.targetId === 'one' ? oneSkills : []
+    return availableResponse(request.targetId, 'r1', skills, request.targetId === 'one'
+      ? { entryTokens: 1200, bodyTokens: 3400, additionalTokens: 5600, configTokens: 800, complete: false }
+      : { entryTokens: 0, bodyTokens: 0, additionalTokens: 0, configTokens: 0, skillCount: 0 })
+  } }))
+  try {
+    await flush()
+    assert.deepEqual(requests.map(request => request.targetId).sort(), ['one', 'two'])
+    assert.ok(button(host, 'Sort by Skill count'))
+    assert.ok(button(host, 'Sort by Token estimate'))
+    assert.match(host.visibleText(), /Skill count/)
+    assert.match(host.visibleText(), /≈ 11K/)
+    const trigger = host.find(node => node.props.class === 'token-trigger')
+    trigger.props.onFocus({ currentTarget: { getBoundingClientRect: () => ({ top: 200, right: 500, bottom: 224 }) } })
+    await flush()
+    assert.match(host.visibleText(), /Skill catalog entries.*≈ 1,200 tokens.*SKILL\.md bodies.*≈ 3,400 tokens.*Additional text files.*≈ 5,600 tokens.*configuration.*≈ 800 tokens.*All-text scenario total.*≈ 11,000 tokens/s)
+    const tooltip = host.find(node => node.props.role === 'tooltip')
+    assert.equal(tooltip.props.style.left, '240px')
+    assert.equal(tooltip.props.style.top, '230px')
+    assert.equal(trigger.props['aria-describedby'], 'repository-token-breakdown')
+    assert.match(host.visibleText(), /Incomplete estimate/)
+    trigger.props.onBlur()
+    await flush()
+    assert.equal(host.find(node => node.props.role === 'tooltip'), undefined)
+    assert.doesNotMatch(host.visibleText(), /CapabilitiesStatus/)
+  } finally { host.unmount() }
+})
+
+test('repository metric sorting waits for a three-concurrent Token queue and keeps unavailable values last', async () => {
+  const counts = { a: 2, b: 5, c: 3, d: 1, e: 4 }
+  const tokens = { a: 50, c: 40, d: 20, e: 30 }
+  const document = documentFor([], 'r1')
+  document.config.targets = Object.keys(counts).map(id => ({ id, kind: 'directory', name: id.toUpperCase(), path: `/${id}` }))
+  const skillsByID = Object.fromEntries(Object.entries(counts).map(([id, count]) => [id, Array.from({ length: count }, (_, index) => ({ ...observedSkill(`/${id}/${index}`), name: `${id}-${index}` }))]))
+  const inspections = Object.keys(counts).map(id => inspectionFor(id, skillsByID[id]))
+  const pending = [], active = { count: 0, max: 0 }
+  const host = mount('EnvironmentTargetManager', managerProps({ document, inspections, estimateTokens: request => new Promise((resolve, reject) => {
+    active.count++; active.max = Math.max(active.max, active.count)
+    pending.push({ request, resolve: value => { active.count--; resolve(value) }, reject: cause => { active.count--; reject(cause) } })
+  }) }))
+  const finish = async (id, failed = false) => {
+    const item = pending.find(entry => entry.request.targetId === id)
+    assert.ok(item, `${id} was queued`)
+    if (failed) item.reject(new Error('token_estimate_unavailable'))
+    else item.resolve(availableResponse(id, 'r1', skillsByID[id], { entryTokens: tokens[id], bodyTokens: 0, additionalTokens: 0, configTokens: 0, skillCount: counts[id] }))
+    await flush()
+  }
+  try {
+    await flush()
+    assert.equal(pending.length, 3)
+    assert.equal(active.max, 3)
+    await click(host, 'Sort by Skill count')
+    assert.deepEqual(targetOrder(host), ['b', 'e', 'c', 'a', 'd'])
+    await click(host, 'Directory tree')
+    assert.deepEqual(targetOrder(host), ['b', 'e', 'c', 'a', 'd'])
+    await click(host, 'List view')
+    await click(host, 'Sort by Skill count')
+    assert.deepEqual(targetOrder(host), ['d', 'a', 'c', 'e', 'b'])
+    await click(host, 'Sort by Token estimate')
+    assert.deepEqual(targetOrder(host), ['d', 'a', 'c', 'e', 'b'], 'rows stay stable while Token sorting is prepared')
+    assert.equal(button(host, 'Sort by Token estimate').parent.props['aria-busy'], 'true')
+    await finish('a'); await finish('b', true); await finish('c')
+    assert.equal(pending.length, 5)
+    assert.equal(active.max, 3)
+    assert.deepEqual(targetOrder(host), ['d', 'a', 'c', 'e', 'b'])
+    await finish('d'); await finish('e')
+    assert.deepEqual(targetOrder(host), ['a', 'c', 'e', 'd', 'b'])
+    assert.equal(button(host, 'Sort by Token estimate').parent.props['aria-sort'], 'descending')
+    assert.equal(button(host, 'Sort by Token estimate').parent.props['aria-busy'], undefined)
+    await click(host, 'Sort by Token estimate')
+    assert.deepEqual(targetOrder(host), ['d', 'e', 'c', 'a', 'b'])
+  } finally { host.unmount() }
+})
+
+test('repository Token estimates start only when observed rows enter the scroll viewport', async () => {
+  const inspections = [inspectionFor('one'), inspectionFor('two')]
+  const requests = [], observers = []
+  const previousObserver = globalThis.IntersectionObserver
+  class FakeIntersectionObserver {
+    constructor(callback, options) { this.callback = callback; this.options = options; this.elements = new Set(); this.disconnected = false; observers.push(this) }
+    observe(element) { this.elements.add(element) }
+    unobserve(element) { this.elements.delete(element) }
+    disconnect() { this.disconnected = true; this.elements.clear() }
+  }
+  const host = mount('EnvironmentTargetManager', managerProps({ inspections, estimateTokens: request => new Promise(resolve => requests.push({ request, resolve })) }), () => { globalThis.IntersectionObserver = FakeIntersectionObserver })
+  try {
+    await flush()
+    assert.equal(observers.length, 1)
+    assert.equal(requests.length, 0)
+    const one = host.find(node => node.props['data-target-id'] === 'one')
+    observers[0].callback([{ target: one, isIntersecting: true }]); await flush()
+    assert.deepEqual(requests.map(item => item.request.targetId), ['one'])
+    host.unmount()
+    assert.equal(observers[0].disconnected, true)
+    requests[0].resolve(availableResponse('one')); await flush()
+    assert.equal(requests.length, 1)
+  } finally {
+    if (!observers[0]?.disconnected) host.unmount()
+    if (previousObserver === undefined) delete globalThis.IntersectionObserver
+    else globalThis.IntersectionObserver = previousObserver
+  }
+})
+
+test('repository Token cache invalidates only the repository whose observed Skills changed', async () => {
+  const skillsByID = { one: [observedSkill('/one/review')], two: [observedSkill('/two/review')] }
+  const requests = []
+  const host = mount('EnvironmentTargetManager', managerProps({
+    inspections: [inspectionFor('one', skillsByID.one), inspectionFor('two', skillsByID.two)],
+    estimateTokens: async request => {
+      requests.push(request)
+      return availableResponse(request.targetId, 'r1', skillsByID[request.targetId])
+    },
+  }))
+  try {
+    await flush()
+    assert.deepEqual(requests.map(item => item.targetId).sort(), ['one', 'two'])
+    await click(host, 'Directory tree'); await click(host, 'List view')
+    assert.equal(requests.length, 2)
+    skillsByID.one = [{ ...skillsByID.one[0], description: 'Changed observation' }]
+    host.props.inspections = [inspectionFor('one', skillsByID.one), inspectionFor('two', skillsByID.two)]
+    await flush()
+    assert.deepEqual(requests.map(item => item.targetId), ['one', 'two', 'one'])
+  } finally { host.unmount() }
+})
+
+test('pending Token sorting follows the latest filtered repository set without applying an older subset', async () => {
+  const inspections = [inspectionFor('one'), inspectionFor('two')]
+  const pending = [], previousObserver = globalThis.IntersectionObserver
+  class FakeIntersectionObserver { constructor() {} observe() {} unobserve() {} disconnect() {} }
+  const host = mount('EnvironmentTargetManager', managerProps({ inspections, estimateTokens: request => new Promise(resolve => pending.push({ request, resolve })) }), () => { globalThis.IntersectionObserver = FakeIntersectionObserver })
+  try {
+    await flush()
+    const search = host.find(node => node.type === 'input' && node.props['aria-label'] === 'Search directories')
+    search.props['onUpdate:modelValue']('One'); await flush()
+    await click(host, 'Sort by Token estimate')
+    assert.deepEqual(pending.map(item => item.request.targetId), ['one'])
+    search.props['onUpdate:modelValue'](''); await flush()
+    assert.deepEqual(pending.map(item => item.request.targetId), ['one', 'two'])
+    pending[0].resolve(availableResponse('one', 'r1', undefined, { entryTokens: 10, bodyTokens: 0, additionalTokens: 0, configTokens: 0 })); await flush()
+    assert.equal(button(host, 'Sort by Token estimate').parent.props['aria-busy'], 'true')
+    assert.deepEqual(targetOrder(host), ['one', 'two'])
+    pending[1].resolve(availableResponse('two', 'r1', undefined, { entryTokens: 20, bodyTokens: 0, additionalTokens: 0, configTokens: 0 })); await flush()
+    assert.equal(button(host, 'Sort by Token estimate').parent.props['aria-busy'], undefined)
+    assert.deepEqual(targetOrder(host), ['two', 'one'])
+  } finally {
+    host.unmount()
+    if (previousObserver === undefined) delete globalThis.IntersectionObserver
+    else globalThis.IntersectionObserver = previousObserver
+  }
+})
 
 test('repository Skills loads actual unbound native estimates lazily without a Token tab', async () => {
   const requests = []

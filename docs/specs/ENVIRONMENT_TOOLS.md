@@ -140,6 +140,15 @@ Skills; native Git identity is excluded. Responses identify this source as `avai
 path/scope/description alongside each Skill estimate. UI checks target, revision and observed metadata
 before displaying results and ignores responses after refresh or selection changes.
 
+Repository Status rows show the observed available Skill count and the `available` all-text total
+(entry, body, additional text and native AI/MCP configuration). Hover or keyboard focus exposes those
+five metrics as localized exact counts. Visible rows enter an in-memory estimate queue with at most
+three requests in flight; selecting Token sort completes the current filtered set and applies the sort
+only after every request succeeds or fails. Skill count and Token support ascending/descending sort,
+with unavailable values kept last. List mode sorts all matching rows; directory-tree mode sorts only
+sibling repository nodes and retains the path hierarchy. Cache identity includes document revision,
+target ID and the observed Skill snapshot, and no list estimate is persisted.
+
 The retained managed projection uses `EffectivePreset` for the selected Skill set and exact resource
 references. An explicit scope binding selects only its Preset and scope overrides. Otherwise managed
 AI configuration is projected from Defaults followed by matching Directory Rules in resolver order,

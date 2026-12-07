@@ -288,14 +288,21 @@ Applicable to `EnvironmentWorkspace.vue`, `components/environments/*`, and
    preview. Contextual history groups each application batch by snapshotted rule/Preset names and paths,
    with per-directory results and individually confirmed rollback; older target history stays accessible.
    Repository Status lists directories only, including discovered repositories and custom non-Git folders.
-   It shows actual native configuration readability, last application, status totals/filters and a navigation badge.
+   It keeps last application, status-derived totals/filters and a navigation badge, while the primary
+   row metrics are observed Skill count and the available-context all-text Token estimate. Skill count
+   and Token headers are keyboard-operable ascending/descending sort controls; unavailable values stay
+   last. Token values load through a three-request visible-row queue, and sorting waits for the complete
+   filtered set before moving rows. Hover or keyboard focus opens a viewport-bounded five-metric Token
+   breakdown without clipping inside the scrolling table. Compact layouts retain repository identity,
+   Skill count and Token, hide last application, and move the details action below the metrics.
    Its read-only inspection API never resolves pending rules or Presets. Git values include native inheritance
    with per-value origins; Codex values are explicitly directory-local. Missing local fields are not rule drift.
    Repository Status supports List / Directory tree views from a compact toolbar switch using the shared
    Container-style active underline. List is the default; the browser remembers this presentation
    preference independently of environment configuration. The tree derives parents only from registered
    directory paths, compresses single-child ancestor chains, retains registered parent repositories,
-   and preserves each repository's status, capabilities, latest application and details action. Directory
+   and preserves each repository's Skill count, Token estimate, latest application and details action.
+   Metric sorting applies only among sibling repository nodes and never flattens directory hierarchy. Directory
    disclosures are keyboard buttons with expanded states, counts and full-path tooltips. Tree repository
    rows show one name line with the full path on hover; only List view repeats the path below the name. Branches start
    expanded and retain folding while switching views. Search/status filters preserve matching ancestors
