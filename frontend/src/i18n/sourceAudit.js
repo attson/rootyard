@@ -13,6 +13,7 @@ export const AUDITED_UI_FILES = [
   'components/environments/EnvironmentFieldObservation.vue',
   'components/environments/EnvironmentHeaderStatus.vue',
   'components/environments/EnvironmentMCPManager.vue',
+  'components/environments/EnvironmentMCPSourceEditor.vue',
   'components/environments/EnvironmentToolApply.vue',
   'components/environments/EnvironmentToolPresetEditor.vue',
   'components/environments/EnvironmentOverview.vue',

@@ -1049,9 +1049,25 @@ export namespace projectenv {
 	        this.name = source["name"];
 	    }
 	}
+	export class ResourceSelection {
+	    mode: string;
+	    resourceIds: string[];
+
+	    static createFrom(source: any = {}) {
+	        return new ResourceSelection(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.mode = source["mode"];
+	        this.resourceIds = source["resourceIds"];
+	    }
+	}
 	export class ManagedTarget {
 	    pendingSkillImport?: boolean;
 	    tools?: Record<string, ToolConfiguration>;
+	    skillSource?: ResourceSelection;
+	    mcpSources?: Record<string, ResourceSelection>;
 	    id: string;
 	    kind: string;
 	    path: string;
@@ -1069,6 +1085,8 @@ export namespace projectenv {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.pendingSkillImport = source["pendingSkillImport"];
 	        this.tools = this.convertValues(source["tools"], ToolConfiguration, true);
+	        this.skillSource = this.convertValues(source["skillSource"], ResourceSelection);
+	        this.mcpSources = this.convertValues(source["mcpSources"], ResourceSelection, true);
 	        this.id = source["id"];
 	        this.kind = source["kind"];
 	        this.path = source["path"];
@@ -1982,6 +2000,46 @@ export namespace projectenv {
 		}
 	}
 
+	export class ResolvedMCPSource {
+	    mode: string;
+	    resourceIds: string[];
+	    managed: boolean;
+	    exact: boolean;
+	    policy: string;
+	    source: Source;
+
+	    static createFrom(source: any = {}) {
+	        return new ResolvedMCPSource(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.mode = source["mode"];
+	        this.resourceIds = source["resourceIds"];
+	        this.managed = source["managed"];
+	        this.exact = source["exact"];
+	        this.policy = source["policy"];
+	        this.source = this.convertValues(source["source"], Source);
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class ResourceScanRequest {
 	    revision: string;
 	    includeUser: boolean;
@@ -2895,6 +2953,7 @@ export namespace projectenv {
 
 	export class ToolPlan {
 	    environment?: Record<string, string>;
+	    mcpSource: ResolvedMCPSource;
 	    ruleId?: string;
 	    id: string;
 	    revision: string;
@@ -2911,6 +2970,7 @@ export namespace projectenv {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.environment = source["environment"];
+	        this.mcpSource = this.convertValues(source["mcpSource"], ResolvedMCPSource);
 	        this.ruleId = source["ruleId"];
 	        this.id = source["id"];
 	        this.revision = source["revision"];
@@ -3008,6 +3068,8 @@ export namespace projectenv {
 	}
 	export class UpdateTargetRequest {
 	    tools?: Record<string, ToolConfiguration>;
+	    skillSource?: ResourceSelection;
+	    mcpSources?: Record<string, ResourceSelection>;
 	    revision: string;
 	    id: string;
 	    name?: string;
@@ -3022,6 +3084,8 @@ export namespace projectenv {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.tools = this.convertValues(source["tools"], ToolConfiguration, true);
+	        this.skillSource = this.convertValues(source["skillSource"], ResourceSelection);
+	        this.mcpSources = this.convertValues(source["mcpSources"], ResourceSelection, true);
 	        this.revision = source["revision"];
 	        this.id = source["id"];
 	        this.name = source["name"];

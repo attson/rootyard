@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
 	"time"
@@ -154,11 +155,11 @@ func (s *Service) ApplyToolPlan(ctx context.Context, plan ToolPlan) (ToolApplyRe
 		if plan.RuleID == "" {
 			request.PresetID = plan.PresetID
 		}
-		_, presetID, err := savedToolConfiguration(doc.Config, request)
+		_, presetID, mcpSource, err := savedToolConfigurationWithMCPSource(doc.Config, request)
 		if err != nil {
 			return err
 		}
-		if presetID != plan.PresetID {
+		if presetID != plan.PresetID || !reflect.DeepEqual(mcpSource, plan.MCPSource) {
 			return newError(ErrStalePlan, "tool source changed after preview", "")
 		}
 		paths, err := s.toolPaths(doc.Config, plan.TargetID, plan.Tool)

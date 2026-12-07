@@ -133,7 +133,21 @@ func (s *Service) DeleteMCPServer(ctx context.Context, revision, id string) (Doc
 	return s.store.Update(ctx, revision, func(cfg *Config) error {
 		for _, owner := range toolConfigurationOwners(*cfg) {
 			if toolsReferenceMCP(owner.tools, id) {
-				return newError(ErrPresetInUse, "MCP resource is referenced by saved tool configuration", owner.id)
+				return newError(ErrMCPInUse, "MCP resource is referenced by saved tool configuration", owner.id)
+			}
+		}
+		for _, target := range cfg.Targets {
+			if target.ID != UserTargetID || target.Kind != TargetUser {
+				continue
+			}
+			for _, tool := range []string{"codex", "claude", "antigravity"} {
+				_, source, err := resolveTargetToolSource(*cfg, target, tool)
+				if err != nil {
+					return err
+				}
+				if source.Managed && stringSliceContains(source.ResourceIDs, id) {
+					return newError(ErrMCPInUse, "MCP resource is referenced by a target", target.ID)
+				}
 			}
 		}
 		for i, v := range cfg.Resources.MCPServers {

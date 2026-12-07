@@ -173,6 +173,79 @@ func TestEstimateTargetResolutionExactReferencesAndCredentials(t *testing.T) {
 	}
 }
 
+func TestEstimateTargetUsesUserSkillSourceIndependentlyFromPreset(t *testing.T) {
+	s, doc := targetTestService(t)
+	resource := tokenTestSkill(t, s)
+	doc = tokenSave(t, s, doc, func(cfg *Config) {
+		cfg.Resources.Skills = []SkillResource{resource}
+		cfg.Presets = []Preset{{ID: "preset_tools", Name: "Tools", SkillIDs: []string{}, Tools: map[string]ToolConfiguration{
+			"claude": {Settings: map[string]json.RawMessage{"model": json.RawMessage(`"sonnet"`)}},
+		}}}
+		cfg.Targets[0].PresetID = "preset_tools"
+		cfg.Targets[0].SkillSource = &ResourceSelection{Mode: ResourceSelectionCustom, ResourceIDs: []string{resource.ID}}
+	})
+
+	custom, err := s.EstimateTokens(context.Background(), TokenEstimateRequest{TargetID: UserTargetID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if custom.Target == nil || custom.Target.PresetID != "preset_tools" || custom.Target.SkillCount != 1 || len(custom.Skills) != 1 || custom.Skills[0].SkillID != resource.ID || len(custom.Target.Clients) != 1 {
+		t.Fatalf("custom Skill estimate = %+v", custom)
+	}
+
+	doc, err = s.UpdateTarget(context.Background(), UpdateTargetRequest{
+		Revision: doc.Revision, ID: UserTargetID,
+		SkillSource: &ResourceSelection{Mode: ResourceSelectionUnmanaged, ResourceIDs: []string{}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	unmanaged, err := s.EstimateTokens(context.Background(), TokenEstimateRequest{Revision: doc.Revision, TargetID: UserTargetID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if unmanaged.Target == nil || unmanaged.Target.PresetID != "preset_tools" || unmanaged.Target.SkillCount != 0 || len(unmanaged.Skills) != 0 || len(unmanaged.Target.Clients) != 1 {
+		t.Fatalf("unmanaged Skill estimate = %+v", unmanaged)
+	}
+}
+
+func TestEstimateTargetUsesResolvedUserMCPSource(t *testing.T) {
+	config := Config{
+		Version: CurrentConfigVersion,
+		Resources: Resources{MCPServers: []MCPServer{
+			{ID: "mcp_custom", Name: "custom", Transport: "stdio", Command: "custom", Description: "short"},
+			{ID: "mcp_inherited", Name: "inherited", Transport: "stdio", Command: "inherited", Description: strings.Repeat("inherited description ", 40)},
+		}},
+		Presets: []Preset{{
+			ID: "work", Name: "Work",
+			Tools: map[string]ToolConfiguration{"claude": {MCPServerIDs: []string{"mcp_inherited"}}},
+		}},
+	}
+	target := ManagedTarget{ID: UserTargetID, Kind: TargetUser, PresetID: "work"}
+
+	target.MCPSources = map[string]ResourceSelection{"claude": {Mode: ResourceSelectionCustom, ResourceIDs: []string{"mcp_custom"}}}
+	custom, _, err := estimateTargetConfiguration(config, target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target.MCPSources["claude"] = ResourceSelection{Mode: ResourceSelectionInherit}
+	inherited, _, err := estimateTargetConfiguration(config, target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target.MCPSources["claude"] = ResourceSelection{Mode: ResourceSelectionUnmanaged}
+	unmanaged, _, err := estimateTargetConfiguration(config, target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if custom.ConfigTokens <= 0 || inherited.ConfigTokens <= custom.ConfigTokens {
+		t.Fatalf("custom/inherited MCP estimates = %d/%d", custom.ConfigTokens, inherited.ConfigTokens)
+	}
+	if unmanaged.ConfigTokens != 0 {
+		t.Fatalf("unmanaged MCP contributed tokens: %+v", unmanaged)
+	}
+}
+
 func TestEstimateTokensDoesNotMigrateSavedConfiguration(t *testing.T) {
 	s, _ := targetTestService(t)
 	data := []byte(`{"version":2,"defaults":{},"presets":[],"rules":[]}`)

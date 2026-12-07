@@ -231,16 +231,38 @@ function normalizeSkillPackage(skillPackage) {
   }
 }
 
+export function normalizeResourceSelection(selection) {
+  const mode = valueFor(selection, 'mode', 'Mode', 'inherit') || 'inherit'
+  return {
+    mode,
+    resourceIds: mode === 'custom' ? [...(valueFor(selection, 'resourceIds', 'ResourceIDs', []) || [])] : [],
+  }
+}
+
+export function normalizeMCPSources(sources) {
+  const normalized = {}
+  for (const tool of ['codex', 'claude', 'antigravity']) {
+    const selection = valueFor(sources, tool, tool, null)
+    if (selection != null) normalized[tool] = normalizeResourceSelection(selection)
+  }
+  return normalized
+}
+
 function normalizeTarget(target) {
+  const kind = valueFor(target, 'kind', 'Kind', '')
   return {
     id: valueFor(target, 'id', 'ID', ''),
-    kind: valueFor(target, 'kind', 'Kind', ''),
+    kind,
     path: valueFor(target, 'path', 'Path', ''),
     name: valueFor(target, 'name', 'Name', ''),
     presetId: valueFor(target, 'presetId', 'PresetID', ''),
     git: normalizeFields(valueFor(target, 'git', 'Git', {})),
     codex: normalizeFields(valueFor(target, 'codex', 'Codex', {})),
     tools: JSON.parse(JSON.stringify(valueFor(target, 'tools', 'Tools', {}) || {})),
+    ...(kind === 'user' ? {
+      skillSource: normalizeResourceSelection(valueFor(target, 'skillSource', 'SkillSource', null)),
+      mcpSources: normalizeMCPSources(valueFor(target, 'mcpSources', 'MCPSources', null)),
+    } : {}),
     createdAt: valueFor(target, 'createdAt', 'CreatedAt', ''),
   }
 }

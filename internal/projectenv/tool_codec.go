@@ -114,6 +114,10 @@ func parseToolJSON(data []byte) (map[string]json.RawMessage, error) {
 	return root, nil
 }
 func mergeToolJSON(data []byte, settings map[string]json.RawMessage, servers []MCPServer, tool string) ([]byte, error) {
+	return mergeToolJSONPolicy(data, settings, servers, tool, MCPPolicyIncremental)
+}
+
+func mergeToolJSONPolicy(data []byte, settings map[string]json.RawMessage, servers []MCPServer, tool string, policy MCPPolicy) ([]byte, error) {
 	root, err := parseToolJSON(data)
 	if err != nil {
 		return nil, err
@@ -123,12 +127,16 @@ func mergeToolJSON(data []byte, settings map[string]json.RawMessage, servers []M
 			return nil, err
 		}
 	}
-	if len(servers) > 0 {
+	if policy != MCPPolicyUnmanaged && (len(servers) > 0 || policy == MCPPolicyExact) {
 		existing := map[string]json.RawMessage{}
 		if raw, ok := root["mcpServers"]; ok {
 			if err := json.Unmarshal(raw, &existing); err != nil || existing == nil {
 				return nil, fmt.Errorf("mcpServers must be an object")
 			}
+		}
+		updated := existing
+		if policy == MCPPolicyExact {
+			updated = map[string]json.RawMessage{}
 		}
 		for _, server := range servers {
 			entry := map[string]any{}
@@ -141,10 +149,14 @@ func mergeToolJSON(data []byte, settings map[string]json.RawMessage, servers []M
 			}
 			entry = mergeNativeMCPEntry(entry, server, tool)
 			raw, _ := json.Marshal(entry)
-			existing[server.Name] = raw
+			updated[server.Name] = raw
 		}
-		raw, _ := json.Marshal(existing)
-		root["mcpServers"] = raw
+		if policy == MCPPolicyExact && len(updated) == 0 {
+			delete(root, "mcpServers")
+		} else {
+			raw, _ := json.Marshal(updated)
+			root["mcpServers"] = raw
+		}
 	}
 	out, err := json.MarshalIndent(root, "", "  ")
 	return append(out, '\n'), err
@@ -153,6 +165,13 @@ func mergeToolJSON(data []byte, settings map[string]json.RawMessage, servers []M
 // Keep every unselected TOML byte. Selected server tables are replaced together
 // with their nested tables; unsupported inline/dotted layouts fail closed.
 func mergeToolTOML(data []byte, servers []MCPServer) ([]byte, error) {
+	return mergeToolTOMLPolicy(data, servers, MCPPolicyIncremental)
+}
+
+func mergeToolTOMLPolicy(data []byte, servers []MCPServer, policy MCPPolicy) ([]byte, error) {
+	if policy == MCPPolicyUnmanaged {
+		return append([]byte{}, data...), nil
+	}
 	var root map[string]any
 	if err := toml.Unmarshal(data, &root); err != nil {
 		return nil, err
@@ -200,7 +219,14 @@ func mergeToolTOML(data []byte, servers []MCPServer) ([]byte, error) {
 		if !ok {
 			return nil, fmt.Errorf("mcp_servers must be a table")
 		}
-		for name := range selected {
+		mustLocate := selected
+		if policy == MCPPolicyExact {
+			mustLocate = map[string]MCPServer{}
+			for name := range table {
+				mustLocate[name] = MCPServer{Name: name}
+			}
+		}
+		for name := range mustLocate {
 			if _, exists := table[name]; !exists {
 				continue
 			}
@@ -218,7 +244,8 @@ func mergeToolTOML(data []byte, servers []MCPServer) ([]byte, error) {
 	out := append([]byte{}, data...)
 	for i := len(sections) - 1; i >= 0; i-- {
 		sec := sections[i]
-		if _, ok := selected[sec.name]; ok {
+		_, chosen := selected[sec.name]
+		if chosen || (policy == MCPPolicyExact && sec.name != "") {
 			out = append(out[:sec.start], out[sec.end:]...)
 		}
 	}

@@ -208,8 +208,9 @@ func (s *Service) estimateTokens(ctx context.Context, req TokenEstimateRequest) 
 // Explicit target bindings isolate Defaults and rules. Otherwise tools layer
 // shallow-to-deep, with each inline client replacing that client's whole config.
 func estimateTargetConfiguration(cfg Config, target ManagedTarget) (TargetTokenEstimate, []string, error) {
-	preset, _, managed, err := EffectivePreset(cfg, target)
-	estimate := TargetTokenEstimate{TargetID: target.ID, PresetID: preset.ID, Managed: managed, Complete: true, Clients: []ClientTokenEstimate{}, Warnings: []string{}}
+	skillSource, err := resolveTargetSkillSource(cfg, target)
+	preset, managed := skillSource.Preset, skillSource.PresetFound
+	estimate := TargetTokenEstimate{TargetID: target.ID, PresetID: preset.ID, Managed: managed || skillSource.Managed, Complete: true, Clients: []ClientTokenEstimate{}, Warnings: []string{}}
 	if err != nil {
 		return estimate, nil, err
 	}
@@ -281,6 +282,20 @@ func estimateTargetConfiguration(cfg Config, target ManagedTarget) (TargetTokenE
 	}
 	for _, tool := range []string{"codex", "claude", "antigravity"} {
 		configuration, configured := tools[tool]
+		mcpIDs := append([]string{}, configuration.MCPServerIDs...)
+		if target.Kind == TargetUser && target.ID == UserTargetID {
+			resolvedSettings, source, err := resolveTargetToolSource(cfg, target, tool)
+			if err != nil {
+				return estimate, nil, err
+			}
+			configuration = resolvedSettings
+			configured = len(configuration.Settings) > 0 || configuration.Connection != nil || len(configuration.PoolItemIDs) > 0
+			mcpIDs = nil
+			if source.Managed {
+				mcpIDs = append(mcpIDs, source.ResourceIDs...)
+				estimate.Managed = true
+			}
+		}
 		settings := map[string]json.RawMessage{}
 		if tool == "codex" {
 			for key, field := range legacy {
@@ -302,36 +317,39 @@ func estimateTargetConfiguration(cfg Config, target ManagedTarget) (TargetTokenE
 					settings[key] = value
 				}
 			}
-			for _, id := range dedupeStrings(resolved.MCPServerIDs) {
-				server, ok := servers[id]
-				if !ok {
-					return estimate, nil, newError(ErrResourceNotFound, "MCP resource not found", "")
-				}
-				safe := map[string]any{"transport": server.Transport}
-				if server.Description != "" {
-					safe["description"] = server.Description
-				}
-				if server.Transport == "http" {
-					parsed, err := url.Parse(server.URL)
-					if err != nil {
-						return estimate, nil, newError(ErrInvalidEnvironment, "invalid MCP URL", "")
-					}
-					parsed.User = nil
-					parsed.RawQuery = ""
-					parsed.ForceQuery = false
-					parsed.Fragment = ""
-					parsed.RawFragment = ""
-					safe["url"] = parsed.String()
-				} else {
-					safe["command"] = server.Command
-					if len(server.Args) > 0 {
-						safe["args"] = server.Args
-					}
-				}
-				mcp[server.Name] = safe
+			if target.Kind != TargetUser || target.ID != UserTargetID {
+				mcpIDs = resolved.MCPServerIDs
 			}
 		}
-		if !configured && len(settings) == 0 {
+		for _, id := range dedupeStrings(mcpIDs) {
+			server, ok := servers[id]
+			if !ok {
+				return estimate, nil, newError(ErrResourceNotFound, "MCP resource not found", "")
+			}
+			safe := map[string]any{"transport": server.Transport}
+			if server.Description != "" {
+				safe["description"] = server.Description
+			}
+			if server.Transport == "http" {
+				parsed, err := url.Parse(server.URL)
+				if err != nil {
+					return estimate, nil, newError(ErrInvalidEnvironment, "invalid MCP URL", "")
+				}
+				parsed.User = nil
+				parsed.RawQuery = ""
+				parsed.ForceQuery = false
+				parsed.Fragment = ""
+				parsed.RawFragment = ""
+				safe["url"] = parsed.String()
+			} else {
+				safe["command"] = server.Command
+				if len(server.Args) > 0 {
+					safe["args"] = server.Args
+				}
+			}
+			mcp[server.Name] = safe
+		}
+		if !configured && len(settings) == 0 && len(mcp) == 0 {
 			continue
 		}
 		document := map[string]any{}
@@ -353,8 +371,8 @@ func estimateTargetConfiguration(cfg Config, target ManagedTarget) (TargetTokenE
 		estimate.ConfigTokens += count
 	}
 	skillIDs := []string{}
-	if managed {
-		skillIDs = dedupeStrings(preset.SkillIDs)
+	if skillSource.Managed {
+		skillIDs = dedupeStrings(skillSource.ResourceIDs)
 	}
 	estimate.SkillCount = len(skillIDs)
 	if !estimate.Managed {

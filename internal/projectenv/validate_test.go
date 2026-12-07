@@ -136,6 +136,49 @@ func TestValidateConfigRejectsInvalidPoolTimestamps(t *testing.T) {
 	}
 }
 
+func TestValidateConfigEnforcesUserTargetMCPSources(t *testing.T) {
+	server := MCPServer{ID: "mcp_one", Name: "one", Transport: "stdio", Command: "one"}
+	valid := Config{
+		Version:   CurrentConfigVersion,
+		Resources: Resources{MCPServers: []MCPServer{server}},
+		Targets: []ManagedTarget{{
+			ID: UserTargetID, Kind: TargetUser, Path: "/tmp/user-skills", CreatedAt: poolTestTimestamp,
+			MCPSources: map[string]ResourceSelection{
+				"codex":       {Mode: ResourceSelectionCustom, ResourceIDs: []string{"mcp_one"}},
+				"claude":      {Mode: ResourceSelectionCustom, ResourceIDs: []string{}},
+				"antigravity": {Mode: ResourceSelectionUnmanaged, ResourceIDs: []string{}},
+			},
+		}},
+	}
+	if err := ValidateConfig(valid); err != nil {
+		t.Fatalf("valid MCP sources rejected: %v", err)
+	}
+
+	tests := []struct {
+		name      string
+		target    ManagedTarget
+		resources []MCPServer
+	}{
+		{name: "non-user target", target: ManagedTarget{ID: SystemTargetID, Kind: TargetSystem, MCPSources: map[string]ResourceSelection{"codex": {Mode: ResourceSelectionCustom}}}, resources: []MCPServer{}},
+		{name: "unknown client", target: ManagedTarget{ID: UserTargetID, Kind: TargetUser, MCPSources: map[string]ResourceSelection{"other": {Mode: ResourceSelectionCustom}}}, resources: []MCPServer{}},
+		{name: "invalid mode", target: ManagedTarget{ID: UserTargetID, Kind: TargetUser, MCPSources: map[string]ResourceSelection{"codex": {Mode: "legacy"}}}, resources: []MCPServer{}},
+		{name: "inherit with ids", target: ManagedTarget{ID: UserTargetID, Kind: TargetUser, MCPSources: map[string]ResourceSelection{"codex": {Mode: ResourceSelectionInherit, ResourceIDs: []string{"mcp_one"}}}}, resources: []MCPServer{server}},
+		{name: "unmanaged with ids", target: ManagedTarget{ID: UserTargetID, Kind: TargetUser, MCPSources: map[string]ResourceSelection{"claude": {Mode: ResourceSelectionUnmanaged, ResourceIDs: []string{"mcp_one"}}}}, resources: []MCPServer{server}},
+		{name: "missing resource", target: ManagedTarget{ID: UserTargetID, Kind: TargetUser, MCPSources: map[string]ResourceSelection{"codex": {Mode: ResourceSelectionCustom, ResourceIDs: []string{"missing"}}}}, resources: []MCPServer{server}},
+		{name: "duplicate resource", target: ManagedTarget{ID: UserTargetID, Kind: TargetUser, MCPSources: map[string]ResourceSelection{"codex": {Mode: ResourceSelectionCustom, ResourceIDs: []string{"mcp_one", "mcp_one"}}}}, resources: []MCPServer{server}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.target.Path = "/tmp/" + strings.ReplaceAll(tt.name, " ", "-")
+			tt.target.CreatedAt = poolTestTimestamp
+			cfg := Config{Version: CurrentConfigVersion, Resources: Resources{MCPServers: tt.resources}, Targets: []ManagedTarget{tt.target}}
+			if err := ValidateConfig(cfg); err == nil {
+				t.Fatal("invalid MCP source accepted")
+			}
+		})
+	}
+}
+
 func TestValidateConfigRejectsPayloadForWrongFieldContext(t *testing.T) {
 	item := validPoolItem("pool_email", AdapterGit, "user.email", "ada@example.com")
 	tests := []struct {

@@ -39,7 +39,7 @@ const ruleConfigured = computed(() => {
   if (!props.ruleId) return false
   const config = props.document.config
   const source = props.ruleId === 'defaults' ? config.defaults : config.targets?.find((target) => target.id === props.ruleId) || config.rules?.find((rule) => rule.id === props.ruleId)
-  return Boolean(source?.tools?.[tool.value] || config.presets?.find((preset) => preset.id === source?.presetId)?.tools?.[tool.value])
+  return Boolean(source?.tools?.[tool.value] || source?.mcpSources?.[tool.value] || config.presets?.find((preset) => preset.id === source?.presetId)?.tools?.[tool.value])
 })
 const canPreview = computed(() => !props.disabled && targets.value.some((target) => target.id === targetId.value && target.kind !== 'system') && (props.ruleId ? ruleConfigured.value : presets.value.some((preset) => preset.id === presetId.value)))
 const canApply = computed(() => !props.disabled && plan.value && !plan.value.blockers?.length && plan.value.files?.length && confirmed.value && !result.value && !busy.value)
@@ -105,6 +105,13 @@ onUnmounted(() => { generation++; historyGeneration++ })
     <div v-if="plan" class="preview">
       <button type="button" class="secrets-toggle" @click="showSecrets = !showSecrets">{{ t(showSecrets ? 'environmentTools.hideCredentials' : 'environmentTools.showCredentials') }}</button>
       <div v-for="issue in plan.blockers" :key="`${issue.code}:${issue.message}`" class="error" role="alert">{{ issue.message }} {{ issue.detail }}</div>
+      <section v-if="plan.mcpSource?.mode" class="mcp-source-preview" :aria-label="t('environmentTools.mcpSource')">
+        <h3>{{ t('environmentTools.mcpSource') }}</h3>
+        <div><strong>{{ t(`environmentTools.mcpSourceModes.${plan.mcpSource.mode}`) }}</strong><span>{{ t('environmentTools.mcpSourceCount', { count: plan.mcpSource.resourceIds?.length || 0 }) }}</span></div>
+        <p v-if="plan.mcpSource.exact" class="danger-evidence">{{ t('environmentTools.mcpSourceExact') }}</p>
+        <p v-else-if="!plan.mcpSource.managed" class="muted">{{ t('environmentTools.mcpSourceUnmanaged') }}</p>
+        <p v-else class="muted">{{ t('environmentTools.mcpSourceIncremental') }}</p>
+      </section>
       <section v-if="Object.keys(plan.environment || {}).length" class="environment-preview">
         <h3>{{ t('environmentTools.launchEnvironment') }}</h3><p class="muted">{{ t('environmentTools.connectionHint') }}</p>
         <label v-for="(value, key) in plan.environment" :key="key"><code>{{ key }}</code><input readonly :type="showSecrets ? 'text' : 'password'" :value="value" :aria-label="key" autocomplete="off" /></label>
@@ -148,6 +155,10 @@ onUnmounted(() => { generation++; historyGeneration++ })
 .selectors label { flex: 1; min-width: 140px; display: flex; flex-direction: column; gap: var(--space-3); color: var(--text-secondary); font-size: var(--fs-sm); }
 select { box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; height: 32px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); padding: 0 var(--space-4); background: var(--bg); color: var(--text); font: inherit; }
 .preview, .result { display: flex; flex-direction: column; gap: var(--space-5); }
+.mcp-source-preview { display: grid; gap: var(--space-3); padding: var(--space-5); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--elevated); }
+.mcp-source-preview > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-4); color: var(--text-secondary); font-size: var(--fs-sm); }
+.mcp-source-preview p { margin: 0; }
+.danger-evidence { color: var(--danger); font-size: var(--fs-sm); }
 .file-preview { min-width: 0; border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden; }
 .file-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: var(--space-5); background: var(--elevated); font: var(--fs-xs) var(--font-mono); }
 .file-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }

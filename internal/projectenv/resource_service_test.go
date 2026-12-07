@@ -141,6 +141,67 @@ func TestServiceDeleteSkillRejectsReferencedResource(t *testing.T) {
 	}
 }
 
+func TestUserTargetCustomSkillSourceProtectsResource(t *testing.T) {
+	s, doc := resourceTestService(t)
+	doc, err := s.UpdateTarget(context.Background(), UpdateTargetRequest{
+		Revision: doc.Revision, ID: UserTargetID,
+		SkillSource: &ResourceSelection{Mode: ResourceSelectionCustom, ResourceIDs: []string{"skill_build"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	usage, err := ResourceRelationships(doc.Config, "skill_build")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(usage.Presets) != 0 || len(usage.Targets) != 1 || usage.Targets[0].ID != UserTargetID {
+		t.Fatalf("direct user target relationship = %+v", usage)
+	}
+	if _, err := s.DeleteSkillResource(context.Background(), doc.Revision, "skill_build"); !IsCode(err, ErrSkillInUse) {
+		t.Fatalf("directly referenced delete error = %v", err)
+	}
+}
+
+func TestUserTargetMCPSourcesDriveRelationshipsAndDeletionProtection(t *testing.T) {
+	s, doc := resourceTestService(t)
+	doc, err := s.store.Update(context.Background(), doc.Revision, func(cfg *Config) error {
+		cfg.Resources.MCPServers = []MCPServer{
+			{ID: "mcp_custom", Name: "custom", Transport: "stdio", Command: "custom"},
+			{ID: "mcp_inherited", Name: "inherited", Transport: "stdio", Command: "inherited"},
+		}
+		cfg.Presets = []Preset{{
+			ID: "work", Name: "Work",
+			Tools: map[string]ToolConfiguration{"claude": {MCPServerIDs: []string{"mcp_inherited"}}},
+		}}
+		cfg.Targets[0].PresetID = "work"
+		cfg.Targets[0].MCPSources = map[string]ResourceSelection{
+			"codex":       {Mode: ResourceSelectionCustom, ResourceIDs: []string{"mcp_custom"}},
+			"claude":      {Mode: ResourceSelectionInherit},
+			"antigravity": {Mode: ResourceSelectionUnmanaged},
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, id := range []string{"mcp_custom", "mcp_inherited"} {
+		usage, err := ResourceRelationships(doc.Config, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(usage.Targets) != 1 || usage.Targets[0].ID != UserTargetID {
+			t.Fatalf("%s target relationship = %+v", id, usage)
+		}
+	}
+	if usage, err := ResourceRelationships(doc.Config, "mcp_custom"); err != nil || len(usage.Presets) != 0 {
+		t.Fatalf("custom source must not invent a Preset relationship: %+v, %v", usage, err)
+	}
+	if _, err := s.DeleteMCPServer(context.Background(), doc.Revision, "mcp_custom"); !IsCode(err, ErrMCPInUse) {
+		t.Fatalf("custom source deletion error = %v", err)
+	}
+}
+
 // Break: deleting an independently managed Skill can leave a dangling package
 // reference, while clearing package metadata before usage checks can hide a
 // failed deletion.

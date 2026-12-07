@@ -27,9 +27,12 @@ func ResourceRelationships(cfg Config, resourceID string) (ResourceUsage, error)
 	}
 	selected := poolReferencePresetIDs(cfg, resourceID)
 	found := findPoolItemIndex(cfg.Resources.Settings, resourceID) >= 0
+	isSkill := false
+	isMCP := false
 	for _, skill := range cfg.Resources.Skills {
 		if skill.ID == resourceID {
 			found = true
+			isSkill = true
 			for _, preset := range cfg.Presets {
 				for _, id := range preset.SkillIDs {
 					if id == resourceID {
@@ -45,6 +48,7 @@ func ResourceRelationships(cfg Config, resourceID string) (ResourceUsage, error)
 			continue
 		}
 		found = true
+		isMCP = true
 		for _, preset := range cfg.Presets {
 			for _, config := range preset.Tools {
 				for _, id := range config.MCPServerIDs {
@@ -68,6 +72,32 @@ func ResourceRelationships(cfg Config, resourceID string) (ResourceUsage, error)
 	seen := make(map[string]struct{})
 	for _, target := range cfg.Targets {
 		if _, duplicate := seen[target.ID]; duplicate {
+			continue
+		}
+		if isSkill {
+			resolved, err := resolveTargetSkillSource(cfg, target)
+			if err != nil {
+				return ResourceUsage{}, err
+			}
+			if !resolved.Managed || !stringSliceContains(resolved.ResourceIDs, resourceID) {
+				continue
+			}
+			seen[target.ID] = struct{}{}
+			usage.Targets = append(usage.Targets, TargetReference{ID: target.ID, Kind: target.Kind, Path: target.Path, Name: target.Name})
+			continue
+		}
+		if isMCP && target.ID == UserTargetID && target.Kind == TargetUser {
+			for _, tool := range []string{"codex", "claude", "antigravity"} {
+				_, source, err := resolveTargetToolSource(cfg, target, tool)
+				if err != nil {
+					return ResourceUsage{}, err
+				}
+				if source.Managed && stringSliceContains(source.ResourceIDs, resourceID) {
+					seen[target.ID] = struct{}{}
+					usage.Targets = append(usage.Targets, TargetReference{ID: target.ID, Kind: target.Kind, Path: target.Path, Name: target.Name})
+					break
+				}
+			}
 			continue
 		}
 		preset, _, found, err := EffectivePreset(cfg, target)
@@ -127,6 +157,15 @@ func (s *Service) DeleteSkillResource(ctx context.Context, revision, id string) 
 				}
 			}
 		}
+		for _, target := range cfg.Targets {
+			resolved, resolveErr := resolveTargetSkillSource(*cfg, target)
+			if resolveErr != nil {
+				return resolveErr
+			}
+			if resolved.Managed && stringSliceContains(resolved.ResourceIDs, id) {
+				return newError(ErrSkillInUse, "Skill resource is referenced by a target", target.ID)
+			}
+		}
 		for packageIndex := range cfg.Resources.SkillPackages {
 			for memberIndex := range cfg.Resources.SkillPackages[packageIndex].Members {
 				member := &cfg.Resources.SkillPackages[packageIndex].Members[memberIndex]
@@ -138,4 +177,13 @@ func (s *Service) DeleteSkillResource(ctx context.Context, revision, id string) 
 		cfg.Resources.Skills = append(cfg.Resources.Skills[:index], cfg.Resources.Skills[index+1:]...)
 		return nil
 	})
+}
+
+func stringSliceContains(values []string, wanted string) bool {
+	for _, value := range values {
+		if value == wanted {
+			return true
+		}
+	}
+	return false
 }

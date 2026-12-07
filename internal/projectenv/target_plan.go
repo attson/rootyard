@@ -48,17 +48,18 @@ func (s *Service) PlanTargets(ctx context.Context, request TargetPlanRequest) ([
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		preset, _, managed, err := EffectivePreset(doc.Config, target)
+		skillSource, err := resolveTargetSkillSource(doc.Config, target)
 		if err != nil {
 			return nil, err
 		}
+		preset, presetFound := skillSource.Preset, skillSource.PresetFound
 		id, err := s.idGenerator("plan_")
 		if err != nil {
 			return nil, err
 		}
 		plan := TargetPlan{ID: id, Revision: doc.Revision, Target: target, EffectivePresetID: preset.ID, SettingPlans: []ChangePlan{}, ObservedSettingFingerprints: map[string]string{}, Warnings: []Issue{}, Blockers: []Issue{}}
 		resolved := ResolvedEnvironment{RepoPath: target.Path, Git: map[string]ResolvedField{}, Codex: map[string]ResolvedField{}}
-		if managed {
+		if presetFound {
 			if target.PresetID != "" {
 				// An explicit binding selects exactly one Preset; no Defaults or
 				// Directory Rule settings are allowed to leak into it.
@@ -81,7 +82,7 @@ func (s *Service) PlanTargets(ctx context.Context, request TargetPlanRequest) ([
 				}
 			}
 		}
-		settingsManaged := managed
+		settingsManaged := presetFound
 		if target.Kind != TargetDirectory {
 			source := Source{Kind: SourceTarget, ID: target.ID}
 			for key, intent := range target.Git {
@@ -97,7 +98,7 @@ func (s *Service) PlanTargets(ctx context.Context, request TargetPlanRequest) ([
 				}
 			}
 		}
-		plan.Skills, err = planSkills(ctx, s.store.paths, target, doc.Config.Resources.Skills, preset.SkillIDs, managed, s.store.systemAuthority)
+		plan.Skills, err = planSkills(ctx, s.store.paths, target, doc.Config.Resources.Skills, skillSource.ResourceIDs, skillSource.Managed, s.store.systemAuthority)
 		if err != nil {
 			return nil, err
 		}

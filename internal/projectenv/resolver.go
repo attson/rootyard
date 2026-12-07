@@ -101,6 +101,40 @@ func EffectivePreset(cfg Config, target ManagedTarget) (Preset, Source, bool, er
 	return Preset{}, Source{}, false, newError(ErrPresetNotFound, "environment preset not found", presetID)
 }
 
+type resolvedSkillSource struct {
+	Mode        ResourceSelectionMode
+	ResourceIDs []string
+	Managed     bool
+	Source      Source
+	Preset      Preset
+	PresetFound bool
+}
+
+func resolveTargetSkillSource(cfg Config, target ManagedTarget) (resolvedSkillSource, error) {
+	preset, source, found, err := EffectivePreset(cfg, target)
+	if err != nil {
+		return resolvedSkillSource{}, err
+	}
+	resolved := resolvedSkillSource{
+		Mode: ResourceSelectionInherit, ResourceIDs: append([]string{}, preset.SkillIDs...),
+		Managed: found, Source: source, Preset: preset, PresetFound: found,
+	}
+	if target.SkillSource == nil {
+		return resolved, nil
+	}
+	resolved.Mode = target.SkillSource.Mode
+	resolved.Source = Source{Kind: SourceTarget, ID: target.ID}
+	switch target.SkillSource.Mode {
+	case ResourceSelectionCustom:
+		resolved.ResourceIDs = append([]string{}, target.SkillSource.ResourceIDs...)
+		resolved.Managed = true
+	case ResourceSelectionUnmanaged:
+		resolved.ResourceIDs = []string{}
+		resolved.Managed = false
+	}
+	return resolved, nil
+}
+
 // matchingDirectoryRules preserves the resolver's shallow-to-deep, stable order.
 // path must already be canonicalized for resolution, including missing paths.
 func matchingDirectoryRules(rules []Rule, path string) ([]Rule, error) {

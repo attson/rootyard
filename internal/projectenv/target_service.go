@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"sort"
 	"time"
 )
 
@@ -14,13 +15,15 @@ type AddTargetRequest struct {
 }
 
 type UpdateTargetRequest struct {
-	Tools    map[string]ToolConfiguration `json:"tools,omitempty"`
-	Revision string                       `json:"revision"`
-	ID       string                       `json:"id"`
-	Name     *string                      `json:"name,omitempty"`
-	PresetID *string                      `json:"presetId,omitempty"`
-	Git      FieldMap                     `json:"git,omitempty"`
-	Codex    FieldMap                     `json:"codex,omitempty"`
+	Tools       map[string]ToolConfiguration `json:"tools,omitempty"`
+	SkillSource *ResourceSelection           `json:"skillSource,omitempty"`
+	MCPSources  map[string]ResourceSelection `json:"mcpSources,omitempty"`
+	Revision    string                       `json:"revision"`
+	ID          string                       `json:"id"`
+	Name        *string                      `json:"name,omitempty"`
+	PresetID    *string                      `json:"presetId,omitempty"`
+	Git         FieldMap                     `json:"git,omitempty"`
+	Codex       FieldMap                     `json:"codex,omitempty"`
 }
 
 type DeleteTargetRequest struct {
@@ -100,6 +103,45 @@ func (s *Service) UpdateTarget(ctx context.Context, request UpdateTargetRequest)
 			}
 			if request.Tools != nil {
 				target.Tools = cloneToolConfigurations(request.Tools)
+			}
+			if request.SkillSource != nil {
+				if target.Kind != TargetUser || target.ID != UserTargetID {
+					return newError(ErrInvalidEnvironment, "Skill source is supported only for the user target", request.ID)
+				}
+				if request.SkillSource.Mode != ResourceSelectionCustom && len(request.SkillSource.ResourceIDs) != 0 {
+					return newError(ErrInvalidEnvironment, "only a custom Skill source can select resources", request.ID)
+				}
+				switch request.SkillSource.Mode {
+				case ResourceSelectionInherit:
+					target.SkillSource = nil
+				case ResourceSelectionCustom, ResourceSelectionUnmanaged:
+					ids := append([]string{}, request.SkillSource.ResourceIDs...)
+					sort.Strings(ids)
+					target.SkillSource = &ResourceSelection{Mode: request.SkillSource.Mode, ResourceIDs: ids}
+				default:
+					return newError(ErrInvalidEnvironment, "invalid Skill source mode", string(request.SkillSource.Mode))
+				}
+			}
+			if request.MCPSources != nil {
+				if target.Kind != TargetUser || target.ID != UserTargetID {
+					return newError(ErrInvalidEnvironment, "MCP sources are supported only for the user target", request.ID)
+				}
+				if target.MCPSources == nil {
+					target.MCPSources = map[string]ResourceSelection{}
+				}
+				for tool, selection := range request.MCPSources {
+					ids := append([]string{}, selection.ResourceIDs...)
+					sort.Strings(ids)
+					target.MCPSources[tool] = ResourceSelection{Mode: selection.Mode, ResourceIDs: ids}
+					if configuration, ok := target.Tools[tool]; ok {
+						configuration.MCPServerIDs = nil
+						if len(configuration.Settings) == 0 && configuration.Connection == nil && len(configuration.PoolItemIDs) == 0 {
+							delete(target.Tools, tool)
+						} else {
+							target.Tools[tool] = configuration
+						}
+					}
+				}
 			}
 			if request.PresetID != nil {
 				target.PresetID = *request.PresetID

@@ -1,6 +1,6 @@
 <script setup>
 import { useI18n } from 'vue-i18n'
-import { computed, getCurrentInstance, onUnmounted, ref, watch } from 'vue'
+import { computed, getCurrentInstance, nextTick, onUnmounted, ref, watch } from 'vue'
 import { FolderOpen, Plus, Radar, RefreshCw, Save, Trash2 } from 'lucide-vue-next'
 import AppButton from '../ui/AppButton.vue'
 import AppIcon from '../ui/AppIcon.vue'
@@ -8,6 +8,8 @@ import CodexEnvironmentFieldEditor from './CodexEnvironmentFieldEditor.vue'
 import EnvironmentFieldEditor from './EnvironmentFieldEditor.vue'
 import EnvironmentRuleApplication from './EnvironmentRuleApplication.vue'
 import EnvironmentCurrentConfiguration from './EnvironmentCurrentConfiguration.vue'
+import EnvironmentPresetSkills from './EnvironmentPresetSkills.vue'
+import EnvironmentMCPSourceEditor from './EnvironmentMCPSourceEditor.vue'
 import EnvironmentToolPresetEditor from './EnvironmentToolPresetEditor.vue'
 import EnvironmentToolApply from './EnvironmentToolApply.vue'
 import { toolNames, toolEnvironmentText } from '../../toolPresetUi.js'
@@ -76,6 +78,43 @@ const isDefaults = computed(() => selectedID.value === 'defaults')
 const builtin = computed(() => props.targets.find((view) => (view.target || view.Target)?.id === selectedID.value || (view.target || view.Target)?.ID === selectedID.value || selectedID.value === 'target_user' && (view.target || view.Target)?.kind === 'user' || selectedID.value === 'target_system' && (view.target || view.Target)?.kind === 'system'))
 const builtinKind = computed(() => selectedID.value === 'target_user' || selectedID.value === 'target_system' ? selectedID.value.slice(7) : (builtin.value?.target || builtin.value?.Target)?.kind)
 const isBuiltin = computed(() => ['user', 'system'].includes(builtinKind.value))
+const isUserBuiltin = computed(() => builtinKind.value === 'user')
+const skillSourceMode = computed(() => draft.value?.skillSource?.mode || 'inherit')
+const customSkillIDs = ref([])
+function setSkillSourceMode(mode) {
+  if (!isUserBuiltin.value || !draft.value) return
+  if (skillSourceMode.value === 'custom') customSkillIDs.value = [...(draft.value.skillSource.resourceIds || [])]
+  if (mode === 'custom') {
+    const ids = skillSourceMode.value === 'inherit' ? selectedPreset.value?.skillIds || [] : customSkillIDs.value
+    customSkillIDs.value = [...ids]
+    draft.value.skillSource = { mode, resourceIds: [...ids] }
+  } else draft.value.skillSource = { mode, resourceIds: [] }
+}
+function updateCustomSkills(ids) {
+  customSkillIDs.value = [...ids]
+  draft.value.skillSource = { mode: 'custom', resourceIds: [...ids] }
+}
+const mcpCustomIDs = ref({})
+const mcpSourceMode = computed(() => draft.value?.mcpSources?.[fieldTab.value]?.mode || 'legacy')
+const mcpSourceIDs = computed(() => draft.value?.mcpSources?.[fieldTab.value]?.resourceIds || [])
+const inheritedMCPIDs = computed(() => selectedPreset.value?.tools?.[fieldTab.value]?.mcpServerIds || [])
+const legacyMCPIDs = computed(() => effectiveTools.value?.[fieldTab.value]?.mcpServerIds || [])
+function setMCPSourceMode(mode) {
+  if (!isUserBuiltin.value || !draft.value || !connectionField.value) return
+  const tool = fieldTab.value
+  if (mcpSourceMode.value === 'custom') mcpCustomIDs.value[tool] = [...mcpSourceIDs.value]
+  if (mode === 'custom') {
+    const fallback = mcpSourceMode.value === 'inherit' ? inheritedMCPIDs.value : mcpSourceMode.value === 'legacy' ? legacyMCPIDs.value : []
+    const ids = Object.hasOwn(mcpCustomIDs.value, tool) ? mcpCustomIDs.value[tool] : fallback
+    mcpCustomIDs.value[tool] = [...ids]
+    draft.value.mcpSources[tool] = { mode, resourceIds: [...ids] }
+  } else draft.value.mcpSources[tool] = { mode, resourceIds: [] }
+}
+function updateCustomMCP(ids) {
+  const tool = fieldTab.value
+  mcpCustomIDs.value[tool] = [...ids]
+  draft.value.mcpSources[tool] = { mode: 'custom', resourceIds: [...ids] }
+}
 const nativeInspection = ref(null), systemInspection = ref(undefined)
 const nativeReading = ref(false), nativeReadError = ref('')
 let nativeReadGeneration = 0
@@ -104,7 +143,8 @@ onUnmounted(() => { nativeReadGeneration++ })
 const dirty = computed(() => {
   if (isBuiltin.value) {
     const saved = builtin.value?.target || builtin.value?.Target || {}
-    return JSON.stringify([draft.value?.presetId || '', draft.value?.git || {}, draft.value?.codex || {}, draft.value?.tools || {}]) !== JSON.stringify([saved.presetId || '', saved.git || {}, saved.codex || {}, saved.tools || {}])
+    const savedView = normalizeTargetView(saved).target
+    return JSON.stringify([draft.value?.presetId || '', draft.value?.git || {}, draft.value?.codex || {}, draft.value?.tools || {}, draft.value?.skillSource || null, draft.value?.mcpSources || {}]) !== JSON.stringify([savedView.presetId || '', savedView.git || {}, savedView.codex || {}, savedView.tools || {}, savedView.skillSource || null, savedView.mcpSources || {}])
   }
   if (isDefaults.value) return JSON.stringify([draft.value?.presetId || '', draft.value?.git || {}, draft.value?.codex || {}, draft.value?.tools || {}]) !== JSON.stringify([props.document.config.defaults.presetId || '', props.document.config.defaults.git || {}, props.document.config.defaults.codex || {}, props.document.config.defaults.tools || {}])
   const saved = rules.value.find((rule) => rule.id === selectedID.value)
@@ -151,8 +191,17 @@ function selectDefaults() {
 function selectBuiltin(id) {
   selectedID.value = id
   const view = props.targets.find((view) => (view.target || view.Target)?.id === id || id === 'target_user' && (view.target || view.Target)?.kind === 'user' || id === 'target_system' && (view.target || view.Target)?.kind === 'system')
-  const target = view?.target || view?.Target || {}
-  draft.value = { id, presetId: target.presetId || '', git: JSON.parse(JSON.stringify(target.git || {})), codex: JSON.parse(JSON.stringify(target.codex || {})), tools: JSON.parse(JSON.stringify(target.tools || {})) }
+  setBuiltinDraft(id, view?.target || view?.Target || {})
+}
+
+function setBuiltinDraft(id, value) {
+  const target = normalizeTargetView(value).target
+  const skillSource = target.kind === 'user' ? target.skillSource || { mode: 'inherit', resourceIds: [] } : null
+  draft.value = { id, presetId: target.presetId || '', git: JSON.parse(JSON.stringify(target.git || {})), codex: JSON.parse(JSON.stringify(target.codex || {})), tools: JSON.parse(JSON.stringify(target.tools || {})), ...(skillSource ? { skillSource: JSON.parse(JSON.stringify(skillSource)), mcpSources: JSON.parse(JSON.stringify(target.mcpSources || {})) } : {}) }
+  customSkillIDs.value = skillSource?.mode === 'custom'
+    ? [...skillSource.resourceIds]
+    : [...(props.document.config.presets.find((preset) => preset.id === target.presetId)?.skillIds || [])]
+  mcpCustomIDs.value = Object.fromEntries(Object.entries(target.mcpSources || {}).filter(([, source]) => source.mode === 'custom').map(([tool, source]) => [tool, [...source.resourceIds]]))
   message.value = ''; saveSucceeded.value = false; conflict.value = false
 }
 
@@ -184,7 +233,12 @@ async function save() {
   try {
     if (isBuiltin.value) {
       const target = builtin.value?.target || builtin.value?.Target
-      await props.saveTarget({ id: target?.id || draft.value.id, presetId: draft.value.presetId || '', git: draft.value.git, codex: draft.value.codex, tools: draft.value.tools })
+      const saved = await props.saveTarget({ id: target?.id || target?.ID || draft.value.id, presetId: draft.value.presetId || '', git: draft.value.git, codex: draft.value.codex, tools: draft.value.tools, ...(isUserBuiltin.value ? { skillSource: draft.value.skillSource, mcpSources: draft.value.mcpSources } : {}) })
+      const savedTarget = saved?.config?.targets?.find((candidate) => candidate.id === (target?.id || target?.ID) || candidate.kind === builtinKind.value)
+      if (savedTarget) {
+        setBuiltinDraft(selectedID.value, savedTarget)
+        await nextTick()
+      }
       saveSucceeded.value = true
       return
     }
@@ -339,20 +393,40 @@ watch([nativeInspectionKey, () => props.state], readNativeConfiguration, { immed
       />
       <section v-else-if="fieldTab === 'skills'" class="rule-skills" :aria-label="t('environments.targets.skills')">
         <EnvironmentCurrentConfiguration v-if="isBuiltin && nativeInspection" :setting-fields="document.config.settingFields" :inspection="nativeInspection" skills-only native-scope />
-        <h4 v-if="isBuiltin">{{ t('environments.rules.presetSkills') }}</h4>
-        <p>{{ t('environments.rules.presetSkillsHint') }}</p>
-        <ul v-if="selectedSkills.length">
-          <li v-for="skill in selectedSkills" :key="skill.id"><strong>{{ skill.name }}</strong><span>{{ skill.description }}</span></li>
-        </ul>
-        <p v-else>{{ t('environments.rules.noPresetSkills') }}</p>
+        <template v-if="isUserBuiltin">
+          <h4>{{ t('environments.rules.skillSource') }}</h4>
+          <div class="skill-source-options segmented" role="group" :aria-label="t('environments.rules.skillSource')">
+            <button v-for="mode in ['inherit', 'custom', 'unmanaged']" :key="mode" type="button" :class="{ active: skillSourceMode === mode }" :aria-pressed="skillSourceMode === mode" @click="setSkillSourceMode(mode)">{{ t(`environments.rules.skillSourceModes.${mode}`) }}</button>
+          </div>
+          <template v-if="skillSourceMode === 'inherit'">
+            <p class="skill-source-message">{{ selectedPreset ? t('environments.rules.inheritedSkillSummary', { name: selectedPreset.name, count: selectedSkills.length }) : t('environments.rules.inheritedSkillUnbound') }}</p>
+            <ul v-if="selectedSkills.length">
+              <li v-for="skill in selectedSkills" :key="skill.id"><strong>{{ skill.name }}</strong><span>{{ skill.description }}</span></li>
+            </ul>
+          </template>
+          <template v-else-if="skillSourceMode === 'custom'">
+            <p v-if="!draft.skillSource.resourceIds.length" class="skill-empty-warning" role="alert">{{ t('environments.rules.customSkillEmpty') }}</p>
+            <EnvironmentPresetSkills :model-value="draft.skillSource.resourceIds" :skills="document.config.resources?.skills || []" :skill-packages="document.config.resources?.skillPackages || []" @update:model-value="updateCustomSkills" />
+          </template>
+          <p v-else class="skill-source-message">{{ t('environments.rules.unmanagedSkillSummary') }}</p>
+        </template>
+        <template v-else>
+          <h4 v-if="isBuiltin">{{ t('environments.rules.presetSkills') }}</h4>
+          <p>{{ t('environments.rules.presetSkillsHint') }}</p>
+          <ul v-if="selectedSkills.length">
+            <li v-for="skill in selectedSkills" :key="skill.id"><strong>{{ skill.name }}</strong><span>{{ skill.description }}</span></li>
+          </ul>
+          <p v-else>{{ t('environments.rules.noPresetSkills') }}</p>
+        </template>
       </section>
       <div v-show="connectionField" class="rule-tools">
         <p v-if="selectedPreset?.tools?.[fieldTab] && !draft.tools?.[fieldTab]" class="rule-message">{{ t('environmentTools.inheritedPreset', { name: selectedPreset.name }) }}</p>
-        <EnvironmentToolPresetEditor :setting-fields="document.config.settingFields" :key="`${selectedID}:${draft.presetId || ''}`" :model-value="effectiveTools" :fixed-tool="connectionField ? fieldTab : 'claude'" :show-mcp="toolField" launch-env-enabled connection-action-label="copyEnvironment" :servers="document.config.resources?.mcpServers || []" :pool-items="document.config.pool?.items || document.config.resources?.settings || []" @update:model-value="updateTools" @validity="toolValid = $event" @connection-env="copyConnectionEnv" />
+        <EnvironmentToolPresetEditor :setting-fields="document.config.settingFields" :key="`${selectedID}:${draft.presetId || ''}:${document.revision}`" :model-value="effectiveTools" :fixed-tool="connectionField ? fieldTab : 'claude'" :show-mcp="toolField && !isUserBuiltin" launch-env-enabled connection-action-label="copyEnvironment" :servers="document.config.resources?.mcpServers || []" :pool-items="document.config.pool?.items || document.config.resources?.settings || []" @update:model-value="updateTools" @validity="toolValid = $event" @connection-env="copyConnectionEnv" />
+        <EnvironmentMCPSourceEditor v-if="isUserBuiltin && connectionField" :key="`${selectedID}:${fieldTab}`" :mode="mcpSourceMode" :resource-ids="mcpSourceIDs" :inherited-ids="inheritedMCPIDs" :legacy-ids="legacyMCPIDs" :servers="document.config.resources?.mcpServers || []" :preset-name="selectedPreset?.name || ''" @mode="setMCPSourceMode" @update:resource-ids="updateCustomMCP" />
         <p v-if="connectionMessage" class="rule-message" role="status">{{ connectionMessage }}</p>
-        <EnvironmentToolApply v-if="toolField && draft.id" :key="`${selectedID}:${fieldTab}`" :document="document" :rule-id="selectedID" :fixed-tool="fieldTab" :disabled="dirty || !toolValid || busy || saving" />
+        <EnvironmentToolApply v-if="connectionField && (toolField || isUserBuiltin) && draft.id" :key="`${selectedID}:${fieldTab}`" :document="document" :rule-id="selectedID" :fixed-tool="fieldTab" :disabled="dirty || !toolValid || busy || saving" />
       </div>
-      <EnvironmentRuleApplication v-if="!toolField && previewRule && rollback && draft.id" :key="selectedID" :rule-id="selectedID" :document="document" :state="state" :targets="targets" :dirty="dirty" :busy="busy || saving" :preview="previewRule" :rollback="rollback" @selection-change="$emit('invalidate-preview')" />
+      <EnvironmentRuleApplication v-if="!connectionField && previewRule && rollback && draft.id" :key="selectedID" :rule-id="selectedID" :document="document" :state="state" :targets="targets" :dirty="dirty" :busy="busy || saving" :preview="previewRule" :rollback="rollback" @selection-change="$emit('invalidate-preview')" />
     </div>
   </section>
 </template>
@@ -382,6 +456,10 @@ watch([nativeInspectionKey, () => props.state], readNativeConfiguration, { immed
 .rule-skills ul { list-style: none; padding: 0; display: grid; gap: var(--space-4); }
 .rule-skills li { display: grid; gap: var(--space-2); padding: var(--space-5); border: 1px solid var(--border); border-radius: var(--radius-sm); }
 .rule-skills li span { color: var(--text-muted); overflow-wrap: anywhere; }
+.skill-source-options { width: fit-content; max-width: 100%; margin: var(--space-5) 0; }
+.skill-source-options button { min-width: 112px; padding-inline: var(--space-5); }
+.skill-source-message { padding: var(--space-5); border-left: 2px solid var(--border-strong); background: var(--elevated); overflow-wrap: anywhere; }
+.skill-empty-warning { padding: var(--space-5); border: 1px solid var(--danger-line); border-radius: var(--radius-sm); background: var(--danger-soft); color: var(--danger); overflow-wrap: anywhere; }
 .builtin-locations input { width: 100%; }
 .builtin-locations code { overflow-wrap: anywhere; }
 .rule-editor { min-width: 0; min-height: 0; padding: var(--space-8) var(--space-9); overflow: auto; }
@@ -412,4 +490,5 @@ watch([nativeInspectionKey, () => props.state], readNativeConfiguration, { immed
 .field-tabs { width: fit-content; max-width: 100%; margin: var(--space-5) 0; border-bottom: 1px solid var(--border); }
 .conflict-banner, .rule-message { margin-top: var(--space-5); padding: var(--space-4) var(--space-5); border-left: 2px solid var(--warning); color: var(--text-secondary); }
 @media (max-width: 820px) { .rule-layout { grid-template-columns: 200px minmax(0, 1fr); } .rule-heading { align-items: stretch; flex-direction: column; } .rule-actions { justify-content: flex-end; } }
+@media (max-width: 600px) { .skill-source-options { width: 100%; flex-direction: column; } .skill-source-options button { width: 100%; border-right: 0; border-bottom: 1px solid var(--border); } .skill-source-options button:last-child { border-bottom: 0; } }
 </style>
