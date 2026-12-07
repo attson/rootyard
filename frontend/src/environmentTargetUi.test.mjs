@@ -422,8 +422,8 @@ async function previewNotesRule(host) {
   await click(host, 'Preview and apply')
 }
 
-// Production break: repository-only navigation prevents registering non-Git folders and omits built-ins/capabilities.
-test('targets view replaces repositories navigation and orders built-ins before ordinary and Git directories', async () => {
+// Production break: repository-only navigation prevents registering non-Git folders or omits repository metrics.
+test('targets view replaces repositories navigation and exposes repository Skill and Token metrics', async () => {
   const { host } = await workspace()
   try {
     const nav = host.find((e) => e.type === 'aside' && e.props['aria-label'] === 'Environment views')
@@ -432,8 +432,10 @@ test('targets view replaces repositories navigation and orders built-ins before 
     const table = host.find((e) => e.props.role === 'table')
     assert.deepEqual(table.children.filter((e) => e.props['data-target-id']).map((e) => e.props['data-target-id']), ['gone', 'notes', 'z'])
     const notes = host.find((e) => e.props['data-target-id'] === 'notes')
-    assert.match(text(notes), /Codex/); assert.match(text(notes), /Skills/); assert.doesNotMatch(text(notes), /Git/)
-    assert.match(text(host.find((e) => e.props['data-target-id'] === 'z')), /Git/)
+    assert.match(text(notes), /No application recorded0—View details/)
+    assert.doesNotMatch(text(notes), /Codex|Skills|Git|Ready/)
+    assert.ok(button(host, 'Sort by Skill count'))
+    assert.ok(button(host, 'Sort by Token estimate'))
     await click(host, 'Directory Rules')
     assert.match(host.visibleText(), /User rule/)
     assert.equal(input(host, 'Directory name'), undefined)
