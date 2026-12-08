@@ -104,7 +104,7 @@ func (s *Service) SavePoolItem(ctx context.Context, request SavePoolItemRequest)
 			return err
 		}
 		source := ResourceSource{Kind: ResourceSourceManual, ID: id, Label: "Manual"}
-		identity := poolResourceIdentity(source, *request.Adapter, *request.Field, value, *cfg)
+		identity := poolIdentity(*request.Adapter, *request.Field, value, *cfg)
 		if index := findPoolIdentity(cfg.Resources.Settings, identity); index >= 0 {
 			return newError(ErrDuplicatePoolItem, "configuration pool item already exists", cfg.Resources.Settings[index].ID)
 		}
@@ -167,7 +167,7 @@ func (s *Service) RestoreIgnoredPoolItem(ctx context.Context, request RestoreIgn
 			return err
 		}
 		request.Value = value
-		identity := poolResourceIdentity(request.Source, request.Adapter, request.Field, request.Value, *cfg)
+		identity := poolIdentity(request.Adapter, request.Field, request.Value, *cfg)
 		index := findIgnoredIdentity(cfg.Resources.IgnoredSettings, identity)
 		if index < 0 {
 			return newError(ErrIgnoredPoolItemNotFound, "ignored configuration pool item not found", request.Field)
@@ -222,18 +222,25 @@ func (s *Service) ReplacePoolItem(ctx context.Context, request ReplacePoolItemRe
 			return newError(ErrPoolItemInUse, "source pool item still has references in saved configuration", source.ID)
 		}
 
-		id, err := s.idGenerator("pool_")
-		if err != nil {
-			return err
+		targetIdentity := poolIdentity(request.Adapter, request.Field, request.Value, *cfg)
+		targetIndex := findPoolIdentity(cfg.Resources.Settings, targetIdentity)
+		var targetID string
+		if targetIndex >= 0 {
+			targetID = cfg.Resources.Settings[targetIndex].ID
+		} else {
+			id, err := s.idGenerator("pool_")
+			if err != nil {
+				return err
+			}
+			timestamp := s.now().UTC().Format(time.RFC3339Nano)
+			targetID = id
+			cfg.Resources.Settings = append(cfg.Resources.Settings, PoolItem{
+				ID: id, Adapter: request.Adapter, Field: request.Field, Value: request.Value,
+				Source: ResourceSource{Kind: ResourceSourceManual, ID: id, Label: "Manual"},
+				Name:   request.Name, Description: request.Description,
+				CreatedAt: timestamp, UpdatedAt: timestamp,
+			})
 		}
-		timestamp := s.now().UTC().Format(time.RFC3339Nano)
-		targetID := id
-		targetSource := ResourceSource{Kind: ResourceSourceManual, ID: id, Label: "Manual"}
-		cfg.Resources.Settings = append(cfg.Resources.Settings, PoolItem{
-			ID: id, Adapter: request.Adapter, Field: request.Field, Value: request.Value,
-			Source: targetSource, Name: request.Name, Description: request.Description,
-			CreatedAt: timestamp, UpdatedAt: timestamp,
-		})
 		for index := range cfg.Presets {
 			if _, migrate := selected[cfg.Presets[index].ID]; !migrate {
 				continue

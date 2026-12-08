@@ -79,13 +79,13 @@ func (s *Service) collectPoolCandidates(ctx context.Context, repos []RepositoryC
 
 func deduplicatePoolCandidates(candidates []poolCandidate) []poolCandidate {
 	sort.SliceStable(candidates, func(i, j int) bool {
-		return poolResourceIdentity(candidates[i].Source, candidates[i].Adapter, candidates[i].Field, candidates[i].Value) <
-			poolResourceIdentity(candidates[j].Source, candidates[j].Adapter, candidates[j].Field, candidates[j].Value)
+		return poolIdentity(candidates[i].Adapter, candidates[i].Field, candidates[i].Value) <
+			poolIdentity(candidates[j].Adapter, candidates[j].Field, candidates[j].Value)
 	})
 	unique := candidates[:0]
 	lastIdentity := ""
 	for _, candidate := range candidates {
-		identity := poolResourceIdentity(candidate.Source, candidate.Adapter, candidate.Field, candidate.Value)
+		identity := poolIdentity(candidate.Adapter, candidate.Field, candidate.Value)
 		if len(unique) > 0 && identity == lastIdentity {
 			continue
 		}
@@ -199,7 +199,7 @@ func (s *Service) importPoolCandidates(ctx context.Context, revision string, can
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			identity := poolResourceIdentity(candidate.Source, candidate.Adapter, candidate.Field, candidate.Value, *cfg)
+			identity := poolIdentity(candidate.Adapter, candidate.Field, candidate.Value, *cfg)
 			if _, ok := active[identity]; ok {
 				result.Existing++
 				continue

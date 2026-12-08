@@ -12,6 +12,26 @@ import (
 	"rootyard/internal/projectenv"
 )
 
+func TestQuitAfterFactoryResetAllowsQuitBeforeRequestingIt(t *testing.T) {
+	quitRequested.Store(false)
+	t.Cleanup(func() { quitRequested.Store(false) })
+
+	quitCalled := false
+	app := &App{
+		runtimeQuit: func(context.Context) {
+			quitCalled = true
+			if !quitRequested.Load() {
+				t.Fatal("quitRequested must be set before runtime quit is requested")
+			}
+		},
+	}
+
+	app.QuitAfterFactoryReset()
+	if !quitCalled {
+		t.Fatal("runtime quit was not requested")
+	}
+}
+
 func TestFactoryResetWaitsForCanceledEnvironmentScansBeforeDeleting(t *testing.T) {
 	root := t.TempDir()
 	configPath := filepath.Join(root, "config", "config.json")

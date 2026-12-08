@@ -310,6 +310,10 @@ export function ProjectFileMeta(arg1, arg2) {
   return window['go']['main']['App']['ProjectFileMeta'](arg1, arg2);
 }
 
+export function QuitAfterFactoryReset() {
+  return window['go']['main']['App']['QuitAfterFactoryReset']();
+}
+
 export function ReadContainerFile(arg1, arg2, arg3) {
   return window['go']['main']['App']['ReadContainerFile'](arg1, arg2, arg3);
 }

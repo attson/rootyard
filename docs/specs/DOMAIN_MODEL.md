@@ -218,10 +218,10 @@ through `Preset.tools` or the built-in user scope's explicit per-client MCP sour
 holds an optional command-variable snapshot in the same Preset.
 Legacy top-level `LaunchEnvPreset` records migrate into Presets without overwriting existing data.
 Their detailed ownership and reference contracts are in `ENVIRONMENT_TOOLS.md`. A Setting preserves its
-real source field and a non-secret source `{kind,id,label}`. Identity is the exact
-`(source.kind, source.id, adapter, field, canonical value)` tuple; ignored identities use the same tuple.
-Equal values from different source instances remain distinct. A legacy active Setting without source is
-isolated by its resource ID and is not backfilled.
+real source field and the first discovered non-secret source `{kind,id,label}`. Identity is the exact
+`(adapter, field, canonical value)` tuple; ignored identities use the same tuple. Equal values discovered
+from different source instances collapse to one Setting within an adapter, while different fields remain
+distinct. Source metadata is provenance only and is not backfilled for legacy Settings.
 The compatibility Go/API name `PoolItem` and persisted `poolItemId` field remain in use for Settings.
 Setting usage is derived from Presets and their effective bindings; it is never persisted. In-use values
 cannot be deleted/ignored. Replacement migrates only explicitly selected Preset references atomically.

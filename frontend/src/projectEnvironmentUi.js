@@ -452,13 +452,7 @@ export function skillResourceUsage(document, skillID) {
 }
 
 export function poolIdentity(item = {}) {
-  const source = valueFor(item, 'source', 'Source', {}) || {}
-  const itemID = valueFor(item, 'id', 'ID', '')
-  const sourceKind = valueFor(source, 'kind', 'Kind', '') || (itemID ? 'legacy' : '')
-  const sourceID = valueFor(source, 'id', 'ID', '') || (sourceKind === 'legacy' ? itemID : '')
   return [
-    sourceKind,
-    sourceID,
     valueFor(item, 'adapter', 'Adapter', ''),
     valueFor(item, 'field', 'Field', ''),
     valueFor(item, 'value', 'Value', ''),

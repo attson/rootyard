@@ -101,7 +101,7 @@ func TestSettingsScanCCSwitchIsOptInAndImportsSupportedProviders(t *testing.T) {
 	}
 }
 
-func TestSettingsScanCCSwitchKeepsEqualValuesFromDifferentProviders(t *testing.T) {
+func TestSettingsScanCCSwitchDeduplicatesEqualValuesFromDifferentProviders(t *testing.T) {
 	path := writeCCSwitchFixture(t, 20, [][3]string{
 		{"claude", "Provider A", `{"env":{"ANTHROPIC_API_KEY":"same-key"}}`},
 		{"claude", "Provider B", `{"env":{"ANTHROPIC_API_KEY":"same-key"}}`},
@@ -113,11 +113,11 @@ func TestSettingsScanCCSwitchKeepsEqualValuesFromDifferentProviders(t *testing.T
 		t.Fatal(err)
 	}
 	after, _ := s.GetDocument(context.Background())
-	if len(after.Config.Resources.Settings) != 2 || len(result.PoolImport.AddedItemIDs) != 2 {
-		t.Fatalf("equal provider values were merged: result=%+v settings=%+v", result.PoolImport, after.Config.Resources.Settings)
+	if len(after.Config.Resources.Settings) != 1 || len(result.PoolImport.AddedItemIDs) != 1 {
+		t.Fatalf("equal provider values were not deduplicated: result=%+v settings=%+v", result.PoolImport, after.Config.Resources.Settings)
 	}
-	if after.Config.Resources.Settings[0].Source.ID == after.Config.Resources.Settings[1].Source.ID {
-		t.Fatalf("provider source IDs must differ: %+v", after.Config.Resources.Settings)
+	if after.Config.Resources.Settings[0].Source.Label != "CC Switch / Provider A" {
+		t.Fatalf("first discovered source was not retained: %+v", after.Config.Resources.Settings[0].Source)
 	}
 }
 

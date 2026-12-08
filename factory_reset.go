@@ -11,6 +11,13 @@ import (
 	"rootyard/internal/projectenv"
 )
 
+// QuitAfterFactoryReset requests an intentional application exit after the
+// frontend has cleared its browser-owned preferences.
+func (a *App) QuitAfterFactoryReset() {
+	quitRequested.Store(true)
+	a.runtimeQuit(a.ctx)
+}
+
 // FactoryReset deletes only Rootyard-owned local state. The frontend clears
 // its own exact browser keys and quits after this method succeeds.
 func (a *App) FactoryReset() (resetErr error) {

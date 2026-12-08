@@ -28,11 +28,10 @@ import {
   StartGroup, StopGroup, GetWorkspaces, SetWorkspaces, ScanWorkspaces, AddScanned,
   UpdateProject, ResetProjects, RemoveProject, ListMissingProjectIDs,
   StartProject, StopProject, OpenProjectPath, SetProjectPinned, ReorderPinnedProjects,
-  GetAppSettings, SaveAppSettings, FactoryReset,
+  GetAppSettings, SaveAppSettings, FactoryReset, QuitAfterFactoryReset,
 } from '../wailsjs/go/main/App'
 import { ComposeDown, RemoveContainer, DockerAvailable } from '../wailsjs/go/main/App'
 import { EventsOn, EventsOff } from '../wailsjs/runtime/runtime'
-import { Quit } from '../wailsjs/runtime/runtime'
 import { inferWorkspaceRoots } from './workspaceRoots'
 import { applyDetectionOption } from './projectDetection.js'
 import { normalizeAppSettings } from './appSettings.js'
@@ -174,7 +173,7 @@ async function onFactoryReset() {
 	factoryResetting.value = true
 	settingsError.value = ''
 	try {
-		await performFactoryReset(FactoryReset, localStorage, Quit)
+		await performFactoryReset(FactoryReset, localStorage, QuitAfterFactoryReset)
 	} catch (e) {
 		settingsError.value = String(e)
 		factoryResetting.value = false

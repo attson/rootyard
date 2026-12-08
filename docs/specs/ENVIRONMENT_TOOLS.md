@@ -241,10 +241,11 @@ changing a control or using the offline `rootyard env` command does not read eit
 platform-default CC Switch database in SQLite read-only mode, rejects linked paths and unsupported
 provider schemas, and reads connection fields from `claude`, `codex` and `gemini` Provider records.
 Provider types without a matching Rootyard adapter are skipped. Every discovered Setting preserves its
-real field plus a non-secret source `{kind,id,label}`. Identity is
-`source.kind + source.id + adapter + field + canonical value`: rescanning the same source instance retains
-user metadata, while equal values from different ENV/native/Provider instances remain distinct. Legacy
-Settings without source remain isolated by their resource ID; old `connection.*` fields are not migrated.
+real field plus the first discovered non-secret source `{kind,id,label}`. Identity is
+`adapter + field + canonical value`: equal values from ENV, native files, repositories or CC Switch
+Providers collapse to one Setting within the adapter. Different real fields remain distinct. Rescanning
+retains the existing Setting ID, metadata and first source label. Legacy Settings are not backfilled;
+old `connection.*` fields and source-distinct duplicate Settings are not migrated.
 Neither source creates Presets, and CC Switch is never written or switched. Missing sources are empty;
 record-level parse or validation failures produce value-free warnings without blocking other records or
 selected sources.
@@ -386,6 +387,6 @@ https://antigravity.google/docs/install/#using-a-gemini-api-key.
 
 用户规则把每个客户端的 MCP 来源从整客户端配置中解耦；legacy 与 inherit 保持增量兼容，custom 则以资源池 ID 构成精确集合并允许空集合清空。这样牺牲了 custom 的默认保留行为，以换取可预览、可回滚且不会被未登记原生项稀释的确定配置。
 
-### 2026-12-08 连接设置保留真实字段与来源实例身份
+### 2026-12-08 连接设置保留真实字段并按适配器去重
 
-Setting 不再持久化 `connection.*`、`ToolConfiguration.connection` 或 capability 别名，而是保存来源真实字段并仅在运行时推导连接角色；资源身份同时纳入稳定来源实例。该选择以拒绝旧连接字段和允许不同来源保留同值副本为代价，避免第二套字段语义并保留可追溯性。
+Setting 不再持久化 `connection.*`、`ToolConfiguration.connection` 或 capability 别名，而是保存来源真实字段并仅在运行时推导连接角色；资源身份使用 `adapter + field + canonical value`，来源仅保留首个发现位置用于溯源。该选择拒绝旧连接字段和来源级同值副本，以避免第二套字段语义与同一适配器资源膨胀；旧数据不迁移，可通过恢复出厂设置清理。

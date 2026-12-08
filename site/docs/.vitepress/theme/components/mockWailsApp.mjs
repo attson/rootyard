@@ -305,8 +305,10 @@ export async function SaveAppSettings(settings) {
   demoSettings = { ...demoSettings, ...clone(settings) }
   return clone(demoSettings)
 }
-// Browser demo state is module-local; mock Quit reloads the page after reset.
 export async function FactoryReset() {}
+export function QuitAfterFactoryReset() {
+  if (typeof window !== 'undefined' && typeof window.location?.reload === 'function') window.location.reload()
+}
 
 // Environment demo state and tool file contents stay entirely in memory.
 const demoEnvironment = {

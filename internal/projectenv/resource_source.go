@@ -52,22 +52,10 @@ func validResourceSource(source ResourceSource) bool {
 		strings.TrimSpace(source.ID) != "" && strings.TrimSpace(source.Label) != ""
 }
 
-func poolResourceIdentity(source ResourceSource, adapter AdapterName, field, value string, configs ...Config) string {
-	base := poolIdentity(adapter, field, value, configs...)
-	if source.Kind == "" && source.ID == "" {
-		return base
-	}
-	return string(source.Kind) + "\x00" + source.ID + "\x00" + base
-}
-
 func poolItemIdentity(item PoolItem, configs ...Config) string {
-	source := item.Source
-	if source.Kind == "" && source.ID == "" {
-		source = ResourceSource{Kind: ResourceSourceKind("legacy"), ID: item.ID}
-	}
-	return poolResourceIdentity(source, item.Adapter, item.Field, item.Value, configs...)
+	return poolIdentity(item.Adapter, item.Field, item.Value, configs...)
 }
 
 func ignoredPoolItemIdentity(item IgnoredPoolItem, configs ...Config) string {
-	return poolResourceIdentity(item.Source, item.Adapter, item.Field, item.Value, configs...)
+	return poolIdentity(item.Adapter, item.Field, item.Value, configs...)
 }
