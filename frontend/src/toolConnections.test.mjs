@@ -4,14 +4,14 @@ import { toolConnectionEnvironment, mergeToolConnectionEnvironment, redactToolCo
 import { toolDraft, toolConfigurationFromDraft } from './toolPresetUi.js'
 
 test('connection credentials round-trip independently and export each client’s documented launch variables', () => {
-  const configuration = { settings: { permissions: { allow: ['Read'] } }, mcpServerIds: ['one'], connection: { apiKey: 'private-key', baseUrl: 'https://api.example.test/v1' } }
-  const draft = toolDraft(configuration)
+  const configuration = { settings: { permissions: { allow: ['Read'] }, OPENAI_API_KEY: 'private-key', OPENAI_BASE_URL: 'https://api.example.test/v1' }, mcpServerIds: ['one'] }
+  const draft = toolDraft(configuration, null, undefined, 'codex')
   draft.connection.apiKey = 'edited-key'
-  assert.equal(configuration.connection.apiKey, 'private-key')
-  assert.deepEqual(toolConfigurationFromDraft(draft), { ...configuration, connection: { apiKey: 'edited-key', baseUrl: 'https://api.example.test/v1' } })
-  assert.deepEqual(toolConnectionEnvironment('codex', configuration.connection), { OPENAI_API_KEY: 'private-key', OPENAI_BASE_URL: 'https://api.example.test/v1' })
+  assert.equal(configuration.settings.OPENAI_API_KEY, 'private-key')
+  assert.deepEqual(toolConfigurationFromDraft(draft), { ...configuration, settings: { ...configuration.settings, OPENAI_API_KEY: 'edited-key' } })
+  assert.deepEqual(toolConnectionEnvironment('codex', { apiKey: configuration.settings.OPENAI_API_KEY, baseUrl: configuration.settings.OPENAI_BASE_URL }), { OPENAI_API_KEY: 'private-key', OPENAI_BASE_URL: 'https://api.example.test/v1' })
   assert.deepEqual(toolConnectionEnvironment('claude', { token: 'private-token', baseUrl: 'http://localhost:9000' }), { ANTHROPIC_AUTH_TOKEN: 'private-token', ANTHROPIC_BASE_URL: 'http://localhost:9000' })
-  assert.deepEqual(toolConnectionEnvironment('antigravity', configuration.connection, { modelProvider: 'gemini' }), { GEMINI_API_KEY: 'private-key', GOOGLE_GEMINI_BASE_URL: 'https://api.example.test/v1' })
+  assert.deepEqual(toolConnectionEnvironment('antigravity', { apiKey: configuration.settings.OPENAI_API_KEY, baseUrl: configuration.settings.OPENAI_BASE_URL }, { modelProvider: 'gemini' }), { GEMINI_API_KEY: 'private-key', GOOGLE_GEMINI_BASE_URL: 'https://api.example.test/v1' })
   assert.throws(() => toolConnectionEnvironment('antigravity', { token: 'oauth-token' }), /unsupportedToken/)
 })
 

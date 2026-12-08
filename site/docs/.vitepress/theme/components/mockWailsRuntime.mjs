@@ -89,7 +89,9 @@ export function ScreenGetAll() { return [] }
 export function WindowIsMinimised() { return false }
 export function WindowIsNormal() { return true }
 export function Environment() { return { buildType: 'mock', platform: 'browser' } }
-export function Quit() {}
+export function Quit() {
+  if (typeof window !== 'undefined' && typeof window.location?.reload === 'function') window.location.reload()
+}
 export function Hide() {}
 export function Show() {}
 export function OnFileDrop() {}

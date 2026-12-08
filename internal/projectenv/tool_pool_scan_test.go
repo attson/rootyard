@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -15,6 +16,9 @@ func nativePoolValues(cfg Config) map[string][]string {
 	for _, item := range cfg.Resources.Settings {
 		key := string(item.Adapter) + ":" + item.Field
 		result[key] = append(result[key], item.Value)
+	}
+	for key := range result {
+		sort.Strings(result[key])
 	}
 	return result
 }
@@ -71,22 +75,24 @@ func TestSettingsScanImportsNativeClientsAndRegistersConfigurationScopes(t *test
 	}
 	got := nativePoolValues(after.Config)
 	expected := map[string][]string{
-		"claude:model":                 {"claude-local", "claude-shared", "claude-user"},
-		"claude:alwaysThinkingEnabled": {"false"},
-		"claude:permissions":           {`{"allow":[],"deny":["Bash(rm *)"]}`},
-		"claude:hooks":                 {`{"Stop":[]}`},
-		"claude:language":              {"zh-CN"},
-		"claude:env":                   {`{"LANG":"en_US"}`},
-		"claude:connection.apiKey":     {"claude-static"},
-		"claude:connection.token":      {"claude-token"},
-		"claude:connection.baseUrl":    {"https://claude.example.test"},
-		"antigravity:model":            {"gemini-user"},
-		"antigravity:modelProvider":    {"gemini"},
-		"antigravity:notifications":    {"false"},
-		"antigravity:permissions":      {`{"deny":["command(rm *)"]}`},
-		"codex:connection.baseUrl":     {"https://codex.example.test", "https://project.example.test", "https://root.example.test"},
-		"codex:connection.token":       {"codex-static-token", "project-static-token"},
-		"codex:connection.apiKey":      {"codex-static-key"},
+		"claude:model":                                 {"claude-local", "claude-shared", "claude-user"},
+		"claude:alwaysThinkingEnabled":                 {"false"},
+		"claude:permissions":                           {`{"allow":[],"deny":["Bash(rm *)"]}`},
+		"claude:hooks":                                 {`{"Stop":[]}`},
+		"claude:language":                              {"zh-CN"},
+		"claude:env":                                   {`{"LANG":"en_US"}`},
+		"claude:env.ANTHROPIC_API_KEY":                 {"claude-static"},
+		"claude:env.ANTHROPIC_AUTH_TOKEN":              {"claude-token"},
+		"claude:env.ANTHROPIC_BASE_URL":                {"https://claude.example.test"},
+		"antigravity:model":                            {"gemini-user"},
+		"antigravity:modelProvider":                    {"gemini"},
+		"antigravity:notifications":                    {"false"},
+		"antigravity:permissions":                      {`{"deny":["command(rm *)"]}`},
+		"codex:auth.OPENAI_API_KEY":                    {"codex-static-key"},
+		"codex:config.base_url":                        {"https://project.example.test", "https://root.example.test"},
+		"codex:config.experimental_bearer_token":       {"project-static-token"},
+		"codex:config.model_providers.custom.base_url": {"https://codex.example.test"},
+		"codex:config.model_providers.custom.experimental_bearer_token": {"codex-static-token"},
 	}
 	if !reflect.DeepEqual(got, expected) {
 		t.Fatalf("native settings = %#v, want %#v; warnings=%+v", got, expected, result.Warnings)
@@ -121,7 +127,7 @@ func TestSettingsScanNativeOverridesAndMalformedFieldsDoNotLeakSecrets(t *testin
 	}
 	after, _ := s.GetDocument(context.Background())
 	got := nativePoolValues(after.Config)
-	if !reflect.DeepEqual(got, map[string][]string{"claude:model": {"alternate"}, "claude:connection.apiKey": {"valid-static-key"}, "claude:env": {`{"LANG":"C"}`}, "antigravity:model": {"valid-agy"}, "antigravity:verbosity": {"low"}}) {
+	if !reflect.DeepEqual(got, map[string][]string{"claude:model": {"alternate"}, "claude:env.ANTHROPIC_API_KEY": {"valid-static-key"}, "claude:env": {`{"LANG":"C"}`}, "antigravity:model": {"valid-agy"}, "antigravity:verbosity": {"low"}}) {
 		t.Fatalf("valid sibling settings=%#v", got)
 	}
 	if result.PoolImport.Invalid != 5 {

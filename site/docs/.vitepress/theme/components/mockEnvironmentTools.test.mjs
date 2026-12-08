@@ -13,11 +13,11 @@ async function completeDemoScan(start) {
 
 test('saved rule tool overrides resolve per client, preserve target edits, and bound destinations', async () => {
  let document = await mock.GetEnvironmentDocument()
- document = await mock.SaveEnvironmentPreset({revision:document.revision,name:'Rule connection fallback',tools:{codex:{settings:{},mcpServerIds:[],connection:{apiKey:'synthetic-openai-key',baseUrl:'https://api.example.test'}},claude:{settings:{model:'fallback-model'},mcpServerIds:[]}}})
+ document = await mock.SaveEnvironmentPreset({revision:document.revision,name:'Rule connection fallback',tools:{codex:{settings:{OPENAI_API_KEY:'synthetic-openai-key',OPENAI_BASE_URL:'https://api.example.test'},mcpServerIds:[]},claude:{settings:{model:'fallback-model'},mcpServerIds:[]}}})
  const presetId = document.config.presets.at(-1).id
  document = await mock.AddEnvironmentTarget({revision:document.revision,path:'/Users/demo/rule-connections/project',name:'Rule project'})
  const targetId = document.config.targets.at(-1).id
- const inline = {claude:{settings:{model:'inline-model'},mcpServerIds:[],connection:{token:'synthetic-claude-token'}}}
+ const inline = {claude:{settings:{model:'inline-model',ANTHROPIC_AUTH_TOKEN:'synthetic-claude-token'},mcpServerIds:[]}}
  document = await mock.SaveEnvironmentRule({revision:document.revision,path:'/Users/demo/rule-connections',recursive:true,presetId,tools:inline})
  const ruleId = document.config.rules.at(-1).id
  const claude = await mock.PlanEnvironmentTool({ruleId,targetId,tool:'claude'})
@@ -43,15 +43,15 @@ test('saved rule tool overrides resolve per client, preserve target edits, and b
  const global = await mock.PlanEnvironmentTool({ruleId:'target_user',targetId:'target_user',tool:'claude'})
  assert.equal(global.blockers.length,0)
  assert.deepEqual(global.environment,{ANTHROPIC_AUTH_TOKEN:'synthetic-claude-token'})
- document = await mock.SaveEnvironmentDefaults({revision:document.revision,presetId,tools:{claude:{settings:{},mcpServerIds:[],connection:{apiKey:'synthetic-default-key'}}}})
+ document = await mock.SaveEnvironmentDefaults({revision:document.revision,presetId,tools:{claude:{settings:{ANTHROPIC_API_KEY:'synthetic-default-key'},mcpServerIds:[]}}})
  assert.deepEqual((await mock.PlanEnvironmentTool({ruleId:'defaults',targetId,tool:'claude'})).environment,{ANTHROPIC_API_KEY:'synthetic-default-key'})
 })
 
 test('demo connections validate before saving and Antigravity previews follow CLI user scope', async () => {
  let document = await mock.GetEnvironmentDocument()
- await assert.rejects(mock.SaveEnvironmentPreset({revision:document.revision,name:'Invalid dual credentials',tools:{claude:{settings:{},mcpServerIds:[],connection:{apiKey:'synthetic',token:'synthetic'}}}}),/invalid_environment/)
- await assert.rejects(mock.SaveEnvironmentDefaults({revision:document.revision,tools:{codex:{settings:{},mcpServerIds:[],connection:{baseUrl:'https://embedded:credentials@example.test'}}}}),/invalid_environment/)
- document = await mock.SaveEnvironmentPreset({revision:document.revision,name:'Demo Antigravity CLI',tools:{antigravity:{settings:{modelProvider:'gemini',model:'demo-gemini',agentMode:'plan',notifications:false},mcpServerIds:['mcp-demo-context'],connection:{apiKey:'synthetic-gemini-key',baseUrl:'https://gemini.example.test'}}}})
+ await assert.rejects(mock.SaveEnvironmentPreset({revision:document.revision,name:'Invalid dual credentials',tools:{claude:{settings:{ANTHROPIC_API_KEY:'synthetic',ANTHROPIC_AUTH_TOKEN:'synthetic'},mcpServerIds:[]}}}),/invalid_environment/)
+ await assert.rejects(mock.SaveEnvironmentDefaults({revision:document.revision,tools:{codex:{settings:{OPENAI_BASE_URL:'https://embedded:credentials@example.test'},mcpServerIds:[]}}}),/invalid_environment/)
+ document = await mock.SaveEnvironmentPreset({revision:document.revision,name:'Demo Antigravity CLI',tools:{antigravity:{settings:{modelProvider:'gemini',model:'demo-gemini',agentMode:'plan',notifications:false,GEMINI_API_KEY:'synthetic-gemini-key',GOOGLE_GEMINI_BASE_URL:'https://gemini.example.test'},mcpServerIds:['mcp-demo-context']}}})
  const presetId = document.config.presets.at(-1).id
  const plan = await mock.PlanEnvironmentTool({targetId:'target_user',presetId,tool:'antigravity'})
  assert.equal(plan.blockers.length,0)
@@ -64,9 +64,9 @@ test('demo connections validate before saving and Antigravity previews follow CL
  await mock.RollbackEnvironmentTool(applied.id)
  document = await mock.AddEnvironmentTarget({revision:document.revision,path:'/Users/demo/agy-project'})
  assert.ok((await mock.PlanEnvironmentTool({targetId:document.config.targets.at(-1).id,presetId,tool:'antigravity'})).blockers.some(item=>/user scope/.test(item.message)))
- for (const config of [{settings:{},connection:{apiKey:'synthetic-gemini-key'}},{settings:{modelProvider:'gemini'},connection:{token:'synthetic-token'}}]) {
-  document = await mock.SaveEnvironmentPreset({revision:document.revision,id:presetId,tools:{antigravity:{mcpServerIds:[],...config}}})
-  assert.ok((await mock.PlanEnvironmentTool({targetId:'target_user',presetId,tool:'antigravity'})).blockers.length)
+ for (const config of [{settings:{GEMINI_API_KEY:'synthetic-gemini-key'}},{settings:{modelProvider:'gemini',ANTHROPIC_AUTH_TOKEN:'synthetic-token'}}]) {
+  await assert.rejects(mock.SaveEnvironmentPreset({revision:document.revision,id:presetId,tools:{antigravity:{mcpServerIds:[],...config}}}),/invalid_environment/)
+  assert.equal((await mock.GetEnvironmentDocument()).revision,document.revision)
  }
 })
 
@@ -253,12 +253,12 @@ test('Settings demo scan imports typed AI fields and exact pool references overr
  const added = document.config.resources.settings.filter(item => ['claude', 'antigravity', 'codex'].includes(item.adapter))
  assert.ok(added.some(item => item.adapter === 'claude' && item.field === 'alwaysThinkingEnabled' && item.value === 'true'))
  assert.ok(added.some(item => item.adapter === 'antigravity' && item.field === 'permissions'))
- assert.ok(added.some(item => item.adapter === 'codex' && item.field === 'connection.apiKey'))
- const key = document.config.resources.settings.find(item => item.adapter === 'codex' && item.field === 'connection.apiKey')
+ assert.ok(added.some(item => item.adapter === 'codex' && item.field === 'OPENAI_API_KEY'))
+ const key = document.config.resources.settings.find(item => item.adapter === 'codex' && item.field === 'OPENAI_API_KEY')
  const model = document.config.resources.settings.find(item => item.adapter === 'claude' && item.field === 'model')
  const thinking = document.config.resources.settings.find(item => item.adapter === 'claude' && item.field === 'alwaysThinkingEnabled')
  document = await mock.SaveEnvironmentPreset({revision: document.revision, name:'Exact scanned tool pool', tools:{
-  codex:{connection:{apiKey:'stale-cache'},poolItemIds:{'connection.apiKey':key.id}},
+  codex:{settings:{OPENAI_API_KEY:'stale-cache'},poolItemIds:{OPENAI_API_KEY:key.id}},
   claude:{settings:{model:'stale-cache',alwaysThinkingEnabled:false},poolItemIds:{model:model.id,alwaysThinkingEnabled:thinking.id}},
  }})
  const presetId = document.config.presets.at(-1).id
@@ -283,7 +283,7 @@ test('tool pool demo validates typed values, canonical objects and exact referen
   {adapter:'claude',field:'alwaysThinkingEnabled',value:'"true"'},
   {adapter:'claude',field:'env',value:'[]'},
   {adapter:'antigravity',field:'permissions',value:'{"allow":[3]}'},
-  {adapter:'codex',field:'connection.baseUrl',value:'file:///tmp/demo'},
+  {adapter:'codex',field:'OPENAI_BASE_URL',value:'file:///tmp/demo'},
  ]) await assert.rejects(mock.SaveEnvironmentPoolItem({revision:document.revision,...item}),/invalid_environment/)
  for (const refs of [{model:env.id},{env:'missing-pool-resource'}]) {
   await assert.rejects(mock.SaveEnvironmentPreset({revision:document.revision,name:'Invalid exact refs',tools:{claude:{poolItemIds:refs}}}),/pool_reference_mismatch|pool_item_not_found/)
@@ -369,5 +369,5 @@ test('Antigravity native empty settings remain valid pool resources in the demo'
   assert.equal(plan.blockers.length,0)
   assert.equal(JSON.parse(plan.files[0].afterContent)[field],'')
  }
- await assert.rejects(mock.SaveEnvironmentPoolItem({revision:document.revision,adapter:'antigravity',field:'connection.apiKey',value:''}),/invalid_environment/)
+ await assert.rejects(mock.SaveEnvironmentPoolItem({revision:document.revision,adapter:'antigravity',field:'GEMINI_API_KEY',value:''}),/invalid_environment/)
 })

@@ -19,7 +19,6 @@ function sortedJSON(value) {
 function resolvedTool(cfg, adapter, config) {
   const settings = { ...config.settings }
   for (const [key, id] of Object.entries(config.poolItemIds || {})) {
-    if (key.startsWith('connection.')) continue
     const item = cfg.resources.settings.find(item => item.id === id && item.field === key && item.adapter === adapter)
     if (!item) throw new Error('pool_reference_mismatch')
     const field = settingFieldFor(cfg.settingFields, adapter, key)
@@ -29,7 +28,7 @@ function resolvedTool(cfg, adapter, config) {
 }
 
 function safeSettings(cfg, adapter, settings) {
-  return Object.fromEntries(Object.entries(settings || {}).filter(([key]) => key !== 'env' && !key.startsWith('env.') && key !== 'connection' && !key.startsWith('connection.') && !settingFieldFor(cfg.settingFields, adapter, key)?.sensitive))
+  return Object.fromEntries(Object.entries(settings || {}).filter(([key]) => key !== 'env' && !key.startsWith('env.') && !settingFieldFor(cfg.settingFields, adapter, key)?.sensitive))
 }
 
 function safeServer(server) {

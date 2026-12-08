@@ -188,6 +188,15 @@ export default {
     letterSpacing: 'Letter spacing',
     fontFamilyHint: 'Font family',
     preview: 'go run main.go · Build complete 0123456789',
+	factoryResetTitle: 'Danger zone',
+	factoryResetSummary: 'Remove Rootyard local data and return this installation to its initial state.',
+	factoryReset: 'Restore factory settings',
+	factoryResetConfirmTitle: 'Permanently clear Rootyard data?',
+	factoryResetDeletes: 'Projects, groups, preferences, environment resources, histories, recovery data, and update cache owned by Rootyard will be deleted.',
+	factoryResetKeeps: 'Repositories, Git and AI client configuration, CC Switch data, and Docker containers are kept.',
+	factoryResetExit: 'Rootyard will exit. Local processes started by Rootyard will stop; Docker containers will continue running.',
+	factoryResetConfirm: 'Clear data and exit',
+	factoryResetting: 'Clearing data...',
   },
   accessibility: {
     settings: 'Settings',
@@ -831,6 +840,9 @@ export default {
         "invalid": "{count} invalid"
       },
       "scanDialog": {
+        "sources": "Connection sources",
+        "processEnv": "Read current process ENV",
+        "ccSwitch": "Read CC Switch providers",
         "advanced": "Advanced options",
         "depth": "Skills / MCP maximum depth",
         "skillPaths": "Project Skill discovery paths",

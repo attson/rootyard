@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as mock from './mockWailsApp.mjs'
-import { EventsOn } from './mockWailsRuntime.mjs'
+import { EventsOn, Quit } from './mockWailsRuntime.mjs'
 
 import {
   GetLogs,
@@ -447,6 +447,34 @@ test('mock pool scan roots persist selections and protect workspace records', as
   }
 })
 
+test('mock pool scan sources default off and persist normalized selections', async () => {
+  const initial = await mock.GetEnvironmentPoolScanSources()
+  assert.deepEqual(initial, [])
+  try {
+    initial.push('process-env')
+    assert.deepEqual(await mock.GetEnvironmentPoolScanSources(), [])
+
+    await mock.SaveEnvironmentPoolScanSources(['process-env', 'cc-switch', 'process-env', ''])
+    assert.deepEqual(await mock.GetEnvironmentPoolScanSources(), ['cc-switch', 'process-env'])
+  } finally {
+    await mock.SaveEnvironmentPoolScanSources([])
+  }
+})
+
+test('mock factory reset completes and Quit reloads the browser demo', async () => {
+  await mock.FactoryReset()
+  const previousWindow = globalThis.window
+  let reloads = 0
+  globalThis.window = { location: { reload: () => { reloads += 1 } } }
+  try {
+    Quit()
+    assert.equal(reloads, 1)
+  } finally {
+    if (previousWindow === undefined) delete globalThis.window
+    else globalThis.window = previousWindow
+  }
+})
+
 test('mock Skill discovery paths expose built-ins and persist custom paths by revision', async () => {
   const initial = await mock.GetEnvironmentSkillDiscoveryPaths()
   const originalPaths = structuredClone(initial.customPaths)
@@ -496,7 +524,7 @@ test('mock environment scans complete asynchronously and support cancellation', 
     const poolScanId = await mock.StartEnvironmentPoolScan(['/Users/demo/workspaces'], document.revision)
     const poolPayload = await poolCompletion
     assert.equal(poolPayload.scanId, poolScanId)
-    assert.ok(poolPayload.result.poolImport.addedItemIds.length > 0)
+    assert.ok(poolPayload.result.poolImport.addedItemIds.length + poolPayload.result.poolImport.existing > 0)
     const imported = (await mock.GetEnvironmentDocument()).config.resources.settings
     assert.ok(poolPayload.result.poolImport.addedItemIds.every((id) => imported.some((item) => item.id === id)))
     assert.equal(poolPayload.result.poolImport.invalid, 0)

@@ -225,6 +225,9 @@ func validatePool(pool Pool, configs ...Config) (map[string]PoolItem, error) {
 		if _, exists := byID[item.ID]; exists {
 			return nil, newError(ErrInvalidEnvironment, "duplicate pool item ID", item.ID)
 		}
+		if !validResourceSource(item.Source) {
+			return nil, newError(ErrInvalidEnvironment, "invalid pool item source", item.ID)
+		}
 		if err := validatePoolValue(item.Adapter, item.Field, item.Value, configs...); err != nil {
 			return nil, err
 		}
@@ -234,7 +237,7 @@ func validatePool(pool Pool, configs ...Config) (map[string]PoolItem, error) {
 		if err := validateUTCTimestamp(item.UpdatedAt, "pool item updatedAt"); err != nil {
 			return nil, err
 		}
-		identity := poolIdentity(item.Adapter, item.Field, item.Value, configs...)
+		identity := poolItemIdentity(item, configs...)
 		if existing, exists := active[identity]; exists {
 			return nil, newError(ErrDuplicatePoolItem, "duplicate pool item", existing+" and "+item.ID)
 		}
@@ -244,13 +247,16 @@ func validatePool(pool Pool, configs ...Config) (map[string]PoolItem, error) {
 
 	ignored := make(map[string]struct{}, len(pool.Ignored))
 	for _, item := range pool.Ignored {
+		if !validResourceSource(item.Source) {
+			return nil, newError(ErrInvalidEnvironment, "invalid ignored pool item source", item.Field)
+		}
 		if err := validatePoolValue(item.Adapter, item.Field, item.Value, configs...); err != nil {
 			return nil, err
 		}
 		if err := validateUTCTimestamp(item.IgnoredAt, "ignored pool item ignoredAt"); err != nil {
 			return nil, err
 		}
-		identity := poolIdentity(item.Adapter, item.Field, item.Value, configs...)
+		identity := ignoredPoolItemIdentity(item, configs...)
 		if _, exists := active[identity]; exists {
 			return nil, newError(ErrDuplicatePoolItem, "pool item cannot be active and ignored", item.Field)
 		}
@@ -311,7 +317,7 @@ func validatePoolValue(adapter AdapterName, field, value string, configs ...Conf
 			return err
 		}
 	}
-	if adapter != AdapterGit && (strings.HasPrefix(field, "connection.") || adapter == AdapterClaude || adapter == AdapterAntigravity) {
+	if _, connection := toolConnectionFieldRole(adapter, field); connection || adapter == AdapterClaude || adapter == AdapterAntigravity {
 		_, err := toolPoolValue(string(adapter), field, value)
 		return err
 	}

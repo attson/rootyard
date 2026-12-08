@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 	"rootyard/internal/projectenv"
@@ -18,6 +19,18 @@ type EnvironmentPoolScanRoot struct {
 	Selected  bool   `json:"selected"`
 	Workspace bool   `json:"workspace"`
 	Available bool   `json:"available"`
+}
+
+func (a *App) GetEnvironmentPoolScanSources() ([]string, error) {
+	cfg, err := a.store.Load()
+	if err != nil {
+		return nil, err
+	}
+	return append([]string{}, cfg.EnvironmentPoolScanSources...), nil
+}
+
+func (a *App) SaveEnvironmentPoolScanSources(sources []string) error {
+	return a.store.SetEnvironmentPoolScanSources(sources)
 }
 
 func (a *App) GetEnvironmentPoolScanRoots() ([]EnvironmentPoolScanRoot, error) {
@@ -203,8 +216,13 @@ func (a *App) StartEnvironmentScan(ruleIDs []string) (string, error) {
 	return a.startEnvironmentScan(projectenv.ScanRequest{RuleIDs: ruleIDs})
 }
 
-func (a *App) StartEnvironmentPoolScan(roots []string, revision string) (string, error) {
-	return a.startEnvironmentScan(projectenv.ScanRequest{RepositoryRoots: roots, CollectPool: true, Revision: revision})
+func (a *App) StartEnvironmentPoolScan(request projectenv.PoolScanRequest) (string, error) {
+	return a.startEnvironmentScan(projectenv.ScanRequest{
+		RepositoryRoots: request.Roots,
+		CollectPool:     true,
+		Revision:        request.Revision,
+		Sources:         request.Sources,
+	})
 }
 
 func (a *App) CancelEnvironmentScan(scanID string) bool {
@@ -241,11 +259,18 @@ func (a *App) startEnvironmentScanJob(scan func(context.Context, func(projectenv
 	}
 	ctx, cancel := context.WithCancel(a.environmentContext())
 	a.environmentScanMu.Lock()
+	if a.factoryResetting {
+		a.environmentScanMu.Unlock()
+		cancel()
+		return "", errors.New("factory reset is in progress")
+	}
 	a.environmentScans[scanID] = cancel
+	a.environmentScanWG.Add(1)
 	a.environmentScanMu.Unlock()
 
 	go func() {
 		defer cancel()
+		defer a.environmentScanWG.Done()
 		result, scanErr := scan(ctx, func(progress projectenv.ScanProgress) {
 			a.environmentEmit("projectenv:scan-progress", map[string]any{
 				"scanId":   scanID,
@@ -262,6 +287,42 @@ func (a *App) startEnvironmentScanJob(scan func(context.Context, func(projectenv
 		a.environmentEmit("projectenv:scan-complete", payload)
 	}()
 	return scanID, nil
+}
+
+func (a *App) beginEnvironmentReset(timeout time.Duration) error {
+	a.environmentScanMu.Lock()
+	if a.factoryResetting {
+		a.environmentScanMu.Unlock()
+		return errors.New("factory reset is already in progress")
+	}
+	a.factoryResetting = true
+	cancels := make([]context.CancelFunc, 0, len(a.environmentScans))
+	for _, cancel := range a.environmentScans {
+		cancels = append(cancels, cancel)
+	}
+	a.environmentScanMu.Unlock()
+
+	for _, cancel := range cancels {
+		cancel()
+	}
+	done := make(chan struct{})
+	go func() {
+		a.environmentScanWG.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return nil
+	case <-time.After(timeout):
+		a.finishEnvironmentReset()
+		return errors.New("cancel environment scans: timed out")
+	}
+}
+
+func (a *App) finishEnvironmentReset() {
+	a.environmentScanMu.Lock()
+	a.factoryResetting = false
+	a.environmentScanMu.Unlock()
 }
 
 func (a *App) cancelEnvironmentScans() {

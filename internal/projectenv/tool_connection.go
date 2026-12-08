@@ -9,15 +9,15 @@ import (
 	"unicode"
 )
 
-// ToolConnection is saved configuration. Its environment snapshot is never
-// written to shell profiles, project .env files, or a client's account keyring.
-type ToolConnection struct {
-	APIKey  string `json:"apiKey,omitempty"`
-	Token   string `json:"token,omitempty"`
-	BaseURL string `json:"baseUrl,omitempty"`
+// toolConnection exists only while validating a ToolConfiguration and building
+// its launch environment. Persisted data keeps the source's real field names.
+type toolConnection struct {
+	APIKey  string
+	Token   string
+	BaseURL string
 }
 
-func validateToolConnection(connection *ToolConnection) error {
+func validateToolConnection(connection *toolConnection) error {
 	if connection == nil {
 		return nil
 	}
@@ -39,7 +39,10 @@ func validateToolConnection(connection *ToolConnection) error {
 }
 
 func toolConnectionEnvironment(tool string, config ToolConfiguration) (map[string]string, error) {
-	connection := config.Connection
+	connection, err := toolConnectionFromSettings(AdapterName(tool), config.Settings)
+	if err != nil {
+		return nil, err
+	}
 	if err := validateToolConnection(connection); err != nil {
 		return nil, err
 	}
@@ -81,6 +84,43 @@ func toolConnectionEnvironment(tool string, config ToolConfiguration) (map[strin
 		return nil, nil
 	}
 	return env, nil
+}
+
+func toolConnectionFromSettings(adapter AdapterName, settings map[string]json.RawMessage) (*toolConnection, error) {
+	connection := &toolConnection{}
+	seen := map[connectionFieldRole]string{}
+	for field, raw := range settings {
+		role, ok := toolConnectionFieldRole(adapter, field)
+		if !ok {
+			continue
+		}
+		var value string
+		if strings.TrimSpace(string(raw)) == "null" || json.Unmarshal(raw, &value) != nil || strings.TrimSpace(value) == "" {
+			return nil, fmt.Errorf("tool connection field %s must be a non-empty string", field)
+		}
+		if previous, duplicate := seen[role]; duplicate && previous != field {
+			return nil, fmt.Errorf("tool connection role %s is selected more than once", role)
+		}
+		seen[role] = field
+		if err := setToolPoolConnectionRole(connection, role, value); err != nil {
+			return nil, err
+		}
+	}
+	if len(seen) == 0 {
+		return nil, nil
+	}
+	return connection, nil
+}
+
+func nativeToolSettings(adapter AdapterName, settings map[string]json.RawMessage) map[string]json.RawMessage {
+	native := make(map[string]json.RawMessage, len(settings))
+	for field, raw := range settings {
+		if _, connection := toolConnectionFieldRole(adapter, field); connection {
+			continue
+		}
+		native[field] = raw
+	}
+	return native
 }
 
 var antigravityPermissionRule = regexp.MustCompile(`^(command|read_file|write_file|read_url|execute_url|mcp|unsandboxed)\(.*\)$`)

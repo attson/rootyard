@@ -47,7 +47,8 @@ irrelevant transport fields must be empty. Environment variables and HTTP header
 validated. Import, planning and application never run a server or probe remote endpoints.
 
 `Preset.tools` maps `codex`, `claude`, or `antigravity` to a `ToolConfiguration`: exact MCP resource IDs
-a JSON settings object, and optional independent connection credentials. Clone/save preserve the complete configuration. Referenced MCP resources
+and a JSON settings object. Connection values are stored only under their real source field names in that
+settings object; there is no separate persisted connection object. Clone/save preserve the complete configuration. Referenced MCP resources
 cannot be deleted. Missing/duplicate references block saving. Existing Settings/Skills resource
 relationships remain available alongside MCP relationships. Each tool tab directly displays MCP
 choices (and Claude settings) without an enable switch. Viewing a tab does not create a tool
@@ -174,12 +175,13 @@ resource identifiers and status only. No estimate is persisted into configuratio
 The Settings pool's **Managed fields** drawer selects built-in fields and registers custom native keys
 for Git, Codex, Claude and Antigravity. Optional `Config.settingFields` stores adapter/key/type/enabled/
 sensitive/custom metadata. Without a saved selection, only Git `user.name`/`user.email` and the three
-AI clients' `connection.apiKey`/`connection.token`/`connection.baseUrl` are enabled. Other built-ins
+AI clients' supported real connection fields are enabled. These include `OPENAI_*`, `ANTHROPIC_*`,
+`GEMINI_*`/`GOOGLE_GEMINI_*` and supported native `auth.*`, `env.*`, `config.*` paths. Other built-ins
 remain available and unchecked by default; explicit saved selections take precedence. Built-in identities, types and
 sensitivity are fixed; enabled selection is editable. Custom values support string, boolean, number and
 JSON, with explicit sensitivity. Git uses valid native section keys, including subsections; AI clients
 use dot-separated object paths. Arrays are values, not indexable path segments. Duplicate, overlapping,
-reserved MCP/connection paths and unsafe JavaScript object keys are rejected. Git section/variable
+reserved MCP paths, built-in overlaps and unsafe JavaScript object keys are rejected. Git section/variable
 aliases cannot create duplicate managed fields.
 Typed browser edits reject numbers that would change when serialized, including unsafe integers,
 decimal precision loss and underflow; invalid number/JSON text stays in the draft. Pool metadata edits
@@ -202,10 +204,12 @@ CLI settings remain user-only. Custom keys never change the files or credential 
 
 Resource Pool → Settings supports Git, Codex, Claude and Antigravity, with all four adapters always
 available in filters. Claude and Antigravity use supported native field names; existing Git/Codex
-FieldIntents remain unchanged. All three AI clients additionally support `connection.apiKey`,
-`connection.token` and `connection.baseUrl`. Strings remain literal strings, booleans use `true`/`false`,
-and structured values are canonical JSON objects so equivalent objects share a resource identity.
-Standalone connection resources must be nonempty and retain connection validation.
+FieldIntents remain unchanged. Connection Settings use the source's real field, such as
+`OPENAI_API_KEY`, `auth.OPENAI_API_KEY`, `env.ANTHROPIC_AUTH_TOKEN` or
+`config.model_providers.<provider>.base_url`. Runtime validation derives the API Key, Token or Base URL
+role from `adapter + field`; that role is neither persisted nor displayed as a second field. Strings remain
+literal strings, booleans use `true`/`false`, and structured values are canonical JSON objects.
+Connection values must be nonempty; API Key and Token are mutually exclusive and Base URLs are HTTP(S).
 
 `ToolConfiguration.poolItemIds` maps fields to exact matching resource IDs. During preview and editing,
 references override cached direct values. Manual edits detach only the edited reference, including
@@ -220,10 +224,30 @@ and applies only to that phase. Claude reads user `settings.json`, directory `.c
 `settings.local.json`; recognized ANTHROPIC connection entries are extracted from its native `env`.
 Antigravity reads only user `~/.gemini/antigravity-cli/settings.json`. Codex reads the root configuration
 and the selected `model_providers[model_provider]` connection fields; user `auth.json` contributes only
-`OPENAI_API_KEY`. Unselected providers, OAuth stores, keychains, process ENV and project `.env` files
-are not scanned. Readers reject symlinks and oversized files; missing sources add no invented values,
-while malformed/unsafe sources produce value-free warnings. Settings publication and discovered
-directory registration use the existing revision-checked additive scan update.
+`OPENAI_API_KEY`. Unselected native providers, OAuth stores, keychains and project `.env` files are not
+scanned. Readers reject symlinks and oversized files; missing sources add no invented values, while
+malformed/unsafe sources produce value-free warnings. Settings publication and discovered directory
+registration use the existing revision-checked additive scan update.
+
+The scan dialog also exposes optional `process-env` and `cc-switch` connection sources. Both are off when
+the launcher preference is absent; starting a scan persists the complete selected source-ID set in
+launcher `config.json`, and reopening the dialog restores it. The Settings scan request carries those
+IDs explicitly and rejects unknown IDs before reading an optional source. Merely opening the dialog,
+changing a control or using the offline `rootyard env` command does not read either source.
+
+`process-env` performs exact lookups only for `OPENAI_API_KEY`, `OPENAI_BASE_URL`,
+`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`, `GEMINI_API_KEY` and
+`GOOGLE_GEMINI_BASE_URL`; it never enumerates the environment. `cc-switch` opens the first existing
+platform-default CC Switch database in SQLite read-only mode, rejects linked paths and unsupported
+provider schemas, and reads connection fields from `claude`, `codex` and `gemini` Provider records.
+Provider types without a matching Rootyard adapter are skipped. Every discovered Setting preserves its
+real field plus a non-secret source `{kind,id,label}`. Identity is
+`source.kind + source.id + adapter + field + canonical value`: rescanning the same source instance retains
+user metadata, while equal values from different ENV/native/Provider instances remain distinct. Legacy
+Settings without source remain isolated by their resource ID; old `connection.*` fields are not migrated.
+Neither source creates Presets, and CC Switch is never written or switched. Missing sources are empty;
+record-level parse or validation failures produce value-free warnings without blocking other records or
+selected sources.
 
 Every pool surface, including scan results, titles and confirmation dialogs, masks connection and
 structured configuration values by default. Explicit reveal is scoped to the current editor; changing
@@ -278,10 +302,10 @@ source invalidates older previews and never mutates native files by itself.
 ### User rule MCP sources
 
 Only the built-in user rule may select MCP independently for Codex, Claude and Antigravity. Each client
-persists its own optional `mcpSources[client]` selection, separate from that client's Settings,
-Connection and pool references. System and directory targets, Directory Rules and Global Defaults do not
+persists its own optional `mcpSources[client]` selection, separate from that client's Settings and pool
+references. System and directory targets, Directory Rules and Global Defaults do not
 accept this field. Saving a source clears only the same client's legacy `mcpServerIds`; an otherwise empty
-inline client is removed, while its Settings, Connection and pool references remain unchanged.
+inline client is removed, while its Settings and pool references remain unchanged.
 
 A missing client entry is the legacy whole-client source and retains incremental merge behavior. Explicit
 `inherit` reads only the current Preset client's MCP IDs and also merges incrementally; without such a
@@ -290,7 +314,7 @@ set: selected native entries retain client extension fields while Rootyard-owned
 replaced, unselected entries are removed, and an empty set removes the client's entire native MCP section.
 `unmanaged` does not add, update or remove MCP, but separately saved client settings can still be applied.
 
-The domain resolver returns Settings/Connection data with legacy MCP IDs removed plus one
+The domain resolver returns Settings data with legacy MCP IDs removed plus one
 `ResolvedMCPSource` containing mode, IDs, source evidence and incremental/exact/unmanaged policy. Tool
 planning, resource relationships, `mcp_in_use` deletion protection and managed Token projection consume
 that single result. `ToolPlan` includes the evidence in its digest and preview; Apply re-resolves the saved
@@ -340,12 +364,13 @@ All inline MCP references participate in deletion protection. The built-in user 
 exception that may separate each client's MCP source from the rest of its inline tool configuration, as
 defined above.
 
-Connection fields are API Key, Token and HTTP(S) Base URL; key and token are mutually exclusive. They
-remain managed metadata and never modify project `.env`, shell profiles or system credential stores.
+The editor presents API Key, Token and HTTP(S) Base URL as runtime roles, while showing and persisting the
+actual client field selected for each role. Key and token are mutually exclusive. These Settings never
+modify project `.env`, shell profiles or system credential stores.
 Codex exports OPENAI_API_KEY / OPENAI_BASE_URL; Claude exports ANTHROPIC_API_KEY or
 ANTHROPIC_AUTH_TOKEN and ANTHROPIC_BASE_URL; Antigravity exports GEMINI_API_KEY /
 GOOGLE_GEMINI_BASE_URL. Antigravity key export requires modelProvider=gemini; custom OAuth token
-activation is unsupported because account tokens belong to its keyring. A stored token blocks preview.
+activation is unsupported because account tokens belong to its keyring.
 ENV snapshots can be copied or merged into Preset launch ENV, replacing that client's prior auth fields
 while preserving other variables. Native Apply never claims to activate process ENV; an ENV-only plan
 has no native Apply action. ToolPlan environment snapshots are digest-bound.
@@ -360,3 +385,7 @@ https://antigravity.google/docs/install/#using-a-gemini-api-key.
 ### 2026-12-08 用户规则 MCP 自定义来源采用精确集合
 
 用户规则把每个客户端的 MCP 来源从整客户端配置中解耦；legacy 与 inherit 保持增量兼容，custom 则以资源池 ID 构成精确集合并允许空集合清空。这样牺牲了 custom 的默认保留行为，以换取可预览、可回滚且不会被未登记原生项稀释的确定配置。
+
+### 2026-12-08 连接设置保留真实字段与来源实例身份
+
+Setting 不再持久化 `connection.*`、`ToolConfiguration.connection` 或 capability 别名，而是保存来源真实字段并仅在运行时推导连接角色；资源身份同时纳入稳定来源实例。该选择以拒绝旧连接字段和允许不同来源保留同值副本为代价，避免第二套字段语义并保留可追溯性。

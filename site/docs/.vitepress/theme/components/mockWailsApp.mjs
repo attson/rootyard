@@ -1,5 +1,6 @@
 import { EventsEmit } from './mockWailsRuntime.mjs'
 import { builtinSettingFields, effectiveSettingFields, settingFieldFor, isCustomSettingKeyValid } from '../../../../../frontend/src/settingFields.js'
+import { connectionFieldRole, toolConnectionEnvironment, toolConnectionFromSettings } from '../../../../../frontend/src/toolConnections.js'
 import { estimateDemoTokens, estimateDemoAvailableTokens } from './mockTokenEstimates.mjs'
 
 const clone = (value) => JSON.parse(JSON.stringify(value))
@@ -304,6 +305,8 @@ export async function SaveAppSettings(settings) {
   demoSettings = { ...demoSettings, ...clone(settings) }
   return clone(demoSettings)
 }
+// Browser demo state is module-local; mock Quit reloads the page after reset.
+export async function FactoryReset() {}
 
 // Environment demo state and tool file contents stay entirely in memory.
 const demoEnvironment = {
@@ -361,6 +364,7 @@ let environmentId = 0
 const environmentScans = new Map()
 const environmentResourceScans = new Set()
 let environmentPoolScanRoots = []
+let environmentPoolScanSources = []
 const environmentBuiltInSkillDiscoveryPaths = ['.agents/skills', '.claude/skills']
 
 function environmentPoolScanRootPath(value) {
@@ -396,6 +400,14 @@ export async function SaveEnvironmentPoolScanRoots(roots) {
     next.push({ path, selected: Boolean(root.selected ?? root.Selected) })
   }
   environmentPoolScanRoots = next
+}
+
+export async function GetEnvironmentPoolScanSources() {
+  return clone(environmentPoolScanSources)
+}
+
+export async function SaveEnvironmentPoolScanSources(sources) {
+  environmentPoolScanSources = [...new Set((sources || []).map((source) => String(source).trim()).filter(Boolean))].sort()
 }
 
 export async function GetEnvironmentSkillDiscoveryPaths() {
@@ -1475,13 +1487,13 @@ const demoScannedToolSettings = [
   { adapter: 'claude', field: 'model', value: 'demo-sonnet' },
   { adapter: 'claude', field: 'alwaysThinkingEnabled', value: 'true' },
   { adapter: 'claude', field: 'env', value: '{"DEMO_MODE":"synthetic"}' },
-  { adapter: 'claude', field: 'connection.token', value: 'synthetic-claude-pool-token' },
+  { adapter: 'claude', field: 'ANTHROPIC_AUTH_TOKEN', value: 'synthetic-claude-pool-token' },
   { adapter: 'antigravity', field: 'modelProvider', value: 'gemini' },
   { adapter: 'antigravity', field: 'notifications', value: 'false' },
   { adapter: 'antigravity', field: 'permissions', value: '{"allow":["read_file(*)"]}' },
-  { adapter: 'antigravity', field: 'connection.apiKey', value: 'synthetic-gemini-pool-key' },
-  { adapter: 'codex', field: 'connection.apiKey', value: 'synthetic-openai-pool-key' },
-  { adapter: 'codex', field: 'connection.baseUrl', value: 'https://api.example.test/v1' },
+  { adapter: 'antigravity', field: 'GEMINI_API_KEY', value: 'synthetic-gemini-pool-key' },
+  { adapter: 'codex', field: 'OPENAI_API_KEY', value: 'synthetic-openai-pool-key' },
+  { adapter: 'codex', field: 'OPENAI_BASE_URL', value: 'https://api.example.test/v1' },
 ]
 const demoToolPoolFields = {
   codex: [],
@@ -1490,7 +1502,7 @@ const demoToolPoolFields = {
 }
 function demoIsToolPoolField(adapter, field) {
   if (adapter !== 'git' && settingFieldFor(demoEnvironment.config.settingFields, adapter, field)?.custom) return true
-  return Object.hasOwn(demoToolPoolFields, adapter) && (demoToolPoolFields[adapter].includes(field) || ['connection.apiKey', 'connection.token', 'connection.baseUrl'].includes(field))
+  return Object.hasOwn(demoToolPoolFields, adapter) && (demoToolPoolFields[adapter].includes(field) || Boolean(connectionFieldRole(adapter, field)))
 }
 function demoPoolTypedValue(item) {
   const definition = settingFieldFor(demoEnvironment.config.settingFields, item.adapter, item.field)
@@ -1519,7 +1531,7 @@ function demoCanonicalPoolValue(item) {
   if (typeof item.value !== 'string' || (!allowsEmpty && !item.value.trim()) || item.value.includes('\0')) throw new Error('invalid_environment: pool value required')
   if (demoIsToolPoolField(item.adapter, item.field)) {
     const value = demoPoolTypedValue(item)
-    if (item.field.startsWith('connection.')) validateDemoToolConnection({ [item.field.slice(11)]: value })
+    if (connectionFieldRole(item.adapter, item.field)) demoToolConnectionFromSettings(item.adapter, { [item.field]: value })
     else validateDemoToolSettings(item.adapter, { [item.field]: value })
     return typeof value === 'object' ? JSON.stringify(demoCanonicalJSON(value)) : item.value
   }
@@ -1533,8 +1545,7 @@ function demoOwnerReferencesPool(owner, id) {
 }
 function demoSetToolPoolValue(configuration, item) {
   const value = demoPoolTypedValue(item)
-  if (item.field.startsWith('connection.')) configuration.connection = { ...configuration.connection, [item.field.slice(11)]: value }
-  else configuration.settings = { ...configuration.settings, [item.field]: value }
+  configuration.settings = { ...configuration.settings, [item.field]: value }
 }
 function demoResolveToolConfiguration(tool, source) {
   const configuration = clone(source)
@@ -1557,25 +1568,13 @@ const demoNativeCustomSettings = new Map()
 function demoToolOwners() {
   return [demoEnvironment.config.defaults, ...demoEnvironment.config.presets, ...demoEnvironment.config.rules, ...demoEnvironment.config.targets]
 }
-function validateDemoToolConnection(connection) {
-  if (!connection) return
-  if (connection.apiKey && connection.token) throw new Error('invalid_environment: select either API key or token')
-  for (const value of Object.values(connection)) {
-    if (typeof value !== 'string' || /[\u0000-\u001f\u007f-\u009f]/u.test(value)) throw new Error('invalid_environment: invalid tool connection')
-  }
-  if (connection.baseUrl) {
-    let url
-    try { url = new URL(connection.baseUrl) } catch { throw new Error('invalid_environment: invalid connection URL') }
-    if (!['http:', 'https:'].includes(url.protocol) || !url.hostname || url.username || url.password) throw new Error('invalid_environment: invalid connection URL')
-  }
-}
 function validateDemoToolConfigurations() {
   for (const owner of demoToolOwners()) {
     for (const [name, config] of Object.entries(owner.tools || {})) {
       if (!['codex', 'claude', 'antigravity'].includes(name)) throw new Error('invalid_environment: unsupported tool')
       const resolved = demoResolveToolConfiguration(name, config)
-      validateDemoToolConnection(resolved.connection)
-      validateDemoToolSettings(name, resolved.settings || {})
+      demoToolConnectionEnvironment(name, resolved)
+      validateDemoToolSettings(name, demoNativeToolSettings(name, resolved.settings || {}))
       const ids = config.mcpServerIds || []
       if (new Set(ids).size !== ids.length || ids.some((id) => !demoEnvironment.config.resources.mcpServers.some((server) => server.id === id))) throw new Error('invalid_environment: missing or duplicate MCP resource')
     }
@@ -1596,19 +1595,21 @@ function demoSavedToolConfiguration(request) {
   return { config: demoResolveToolConfiguration(request.tool, config), presetId }
 }
 function demoToolConnectionEnvironment(tool, config) {
-  const connection = config.connection
-  validateDemoToolConnection(connection)
-  if (!connection) return undefined
-  const names = { codex: ['OPENAI_API_KEY', 'OPENAI_API_KEY', 'OPENAI_BASE_URL'], claude: ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL'], antigravity: ['GEMINI_API_KEY', '', 'GOOGLE_GEMINI_BASE_URL'] }[tool]
-  if (tool === 'antigravity') {
-    if (connection.token) throw new Error('Antigravity CLI model connections do not support an arbitrary token')
-    if (connection.apiKey && config.settings?.modelProvider !== 'gemini') throw new Error('Antigravity CLI API keys require modelProvider to be gemini')
+  try {
+    const { connection } = demoToolConnectionFromSettings(tool, config.settings || {})
+    const environment = toolConnectionEnvironment(tool, connection, config.settings || {})
+    return Object.keys(environment).length ? environment : undefined
+  } catch (error) {
+    if (error.message.startsWith('invalid_environment:')) throw error
+    throw new Error(`invalid_environment: ${error.message}`)
   }
-  const environment = {}
-  for (const [index, key] of ['apiKey', 'token', 'baseUrl'].entries()) {
-    if (connection[key]) environment[names[index]] = connection[key]
-  }
-  return Object.keys(environment).length ? environment : undefined
+}
+function demoToolConnectionFromSettings(tool, settings) {
+  try { return toolConnectionFromSettings(tool, settings) }
+  catch (error) { throw new Error(`invalid_environment: ${error.message}`) }
+}
+function demoNativeToolSettings(tool, settings) {
+  return Object.fromEntries(Object.entries(settings).filter(([field]) => !connectionFieldRole(tool, field)))
 }
 function validateDemoToolSettings(tool, settings) {
   const builtin = {}
@@ -1697,7 +1698,7 @@ export async function PlanEnvironmentTool(request) {
     plan.presetId = presetId
     const environment = demoToolConnectionEnvironment(request.tool, config)
     if (environment) plan.environment = environment
-    const settings = config.settings || {}
+    const settings = demoNativeToolSettings(request.tool, config.settings || {})
     if (request.tool === 'antigravity' && Object.keys(settings).length && paths.length < 2) throw new Error('Antigravity CLI settings support only the current user scope')
     validateDemoToolSettings(request.tool, settings)
     const selected = (config.mcpServerIds || []).map((id) => {

@@ -347,7 +347,8 @@ func TestPoolCompatibilityMethodsUseResourcesSettings(t *testing.T) {
 	if err != nil || len(doc.Config.Resources.Settings) != 0 || len(doc.Config.Resources.IgnoredSettings) != 1 {
 		t.Fatalf("ignore setting = %+v, %v", doc, err)
 	}
-	doc, err = s.RestoreIgnoredPoolItem(ctx, RestoreIgnoredPoolItemRequest{Revision: doc.Revision, Adapter: adapter, Field: field, Value: value})
+	source := doc.Config.Resources.IgnoredSettings[0].Source
+	doc, err = s.RestoreIgnoredPoolItem(ctx, RestoreIgnoredPoolItemRequest{Revision: doc.Revision, Adapter: adapter, Field: field, Value: value, Source: source})
 	if err != nil || len(doc.Config.Resources.Settings) != 1 || len(doc.Config.Resources.IgnoredSettings) != 0 {
 		t.Fatalf("restore setting = %+v, %v", doc, err)
 	}

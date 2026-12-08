@@ -194,8 +194,8 @@ func TestServiceSavePresetUpsertsConcreteRequestValuesAsReferences(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(updated.Config.Resources.Settings) != 2 {
-		t.Fatalf("duplicate concrete request created pool items: %+v", updated.Config.Resources.Settings)
+	if len(updated.Config.Resources.Settings) != 3 {
+		t.Fatalf("manual source instance was not preserved: %+v", updated.Config.Resources.Settings)
 	}
 }
 
@@ -228,7 +228,7 @@ func TestServiceSavePresetConcreteValueRestoresIgnoredIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(saved.Config.Resources.Settings) != 1 || len(saved.Config.Resources.IgnoredSettings) != 0 || saved.Config.Presets[0].Git["user.email"].PoolItemID == "" {
+	if len(saved.Config.Resources.Settings) != 1 || len(saved.Config.Resources.IgnoredSettings) != 1 || saved.Config.Presets[0].Git["user.email"].PoolItemID == "" {
 		t.Fatalf("config = %+v", saved.Config)
 	}
 }
@@ -266,6 +266,7 @@ func TestServicePoolLifecycleAndIgnoreRestore(t *testing.T) {
 		Adapter:  AdapterGit,
 		Field:    "user.email",
 		Value:    "dev@example.com",
+		Source:   ignored.Config.Resources.IgnoredSettings[0].Source,
 		Name:     "Restored email",
 	})
 	if err != nil {
@@ -293,19 +294,20 @@ func TestServicePoolEditDeleteAndDuplicateProtection(t *testing.T) {
 		t.Fatal(err)
 	}
 	item := created.Config.Resources.Settings[0]
-	if _, err := service.SavePoolItem(ctx, SavePoolItemRequest{
+	duplicate, err := service.SavePoolItem(ctx, SavePoolItemRequest{
 		Revision: created.Revision,
 		Adapter:  adapterPointer(AdapterCodex),
 		Field:    stringPointer("model"),
 		Value:    stringPointer("gpt-6"),
-	}); !IsCode(err, ErrDuplicatePoolItem) {
-		t.Fatalf("duplicate err = %v", err)
+	})
+	if err != nil || len(duplicate.Config.Resources.Settings) != 2 {
+		t.Fatalf("distinct manual source err=%v items=%+v", err, duplicate.Config.Resources.Settings)
 	}
 	service.now = func() time.Time {
 		return time.Date(2026, 11, 28, 10, 0, 0, 0, time.UTC)
 	}
 	edited, err := service.SavePoolItem(ctx, SavePoolItemRequest{
-		Revision: created.Revision,
+		Revision: duplicate.Revision,
 		ID:       item.ID,
 		Value:    stringPointer("gpt-6-mini"),
 		Name:     stringPointer("Fast model"),
@@ -321,7 +323,7 @@ func TestServicePoolEditDeleteAndDuplicateProtection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(deleted.Config.Resources.Settings) != 0 {
+	if len(deleted.Config.Resources.Settings) != 1 {
 		t.Fatalf("items = %+v", deleted.Config.Resources.Settings)
 	}
 }
@@ -386,10 +388,7 @@ func TestServiceReplacePoolItemMigratesConfirmedReferencesAtomically(t *testing.
 		t.Fatal(err)
 	}
 	secondName := "Second"
-	doc, err = service.SavePreset(ctx, SavePresetRequest{
-		Revision: doc.Revision, Name: &secondName,
-		Git: FieldMap{"user.email": {Mode: ModeSet, Value: "old@example.com"}},
-	})
+	doc, err = service.ClonePreset(ctx, ClonePresetRequest{Revision: doc.Revision, ID: doc.Config.Presets[0].ID, Name: secondName})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -433,13 +432,13 @@ func TestServiceReplacePoolItemMigratesConfirmedReferencesAtomically(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(finished.Config.Resources.Settings) != 1 || finished.Config.Resources.Settings[0].ID != targetID {
+	if len(finished.Config.Resources.Settings) != 2 {
 		t.Fatalf("items = %+v", finished.Config.Resources.Settings)
 	}
-	for _, preset := range finished.Config.Presets {
-		if preset.Git["user.email"].PoolItemID != targetID {
-			t.Fatalf("preset = %+v", preset)
-		}
+	firstTarget := finished.Config.Presets[0].Git["user.email"].PoolItemID
+	secondTarget := finished.Config.Presets[1].Git["user.email"].PoolItemID
+	if firstTarget != targetID || secondTarget == source.ID || secondTarget == targetID {
+		t.Fatalf("distinct replacement sources were merged: %+v", finished.Config.Presets)
 	}
 }
 

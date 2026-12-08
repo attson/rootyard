@@ -72,6 +72,8 @@ export function DownloadContainerFile(arg1:string,arg2:string):Promise<main.Cont
 
 export function EstimateEnvironmentTokens(arg1:projectenv.TokenEstimateRequest):Promise<projectenv.TokenEstimateResult>;
 
+export function FactoryReset():Promise<void>;
+
 export function FollowComposeLogs(arg1:string,arg2:string):Promise<void>;
 
 export function FollowContainerLogs(arg1:string):Promise<void>;
@@ -81,6 +83,8 @@ export function GetAppSettings():Promise<main.AppSettings>;
 export function GetEnvironmentDocument():Promise<projectenv.Document>;
 
 export function GetEnvironmentPoolScanRoots():Promise<Array<main.EnvironmentPoolScanRoot>>;
+
+export function GetEnvironmentPoolScanSources():Promise<Array<string>>;
 
 export function GetEnvironmentSkillDiscoveryPaths():Promise<projectenv.SkillDiscoveryPathsView>;
 
@@ -210,6 +214,8 @@ export function SaveEnvironmentPoolItem(arg1:projectenv.SavePoolItemRequest):Pro
 
 export function SaveEnvironmentPoolScanRoots(arg1:Array<main.EnvironmentPoolScanRoot>):Promise<void>;
 
+export function SaveEnvironmentPoolScanSources(arg1:Array<string>):Promise<void>;
+
 export function SaveEnvironmentPreset(arg1:projectenv.SavePresetRequest):Promise<projectenv.Document>;
 
 export function SaveEnvironmentRule(arg1:projectenv.SaveRuleRequest):Promise<projectenv.Document>;
@@ -232,7 +238,7 @@ export function SetWorkspaces(arg1:Array<string>):Promise<void>;
 
 export function StartContainer(arg1:string):Promise<void>;
 
-export function StartEnvironmentPoolScan(arg1:Array<string>,arg2:string):Promise<string>;
+export function StartEnvironmentPoolScan(arg1:projectenv.PoolScanRequest):Promise<string>;
 
 export function StartEnvironmentResourceScan(arg1:projectenv.ResourceScanRequest):Promise<string>;
 

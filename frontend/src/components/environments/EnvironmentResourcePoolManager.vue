@@ -17,6 +17,8 @@ const props = defineProps({
   estimateTokens: { type: Function, default: null },
   loadScanRoots: { type: Function, required: true },
   saveScanRoots: { type: Function, required: true },
+  loadScanSources: { type: Function, default: async () => [] },
+  saveScanSources: { type: Function, default: async () => undefined },
   loadSkillDiscoveryPaths: { type: Function, required: true },
   saveSkillDiscoveryPaths: { type: Function, required: true },
   deleteScanRoot: { type: Function, required: true },
@@ -182,7 +184,7 @@ function togglePackage(id) {
     <p v-if="scanError" class="resource-error" role="alert">{{ scanError }}</p>
     <p v-if="settingsScanError" class="resource-error" role="alert">{{ t('environments.resources.scanErrors.setting', { message: settingsScanError }) }}</p>
     <p v-if="skillScanError" class="resource-error" role="alert">{{ t('environments.resources.scanErrors.skill', { message: skillScanError }) }}</p>
-    <EnvironmentPoolManager v-show="kind === 'setting'" v-bind="$attrs" :document="document" :scanning="scanning" :start-scan="startScan" :open-scan="openScan" :load-scan-roots="loadScanRoots" :save-scan-roots="saveScanRoots" :delete-scan-root="deleteScanRoot" :pick-scan-root="pickScanRoot" />
+    <EnvironmentPoolManager v-show="kind === 'setting'" v-bind="$attrs" :document="document" :scanning="scanning" :start-scan="startScan" :open-scan="openScan" :load-scan-roots="loadScanRoots" :save-scan-roots="saveScanRoots" :load-scan-sources="loadScanSources" :save-scan-sources="saveScanSources" :delete-scan-root="deleteScanRoot" :pick-scan-root="pickScanRoot" />
     <EnvironmentMCPManager v-if="kind === 'mcpServer'" :document="document" :scanning="scanning" class="resource-mcp" @saved="emit('saved', $event)" @scan="openScan" />
     <div v-if="kind === 'skill'" class="resource-skills">
       <div class="resource-toolbar">
@@ -236,7 +238,7 @@ function togglePackage(id) {
         <p v-if="errorMessage" class="resource-error" role="alert">{{ errorMessage }}</p>
       </div>
     </div>
-    <EnvironmentPoolScanDialog :setting-fields="document.config.settingFields" :open="scanOpen" resource-mode :run-started="scanStarted" :targets="document.config.targets" :settings="document.config.resources.settings" :scanning="scanning" :phases="scanPhases" :progress="scanProgress" :settings-result="settingsScanResult" :skill-result="resourceScanResult" :settings-error="settingsScanError" :skill-error="skillScanError" :load-roots="loadScanRoots" :save-roots="saveScanRoots" :delete-root="deleteScanRoot" :pick-directory="pickScanRoot" :load-skill-discovery-paths="loadSkillDiscoveryPaths" :save-skill-discovery-paths="saveSkillDiscoveryPaths" @scan="scan" @close="closeScan" />
+    <EnvironmentPoolScanDialog :setting-fields="document.config.settingFields" :open="scanOpen" resource-mode :run-started="scanStarted" :targets="document.config.targets" :settings="document.config.resources.settings" :scanning="scanning" :phases="scanPhases" :progress="scanProgress" :settings-result="settingsScanResult" :skill-result="resourceScanResult" :settings-error="settingsScanError" :skill-error="skillScanError" :load-roots="loadScanRoots" :save-roots="saveScanRoots" :load-sources="loadScanSources" :save-sources="saveScanSources" :delete-root="deleteScanRoot" :pick-directory="pickScanRoot" :load-skill-discovery-paths="loadSkillDiscoveryPaths" :save-skill-discovery-paths="saveSkillDiscoveryPaths" @scan="scan" @close="closeScan" />
     <EnvironmentSkillDrawer v-if="kind === 'skill' && selected" :skill="selected" :token-state="tokenStates[selected.id]" :retry-tokens="loadTokenEstimates" :skill-package="selectedPackage" :usage="selected.usage" :read-skill-file="readSkillFile" :open-skill-artifact="openSkillArtifact" @close="selectedID = ''" />
   </section>
 </template>

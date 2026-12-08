@@ -2,14 +2,13 @@
 import { computed, getCurrentInstance, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppButton from '../ui/AppButton.vue'
-import { environmentTools, toolNames, toolDraft, toolConfigurationFromDraft, commonToolSettings, toolConnectionEnvironment, visibleSettingFields, settingFieldFor, parseTypedSettingValue } from '../../toolPresetUi.js'
+import { environmentTools, toolNames, toolDraft, toolConfigurationFromDraft, commonToolSettings, canonicalConnectionField, connectionFieldRole, isToolConnectionField, toolConnectionEnvironment, toolConnectionRoles, visibleSettingFields, parseTypedSettingValue } from '../../toolPresetUi.js'
 
 const props = defineProps({ settingFields: { type: Array, default: undefined }, modelValue: { type: Object, default: () => ({}) }, servers: { type: Array, default: () => [] }, poolItems: { type: Array, default: () => [] }, fixedTool: { type: String, default: '' }, launchEnvEnabled: Boolean, connectionActionLabel: { type: String, default: 'useLaunchEnv' }, showMcp: { type: Boolean, default: true } })
 const emit = defineEmits(['update:modelValue', 'validity', 'connection-env'])
 const { t } = useI18n()
 const instanceID = getCurrentInstance().uid
 const settingValues = new Map()
-const connectionFields = ['apiKey', 'token', 'baseUrl']
 const selectedTool = ref('claude')
 const tool = computed({ get: () => props.fixedTool || selectedTool.value, set: (name) => { selectedTool.value = name } })
 const drafts = ref({})
@@ -19,8 +18,8 @@ const invalidFields = ref({})
 const error = computed(() => !configuration() || Object.keys(invalidFields.value).some((key) => key.startsWith(`${tool.value}:`)))
 const errorCode = computed(() => { if (error.value && Object.keys(invalidFields.value).some((key) => key.startsWith(`${tool.value}:`))) return 'settings'; try { toolConfigurationFromDraft(draft.value); return '' } catch (cause) { return cause.message } })
 const settings = computed(() => { try { const value = JSON.parse(draft.value.settingsText); return value && typeof value === 'object' && !Array.isArray(value) ? value : null } catch { return null } })
-const editableFields = computed(() => visibleSettingFields(props.settingFields, tool.value, { ...settings.value, ...draft.value?.poolItemIds }).filter((field) => !field.key.startsWith('connection.') && (tool.value !== 'codex' || field.custom)).map((field) => ({ ...field, ...(commonToolSettings[tool.value]?.find((entry) => entry.key === field.key) || {}), boolean: field.type === 'boolean' })))
-const visibleConnectionFields = computed(() => connectionFields.filter((key) => settingFieldFor(props.settingFields, tool.value, `connection.${key}`)?.enabled || draft.value?.connection[key] || draft.value?.poolItemIds[`connection.${key}`]))
+const editableFields = computed(() => visibleSettingFields(props.settingFields, tool.value, { ...settings.value, ...draft.value?.poolItemIds }).filter((field) => !isToolConnectionField(tool.value, field.key) && (tool.value !== 'codex' || field.custom)).map((field) => ({ ...field, ...(commonToolSettings[tool.value]?.find((entry) => entry.key === field.key) || {}), boolean: field.type === 'boolean' })))
+const visibleConnectionFields = computed(() => toolConnectionRoles(tool.value))
 function fieldLabel(field) { return field.custom || !commonToolSettings[tool.value]?.some((entry) => entry.key === field.key) ? field.key : t(`environmentTools.fields.${field.key}`) }
 function setTypedSetting(field, text) {
   const key = `${tool.value}:${field.key}`
@@ -31,6 +30,20 @@ function setTypedSetting(field, text) {
 function settingText(field) { const invalid = invalidFields.value[`${tool.value}:${field.key}`]; if (invalid != null) return invalid; return field.type === 'json' ? JSON.stringify(settings.value?.[field.key], null, 2) : settings.value?.[field.key] }
 function poolOptions(field) { return props.poolItems.filter((item) => item.adapter === tool.value && item.field === field.key) }
 function selectPoolItem(field, id) { if (!configuration()) return; const item = poolOptions(field).find((item) => item.id === id); if (!item) return; const next = toolDraft({ ...configuration(), poolItemIds: { ...draft.value.poolItemIds, [field.key]: id } }, props.poolItems, props.settingFields, tool.value); drafts.value[tool.value] = next; delete invalidFields.value[`${tool.value}:${field.key}`]; update() }
+function connectionPoolOptions(role) { return props.poolItems.filter((item) => item.adapter === tool.value && connectionFieldRole(tool.value, item.field) === role) }
+function selectedConnectionPoolID(role) { const field = draft.value.connectionFieldNames?.[role]; return field ? draft.value.poolItemIds[field] || '' : '' }
+function selectConnectionPoolItem(role, id) {
+  const item = connectionPoolOptions(role).find((entry) => entry.id === id)
+  if (!item) return
+  for (const field of Object.keys(draft.value.poolItemIds)) if (connectionFieldRole(tool.value, field) === role || (role === 'apiKey' && connectionFieldRole(tool.value, field) === 'token') || (role === 'token' && connectionFieldRole(tool.value, field) === 'apiKey')) delete draft.value.poolItemIds[field]
+  if (role === 'apiKey') delete draft.value.connection.token
+  if (role === 'token') delete draft.value.connection.apiKey
+  draft.value.connection[role] = item.value
+  draft.value.connectionFieldNames[role] = item.field
+  draft.value.poolItemIds[item.field] = item.id
+  update()
+}
+function connectionFieldName(role) { return draft.value.connectionFieldNames?.[role] || canonicalConnectionField(tool.value, role) }
 const showCredentials = ref(false)
 const sensitiveNativeSettings = computed(() => editableFields.value.some((field) => field.sensitive && (!settings.value || Object.hasOwn(settings.value, field.key) || draft.value?.poolItemIds[field.key])))
 const connectionResult = computed(() => {
@@ -103,13 +116,15 @@ function updateAdvancedSettings() {
   try { parseTypedSettingValue({ type: 'json' }, draft.value.settingsText) } catch { invalidFields.value[`${tool.value}:$advanced`] = draft.value.settingsText; reportValidity(); return }
   for (const key of Object.keys(invalidFields.value)) if (key.startsWith(`${tool.value}:`)) delete invalidFields.value[key]
   if (settings.value) for (const [field, original] of Object.entries(draft.value.referenceValues)) {
-    if (!field.startsWith('connection.') && JSON.stringify(settings.value[field]) !== original) delete draft.value.poolItemIds[field]
+		if (!isToolConnectionField(tool.value, field) && JSON.stringify(settings.value[field]) !== original) delete draft.value.poolItemIds[field]
   }
   update()
 }
 function updateConnection(field) {
-  delete draft.value.poolItemIds[`connection.${field}`]
-  draft.value.connectionManaged = true
+	for (const key of Object.keys(draft.value.poolItemIds)) if (connectionFieldRole(tool.value, key) === field) delete draft.value.poolItemIds[key]
+	draft.value.connectionFieldNames[field] = canonicalConnectionField(tool.value, field)
+	if (field === 'apiKey' && draft.value.connection.apiKey) { delete draft.value.connection.token; for (const key of Object.keys(draft.value.poolItemIds)) if (connectionFieldRole(tool.value, key) === 'token') delete draft.value.poolItemIds[key] }
+	if (field === 'token' && draft.value.connection.token) { delete draft.value.connection.apiKey; for (const key of Object.keys(draft.value.poolItemIds)) if (connectionFieldRole(tool.value, key) === 'apiKey') delete draft.value.poolItemIds[key] }
   if (tool.value === 'antigravity' && draft.value.connection.apiKey && settings.value) {
     if (settings.value.modelProvider !== 'gemini') delete draft.value.poolItemIds.modelProvider
     draft.value.settingsText = JSON.stringify({ ...settings.value, modelProvider: 'gemini' }, null, 2)
@@ -149,8 +164,8 @@ function exportConnection() {
       <div class="connection-heading"><h4>{{ t('environmentTools.connection') }}</h4><AppButton size="sm" @click="showCredentials = !showCredentials">{{ t(showCredentials ? 'environmentTools.hideCredentials' : 'environmentTools.showCredentials') }}</AppButton></div>
       <div class="connection-rows">
         <div v-for="field in visibleConnectionFields" :key="field" class="environment-field-row without-mode">
-          <label :for="`tool-connection-${instanceID}-${tool}-${field}`" class="environment-field-key"><span>{{ t(`environmentTools.${field}`) }}</span><code>{{ field }}</code></label>
-          <input :id="`tool-connection-${instanceID}-${tool}-${field}`" v-model="draft.connection[field]" class="environment-field-value" :type="showCredentials ? field === 'baseUrl' ? 'url' : 'text' : 'password'" :autocomplete="field === 'baseUrl' ? 'off' : 'new-password'" spellcheck="false" :aria-label="t(`environmentTools.${field}`)" @input="updateConnection(field)" />
+		  <label :for="`tool-connection-${instanceID}-${tool}-${field}`" class="environment-field-key"><span>{{ t(`environmentTools.${field}`) }}</span><code>{{ connectionFieldName(field) }}</code></label>
+		  <div class="setting-value-control"><input :id="`tool-connection-${instanceID}-${tool}-${field}`" v-model="draft.connection[field]" class="environment-field-value" :type="showCredentials ? field === 'baseUrl' ? 'url' : 'text' : 'password'" :autocomplete="field === 'baseUrl' ? 'off' : 'new-password'" spellcheck="false" :aria-label="t(`environmentTools.${field}`)" @input="updateConnection(field)" /><select v-if="connectionPoolOptions(field).length" :value="selectedConnectionPoolID(field)" :aria-label="t('environments.pool.references.select', { field: t(`environmentTools.${field}`) })" @change="selectConnectionPoolItem(field, $event.target.value)"><option value="">{{ t('environments.pool.references.selectPlaceholder') }}</option><option v-for="item in connectionPoolOptions(field)" :key="item.id" :value="item.id">{{ item.field }} · {{ item.source?.label || item.name || '••••' }}</option></select></div>
         </div>
       </div>
       <p class="muted">{{ t('environmentTools.connectionHint') }}</p>

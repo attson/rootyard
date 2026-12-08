@@ -65,9 +65,16 @@ type DeleteRuleRequest struct {
 type ScanRequest struct {
 	RuleIDs         []string `json:"ruleIds,omitempty"`
 	RepositoryRoots []string `json:"repositoryRoots,omitempty"`
+	Sources         []string `json:"sources,omitempty"`
 	AutoOnly        bool     `json:"autoOnly,omitempty"`
 	CollectPool     bool     `json:"collectPool,omitempty"`
 	Revision        string   `json:"revision,omitempty"`
+}
+
+type PoolScanRequest struct {
+	Roots    []string `json:"roots,omitempty"`
+	Revision string   `json:"revision"`
+	Sources  []string `json:"sources,omitempty"`
 }
 
 type ResolveRequest struct {
@@ -95,6 +102,8 @@ type Service struct {
 	adapterByName       map[string]Adapter
 	idGenerator         func(string) (string, error)
 	now                 func() time.Time
+	lookupEnv           func(string) (string, bool)
+	ccSwitchDBPaths     func() []string
 	skillPackageCatalog func(context.Context) ([]recognizedSkillPackage, []Issue)
 
 	toolMu              sync.Mutex
@@ -109,12 +118,14 @@ func NewService(configPath string, adapters ...Adapter) *Service {
 		byName[adapter.Name()] = adapter
 	}
 	service := &Service{
-		store:         NewStore(configPath),
-		state:         NewStateStore(configPath),
-		adapters:      append([]Adapter(nil), adapters...),
-		adapterByName: byName,
-		idGenerator:   generateOpaqueID,
-		now:           time.Now,
+		store:           NewStore(configPath),
+		state:           NewStateStore(configPath),
+		adapters:        append([]Adapter(nil), adapters...),
+		adapterByName:   byName,
+		idGenerator:     generateOpaqueID,
+		now:             time.Now,
+		lookupEnv:       os.LookupEnv,
+		ccSwitchDBPaths: defaultCCSwitchDBPaths,
 	}
 	service.skillPackageCatalog = func(ctx context.Context) ([]recognizedSkillPackage, []Issue) {
 		lockPath := filepath.Join(filepath.Dir(service.store.targetPaths.UserSkills), ".skill-lock.json")
@@ -259,6 +270,11 @@ func (s *Service) DeleteRule(ctx context.Context, request DeleteRuleRequest) (Do
 }
 
 func (s *Service) Scan(ctx context.Context, request ScanRequest, emit func(ScanProgress)) (ScanResult, error) {
+	if request.CollectPool {
+		if err := validatePoolScanSources(request.Sources); err != nil {
+			return ScanResult{}, err
+		}
+	}
 	doc, err := s.store.Load(ctx)
 	if err != nil {
 		return ScanResult{}, err
@@ -270,8 +286,10 @@ func (s *Service) Scan(ctx context.Context, request ScanRequest, emit func(ScanP
 		}
 		poolCandidates, warnings := s.collectPoolCandidates(ctx, result.Repositories, doc.Config)
 		nativeCandidates, nativeWarnings, nativePaths := s.collectNativeToolPoolCandidates(ctx, doc.Config, result.Repositories, request.RepositoryRoots)
-		poolCandidates = filterManagedPoolCandidates(doc.Config, deduplicatePoolCandidates(append(poolCandidates, nativeCandidates...)))
+		sourceCandidates, sourceWarnings := s.collectSelectedPoolSources(ctx, doc.Config, request.Sources)
+		poolCandidates = filterManagedPoolCandidates(doc.Config, deduplicatePoolCandidates(append(append(poolCandidates, nativeCandidates...), sourceCandidates...)))
 		warnings = append(warnings, nativeWarnings...)
+		warnings = append(warnings, sourceWarnings...)
 		result.Warnings = append(result.Warnings, warnings...)
 		if ctx.Err() != nil {
 			result.Canceled = true
@@ -525,20 +543,17 @@ func (s *Service) upsertPoolValue(cfg *Config, adapter AdapterName, field, value
 		return "", err
 	}
 	value = canonical
-	identity := poolIdentity(adapter, field, value)
-	for _, item := range cfg.Resources.Settings {
-		if poolIdentity(item.Adapter, item.Field, item.Value) == identity {
-			return item.ID, nil
-		}
-	}
 	id, err := s.idGenerator("pool_")
 	if err != nil {
 		return "", err
 	}
+	source := ResourceSource{Kind: ResourceSourceManual, ID: id, Label: "Manual"}
+	identity := poolResourceIdentity(source, adapter, field, value, *cfg)
 	timestamp := s.now().UTC().Format(time.RFC3339Nano)
 	cfg.Resources.IgnoredSettings = removeIgnoredIdentity(cfg.Resources.IgnoredSettings, identity)
 	cfg.Resources.Settings = append(cfg.Resources.Settings, PoolItem{
 		ID: id, Adapter: adapter, Field: field, Value: value,
+		Source:    source,
 		CreatedAt: timestamp, UpdatedAt: timestamp,
 	})
 	return id, nil

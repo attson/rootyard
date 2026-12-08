@@ -289,7 +289,7 @@ func estimateTargetConfiguration(cfg Config, target ManagedTarget) (TargetTokenE
 				return estimate, nil, err
 			}
 			configuration = resolvedSettings
-			configured = len(configuration.Settings) > 0 || configuration.Connection != nil || len(configuration.PoolItemIDs) > 0
+			configured = len(configuration.Settings) > 0 || len(configuration.PoolItemIDs) > 0
 			mcpIDs = nil
 			if source.Managed {
 				mcpIDs = append(mcpIDs, source.ResourceIDs...)

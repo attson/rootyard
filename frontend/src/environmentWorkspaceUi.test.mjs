@@ -59,7 +59,7 @@ test('repository scans stay read-only while pool import remains explicit', async
 
   assert.match(repositoryScan, /StartEnvironmentScan\(ruleIDs\)/)
   assert.doesNotMatch(repositoryScan, /StartEnvironmentPoolScan|CollectPool/)
-  assert.match(poolScan, /StartEnvironmentPoolScan\(roots, document\.value\.revision\)/)
+  assert.match(poolScan, /StartEnvironmentPoolScan\(\{ roots, revision: document\.value\.revision, sources \}\)/)
   assert.match(workspace, /GetEnvironmentPoolScanRoots/)
   assert.match(workspace, /SaveEnvironmentPoolScanRoots/)
   assert.match(workspace, /DeleteEnvironmentPoolScanRoot/)
@@ -112,6 +112,8 @@ async function mountResourceWorkspace(overrides = {}, { realResourcePool = false
     CancelEnvironmentScan: () => true,
     GetEnvironmentPoolScanRoots: async () => [{ path: '/retry-root', available: true, selected: true }],
     SaveEnvironmentPoolScanRoots: async () => {},
+    GetEnvironmentPoolScanSources: async () => [],
+    SaveEnvironmentPoolScanSources: async () => {},
     GetEnvironmentSkillDiscoveryPaths: async () => ({ revision: 'rev-1', builtInPaths: ['.agents/skills', '.claude/skills'], customPaths: [] }),
     ...overrides,
   }
@@ -177,8 +179,8 @@ test('workspace skill scans publish pending candidates and accept authoritative 
     assert.equal(host.state.document.config.targets[0].path, '/new')
     assert.match(host.visibleText(), /Registered Review/)
     assert.deepEqual(applies, [])
-    await host.state.startPoolScan(['/settings'])
-    assert.deepEqual(poolScans, [[['/settings'], 'registered']])
+    await host.state.startPoolScan({ roots: ['/settings'], sources: ['process-env'] })
+    assert.deepEqual(poolScans, [[{ roots: ['/settings'], revision: 'registered', sources: ['process-env'] }]])
     assert.equal(requests.length, 1)
   } finally { host.unmount() }
 })
@@ -196,7 +198,7 @@ test('unified resource scan runs settings before Skills with the refreshed revis
   try {
     await host.state.startUnifiedResourceScan(scope)
     assert.deepEqual(host.state.scanPhases, { setting: 'running', skill: 'pending' })
-    assert.deepEqual(poolScans, [[['/workspace'], 'rev-1']])
+    assert.deepEqual(poolScans, [[{ roots: ['/workspace'], revision: 'rev-1', sources: [] }]])
     assert.deepEqual(resourceScans, [])
     revision = 'rev-2'
     const poolImport = { addedItemIds: ['pool-new'], existing: 2 }
@@ -230,7 +232,7 @@ test('skill discovery path save updates the document before a unified resource s
     assert.deepEqual(host.state.document.config.skillDiscoveryPaths, ['tools/agent-skills'])
 
     await host.state.startUnifiedResourceScan({ roots: ['/workspace'], targetIds: [], maxDepth: 3 })
-    assert.deepEqual(poolScans, [[['/workspace'], 'rev-2']])
+    assert.deepEqual(poolScans, [[{ roots: ['/workspace'], revision: 'rev-2', sources: [] }]])
   } finally { host.unmount() }
 })
 
@@ -311,7 +313,7 @@ for (const protocol of ['resources', 'pool']) {
     const { host, events, vue, i18n } = await mountResourceWorkspace({
       GetEnvironmentDocument: async () => ({ revision, config: {} }),
       StartEnvironmentResourceScan: async (request) => { calls.push(request); return `scan-${calls.length}` },
-      StartEnvironmentPoolScan: async (roots, revision) => { calls.push({ roots, revision }); return `scan-${calls.length}` },
+      StartEnvironmentPoolScan: async (request) => { calls.push(request); return `scan-${calls.length}` },
     }, { realResourcePool: true })
     const flush = async () => { for (let i = 0; i < 12; i++) await vue.nextTick() }
     const navigate = async (label) => { host.find((e) => e.type === 'button' && e.props['aria-label'] === label).props.onClick(); await flush() }
@@ -320,7 +322,7 @@ for (const protocol of ['resources', 'pool']) {
       if (protocol === 'resources') {
         await navigate('Skills')
         await host.state.startResourceScan({ includeUser: true, roots: [], targetIds: [], maxDepth: 3 })
-      } else await host.state.startPoolScan(['/retry-root'])
+      } else await host.state.startPoolScan({ roots: ['/retry-root'], sources: [] })
       revision = 'refreshed'
       await events.get('projectenv:scan-complete')({ scanId: 'scan-1', error: 'environment_stale' })
       await flush()

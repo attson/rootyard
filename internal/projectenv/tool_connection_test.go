@@ -11,30 +11,51 @@ import (
 
 func saveConnectionTool(t *testing.T, s *Service, doc Document, tool string, connection map[string]string, settings map[string]json.RawMessage) Document {
 	t.Helper()
+	settings = cloneRawSettings(settings)
+	fields := map[string]map[string]string{
+		"codex":       {"apiKey": "OPENAI_API_KEY", "token": "config.experimental_bearer_token", "baseUrl": "OPENAI_BASE_URL"},
+		"claude":      {"apiKey": "ANTHROPIC_API_KEY", "token": "ANTHROPIC_AUTH_TOKEN", "baseUrl": "ANTHROPIC_BASE_URL"},
+		"antigravity": {"apiKey": "GEMINI_API_KEY", "baseUrl": "GOOGLE_GEMINI_BASE_URL"},
+	}
+	for role, value := range connection {
+		field := fields[tool][role]
+		if field == "" {
+			field = role
+		}
+		settings[field], _ = json.Marshal(value)
+	}
 	var req SavePresetRequest
-	decodeToolRequest(t, map[string]any{"revision": doc.Revision, "id": doc.Config.Presets[0].ID, "tools": map[string]any{tool: map[string]any{"connection": connection, "settings": settings}}}, &req)
+	decodeToolRequest(t, map[string]any{"revision": doc.Revision, "id": doc.Config.Presets[0].ID, "tools": map[string]any{tool: map[string]any{"settings": settings}}}, &req)
 	result, err := s.SavePreset(context.Background(), req)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return result
 }
+
+func cloneRawSettings(settings map[string]json.RawMessage) map[string]json.RawMessage {
+	result := map[string]json.RawMessage{}
+	for key, raw := range settings {
+		result[key] = append(json.RawMessage(nil), raw...)
+	}
+	return result
+}
 func TestToolConnectionEnvironmentOnlyExactPlan(t *testing.T) {
-	for _, tc := range []struct{ tool, field, key string }{{"codex", "apiKey", "OPENAI_API_KEY"}, {"codex", "token", "OPENAI_API_KEY"}, {"claude", "apiKey", "ANTHROPIC_API_KEY"}, {"claude", "token", "ANTHROPIC_AUTH_TOKEN"}} {
+	for _, tc := range []struct{ tool, field, savedField, key string }{{"codex", "apiKey", "OPENAI_API_KEY", "OPENAI_API_KEY"}, {"codex", "token", "config.experimental_bearer_token", "OPENAI_API_KEY"}, {"claude", "apiKey", "ANTHROPIC_API_KEY", "ANTHROPIC_API_KEY"}, {"claude", "token", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_AUTH_TOKEN"}} {
 		t.Run(tc.tool+tc.field, func(t *testing.T) {
 			s, doc, target := toolFixture(t, tc.tool)
 			ctx := context.Background()
 			doc = saveConnectionTool(t, s, doc, tc.tool, map[string]string{tc.field: "private-value", "baseUrl": "https://gateway.example/v1"}, nil)
 			saved := toolJSON(t, doc.Config.Presets[0].Tools[tc.tool])
-			if !strings.Contains(string(saved["connection"]), "private-value") {
-				t.Fatal("connection not persisted")
+			if _, exists := saved["connection"]; exists || !strings.Contains(string(saved["settings"]), tc.savedField) {
+				t.Fatalf("real connection field not persisted: %s", saved)
 			}
 			cloned, err := s.ClonePreset(ctx, ClonePresetRequest{Revision: doc.Revision, ID: doc.Config.Presets[0].ID, Name: "connection clone"})
 			if err != nil {
 				t.Fatal(err)
 			}
 			doc = cloned
-			if string(toolJSON(t, doc.Config.Presets[1].Tools[tc.tool])["connection"]) != string(saved["connection"]) {
+			if string(toolJSON(t, doc.Config.Presets[1].Tools[tc.tool])["settings"]) != string(saved["settings"]) {
 				t.Fatal("clone lost connection")
 			}
 			plan, err := s.PlanTool(ctx, ToolPlanRequest{TargetID: target.ID, PresetID: doc.Config.Presets[0].ID, Tool: tc.tool})
@@ -74,12 +95,20 @@ func TestToolConnectionValidationBeforeSaving(t *testing.T) {
 	for _, connection := range invalid {
 		t.Run("invalid", func(t *testing.T) {
 			s, doc, _ := toolFixture(t, "claude")
-			var req SavePresetRequest
-			decodeToolRequest(t, map[string]any{"revision": doc.Revision, "id": doc.Config.Presets[0].ID, "tools": map[string]any{"claude": map[string]any{"connection": connection}}}, &req)
+			settings := map[string]json.RawMessage{}
+			for role, value := range connection {
+				field := map[string]string{"apiKey": "ANTHROPIC_API_KEY", "token": "ANTHROPIC_AUTH_TOKEN", "baseUrl": "ANTHROPIC_BASE_URL"}[role]
+				settings[field], _ = json.Marshal(value)
+			}
+			req := SavePresetRequest{Revision: doc.Revision, ID: doc.Config.Presets[0].ID, Tools: map[string]ToolConfiguration{"claude": {Settings: settings}}}
 			if _, err := s.SavePreset(context.Background(), req); err == nil {
 				t.Fatal("invalid connection saved")
 			}
 		})
+	}
+	var legacy ToolConfiguration
+	if err := decodeStrictJSON([]byte(`{"connection":{"apiKey":"legacy"}}`), &legacy); err == nil {
+		t.Fatal("legacy connection field accepted")
 	}
 }
 func TestAntigravityCLISettingsConnectionNativeRoundTrip(t *testing.T) {
@@ -123,15 +152,12 @@ func TestAntigravityCLISettingsConnectionNativeRoundTrip(t *testing.T) {
 	if err != nil || string(current) != before || info.Mode().Perm() != 0640 {
 		t.Fatal("rollback lost original bytes/mode")
 	}
-	doc = saveConnectionTool(t, s, doc, "antigravity", map[string]string{"token": "managed-token"}, nil)
-	blocked, err := s.PlanTool(ctx, ToolPlanRequest{TargetID: target.ID, PresetID: doc.Config.Presets[0].ID, Tool: "antigravity"})
-	if err != nil || len(blocked.Blockers) == 0 || !strings.Contains(blocked.Blockers[0].Message, "token") {
-		t.Fatalf("unsupported token not blocked: %+v %v", blocked, err)
+	if _, err := s.SavePreset(ctx, SavePresetRequest{Revision: doc.Revision, ID: doc.Config.Presets[0].ID, Tools: map[string]ToolConfiguration{"antigravity": {Settings: map[string]json.RawMessage{"token": json.RawMessage(`"managed-token"`)}}}}); err == nil {
+		t.Fatal("unsupported Antigravity token was saved")
 	}
-	doc = saveConnectionTool(t, s, doc, "antigravity", map[string]string{"apiKey": "key"}, nil)
-	blocked, err = s.PlanTool(ctx, ToolPlanRequest{TargetID: target.ID, PresetID: doc.Config.Presets[0].ID, Tool: "antigravity"})
-	if err != nil || len(blocked.Blockers) == 0 || !strings.Contains(blocked.Blockers[0].Message, "modelProvider") {
-		t.Fatalf("ignored API key not blocked: %+v %v", blocked, err)
+	_, err = s.SavePreset(ctx, SavePresetRequest{Revision: doc.Revision, ID: doc.Config.Presets[0].ID, Tools: map[string]ToolConfiguration{"antigravity": {Settings: map[string]json.RawMessage{"GEMINI_API_KEY": json.RawMessage(`"key"`)}}}})
+	if err == nil || !strings.Contains(err.Error(), "modelProvider") {
+		t.Fatalf("ignored API key was not rejected: %v", err)
 	}
 }
 func TestAntigravityCLISettingsValidationAndDirectoryBlocker(t *testing.T) {

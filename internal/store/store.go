@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
+	"strings"
 )
 
 // Store 管理单个 JSON 配置文件的读写。所有写操作先改内存再落盘(全量覆盖写)。
@@ -23,7 +25,13 @@ func New(path string) *Store {
 func (s *Store) Load() (Config, error) {
 	b, err := os.ReadFile(s.path)
 	if errors.Is(err, os.ErrNotExist) {
-		return Config{Version: 1, Workspaces: []string{}, Projects: []Project{}}, nil
+		return Config{
+			Version:                    1,
+			Workspaces:                 []string{},
+			Projects:                   []Project{},
+			EnvironmentPoolScanRoots:   []EnvironmentPoolScanRoot{},
+			EnvironmentPoolScanSources: []string{},
+		}, nil
 	}
 	if err != nil {
 		return Config{}, err
@@ -46,6 +54,9 @@ func (s *Store) Load() (Config, error) {
 	}
 	if cfg.EnvironmentPoolScanRoots == nil {
 		cfg.EnvironmentPoolScanRoots = []EnvironmentPoolScanRoot{}
+	}
+	if cfg.EnvironmentPoolScanSources == nil {
+		cfg.EnvironmentPoolScanSources = []string{}
 	}
 	for i := range cfg.Projects {
 		cfg.Projects[i] = NormalizeProjectCommands(cfg.Projects[i])
@@ -162,6 +173,26 @@ func (s *Store) SetEnvironmentPoolScanRoots(roots []EnvironmentPoolScanRoot) err
 		return err
 	}
 	cfg.EnvironmentPoolScanRoots = append([]EnvironmentPoolScanRoot(nil), roots...)
+	return s.save(cfg)
+}
+
+func (s *Store) SetEnvironmentPoolScanSources(sources []string) error {
+	cfg, err := s.Load()
+	if err != nil {
+		return err
+	}
+	unique := make(map[string]struct{}, len(sources))
+	for _, source := range sources {
+		source = strings.TrimSpace(source)
+		if source != "" {
+			unique[source] = struct{}{}
+		}
+	}
+	cfg.EnvironmentPoolScanSources = make([]string, 0, len(unique))
+	for source := range unique {
+		cfg.EnvironmentPoolScanSources = append(cfg.EnvironmentPoolScanSources, source)
+	}
+	sort.Strings(cfg.EnvironmentPoolScanSources)
 	return s.save(cfg)
 }
 

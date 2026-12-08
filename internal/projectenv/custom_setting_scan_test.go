@@ -122,7 +122,7 @@ func TestSettingFieldScanClaudeConnectionsIndependentOfEnvSelection(t *testing.T
 	}
 	after, _ := s.GetDocument(context.Background())
 	values := nativePoolValues(after.Config)
-	if !reflect.DeepEqual(values, map[string][]string{"claude:connection.apiKey": {"synthetic-key"}, "claude:connection.baseUrl": {"https://example.test"}}) {
+	if !reflect.DeepEqual(values, map[string][]string{"claude:env.ANTHROPIC_API_KEY": {"synthetic-key"}, "claude:env.ANTHROPIC_BASE_URL": {"https://example.test"}}) {
 		t.Fatalf("selected connection fields not scanned independently: %v", values)
 	}
 }

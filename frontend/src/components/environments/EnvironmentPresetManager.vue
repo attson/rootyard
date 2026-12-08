@@ -16,7 +16,6 @@ import {
   environmentCodexKeys,
   environmentGitKeys,
   isEnvironmentStaleError,
-  poolIdentity,
   presetUsage,
   presetResourceCounts,
   validatePresetDraft,
@@ -157,9 +156,9 @@ async function saveInlineItem(item) {
   inlineSaving.value = true
   message.value = ''
   try {
+    const existingIDs = new Set((props.document.config.pool.items || []).map((candidate) => candidate.id))
     const saved = await props.savePoolItem(item)
-    const identity = poolIdentity(item)
-    const created = saved.config.pool.items.find((candidate) => poolIdentity(candidate) === identity)
+    const created = saved.config.pool.items.find((candidate) => !existingIDs.has(candidate.id) && candidate.adapter === item.adapter && candidate.field === item.field && candidate.value === item.value)
     if (!created || !draft.value) return
     const fields = inlineRequest.value.adapter === 'codex' ? draft.value.codex : draft.value.git
     fields[inlineRequest.value.field] = { mode: 'set', poolItemId: created.id }

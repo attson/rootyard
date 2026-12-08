@@ -20,9 +20,9 @@ test('pool references resolve current values and detach only manually edited fie
     poolItems: [
       { id: 'model', adapter: 'claude', field: 'model', value: 'pool-model' },
       { id: 'thinking', adapter: 'claude', field: 'alwaysThinkingEnabled', value: 'false' },
-      { id: 'token', adapter: 'claude', field: 'connection.token', value: 'synthetic-token' },
+		  { id: 'token', adapter: 'claude', field: 'env.ANTHROPIC_AUTH_TOKEN', value: 'synthetic-token' },
     ],
-    modelValue: { claude: { settings: { model: 'cached' }, poolItemIds: { model: 'model', alwaysThinkingEnabled: 'thinking', 'connection.token': 'token' } } },
+		modelValue: { claude: { settings: { model: 'cached' }, poolItemIds: { model: 'model', alwaysThinkingEnabled: 'thinking', 'env.ANTHROPIC_AUTH_TOKEN': 'token' } } },
     'onUpdate:modelValue': (value) => { host.props.modelValue = value },
   }, i18n: createI18n({ legacy: false, locale: 'en', messages: { en } }) })
   try {
@@ -30,16 +30,16 @@ test('pool references resolve current values and detach only manually edited fie
     assert.equal(JSON.parse(host.state.draft.settingsText).alwaysThinkingEnabled, false)
     host.state.setSetting('model', 'manual-model')
     await vue.nextTick()
-    assert.deepEqual(host.props.modelValue.claude.poolItemIds, { alwaysThinkingEnabled: 'thinking', 'connection.token': 'token' })
+		assert.deepEqual(host.props.modelValue.claude.poolItemIds, { alwaysThinkingEnabled: 'thinking', 'env.ANTHROPIC_AUTH_TOKEN': 'token' })
     host.state.draft.settingsText = '{"model":"manual-model","alwaysThinkingEnabled":true}'
     host.state.updateAdvancedSettings()
     await vue.nextTick()
-    assert.deepEqual(host.props.modelValue.claude.poolItemIds, { 'connection.token': 'token' })
+		assert.deepEqual(host.props.modelValue.claude.poolItemIds, { 'env.ANTHROPIC_AUTH_TOKEN': 'token' })
     host.state.draft.connection.token = 'manual-token'
     host.state.updateConnection('token')
     await vue.nextTick()
     assert.deepEqual(host.props.modelValue.claude.poolItemIds, {})
-    assert.equal(host.props.modelValue.claude.connection.token, 'manual-token')
+		assert.equal(host.props.modelValue.claude.settings.ANTHROPIC_AUTH_TOKEN, 'manual-token')
     assert.equal(host.props.modelValue.claude.settings.alwaysThinkingEnabled, true)
   } finally { host.unmount() }
 })
@@ -59,7 +59,7 @@ test('client connection fields mask credentials and export an independent launch
     key.props.onInput()
     await vue.nextTick()
     assert.equal(host.props.modelValue.antigravity.settings.modelProvider, 'gemini')
-    assert.equal(host.props.modelValue.antigravity.connection.apiKey, 'private-key')
+		assert.equal(host.props.modelValue.antigravity.settings.GEMINI_API_KEY, 'private-key')
     const exportButton = host.find((e) => e.type === 'button' && elementText(e) === 'Use in launch ENV')
     assert.ok(exportButton)
     exportButton.props.onClick()
@@ -75,7 +75,7 @@ test('clearing Antigravity provider in form or advanced settings blocks both ENV
     const environments = []
     let host
     host = mountVueComponent(component, { props: {
-      modelValue: { antigravity: { settings: { modelProvider: 'gemini' }, connection: { apiKey: 'synthetic-key' } } },
+		  modelValue: { antigravity: { settings: { modelProvider: 'gemini', GEMINI_API_KEY: 'synthetic-key' } } },
       fixedTool: 'antigravity', launchEnvEnabled: true, connectionActionLabel: action,
       'onUpdate:modelValue': (value) => { host.props.modelValue = value }, onConnectionEnv: (value) => environments.push(value),
     }, i18n: createI18n({ legacy: false, locale: 'en', messages: { en } }) })
@@ -169,8 +169,8 @@ test('client field management removes only the selected managed key and preserve
   const component = compileComponent(await readFile(new URL('./components/environments/EnvironmentToolPresetEditor.vue', import.meta.url), 'utf8'), { '../ui/AppButton.vue': AppButton, vue, 'vue-i18n': { useI18n }, '../../toolPresetUi.js': helpers })
   let host
   host = mountVueComponent(component, { props: { fixedTool: 'claude', settingFields: builtinSettingFields.map(field => ({ ...field, enabled: true })), modelValue: { claude: {
-    settings: { model: 'saved-model', alwaysThinkingEnabled: false, permissions: { allow: ['Read'] } },
-    mcpServerIds: ['context'], connection: { token: 'synthetic-token' },
+		settings: { model: 'saved-model', alwaysThinkingEnabled: false, permissions: { allow: ['Read'] }, ANTHROPIC_AUTH_TOKEN: 'synthetic-token' },
+		mcpServerIds: ['context'],
   } }, 'onUpdate:modelValue': (next) => { host.props.modelValue = next } },
     i18n: createI18n({ legacy: false, locale: 'en', messages: { en } }),
   })
@@ -185,7 +185,7 @@ test('client field management removes only the selected managed key and preserve
     assert.deepEqual(host.props.modelValue.claude.settings.permissions, { allow: ['Read'] })
     assert.equal(host.props.modelValue.claude.settings.alwaysThinkingEnabled, false)
     assert.deepEqual(host.props.modelValue.claude.mcpServerIds, ['context'])
-    assert.equal(host.props.modelValue.claude.connection.token, 'synthetic-token')
+		assert.equal(host.props.modelValue.claude.settings.ANTHROPIC_AUTH_TOKEN, 'synthetic-token')
     const value = host.find(e => e.type === 'input' && e.props['aria-label'] === 'Model value')
     assert.equal(value.props.readonly, true)
     assert.match(host.visibleText(), /native values unchanged/)

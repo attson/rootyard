@@ -27,4 +27,6 @@ export const SOURCE_AUDIT_ALLOWLIST = [
   { file: 'components/ProjectDetail.vue', text: 'stopped', reason: 'Native RunStatus.State enum value checked before translating the corresponding status label.' },
   { file: 'projectEnvironmentUi.js', text: 'description', reason: 'Native environment-preset config field key used to read the original user-owned description.' },
   { file: 'projectEnvironmentUi.js', text: 'Description', reason: 'Go-shaped native environment-preset config field key used to read the original user-owned description.' },
+  { file: 'projectEnvironmentUi.js', text: 'label', reason: 'Native ResourceSource field key used to read the original backend-provided source label.' },
+  { file: 'projectEnvironmentUi.js', text: 'Label', reason: 'Go-shaped ResourceSource field key used to read the original backend-provided source label.' },
 ]

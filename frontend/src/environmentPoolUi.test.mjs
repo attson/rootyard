@@ -91,7 +91,7 @@ test('resource scan dialog persists discovery paths before starting the scan', a
     assert.deepEqual(calls, [
       'roots',
       ['paths', ['tools/release-skills']],
-      ['scan', { includeUser: true, includeSystem: false, targetIds: ['target'], roots: ['/workspace'], maxDepth: 3 }],
+      ['scan', { includeUser: true, includeSystem: false, targetIds: ['target'], roots: ['/workspace'], sources: [], maxDepth: 3 }],
     ])
   } finally { host.unmount() }
 })
@@ -214,7 +214,7 @@ test('pool manager creates, ignores, and restores through revisioned callbacks',
     await host.state.restoreItem({ adapter: 'git', field: 'user.email', value: 'old@example.com' })
     assert.deepEqual(calls.save, [{ revision: 'rev-1', adapter: 'git', field: 'user.email', value: 'new@example.com', name: 'New' }])
     assert.deepEqual(calls.ignore, [{ revision: 'rev-1', id: 'pool-email' }])
-    assert.deepEqual(calls.restore, [{ revision: 'rev-1', adapter: 'git', field: 'user.email', value: 'old@example.com' }])
+    assert.deepEqual(calls.restore, [{ revision: 'rev-1', adapter: 'git', field: 'user.email', value: 'old@example.com', source: undefined }])
   } finally { host.unmount() }
 })
 
@@ -607,7 +607,7 @@ test('pool scan scope persists selections, manages custom records, and skips una
       { path: ' /folder with spaces ', selected: false },
       { path: '/one-time', selected: true },
     ]])
-    assert.deepEqual(scans, [['/team', '/one-time']])
+    assert.deepEqual(scans, [{ roots: ['/team', '/one-time'], sources: [] }])
 
     host.state.toggleRoot('/team')
     host.state.toggleRoot('/one-time')
@@ -616,6 +616,68 @@ test('pool scan scope persists selections, manages custom records, and skips una
     const start = host.find((element) => element.type === 'button' && element.props['aria-label'] === 'Start scan')
     assert.equal(start?.props.disabled, true)
   } finally { host.unmount() }
+})
+
+test('pool scan sources default off, load persisted selection, and save before scanning', async () => {
+  const calls = []
+  const host = mountVueComponent(scanDialog, {
+    props: {
+      open: true,
+      loadRoots: async () => [{ path: '/workspace', selected: true, available: true }],
+      saveRoots: async () => { calls.push('roots') },
+      loadSources: async () => ['process-env', 'cc-switch'],
+      saveSources: async (sources) => { calls.push(['sources', sources]) },
+      deleteRoot: async () => {},
+      pickDirectory: async () => '',
+      onScan: (request) => calls.push(['scan', request]),
+    },
+    i18n: createI18n({ legacy: false, locale: 'en', messages: { en, 'zh-CN': zhCN } }),
+  })
+  try {
+    for (let index = 0; index < 4; index += 1) await vue.nextTick()
+    assert.deepEqual([...host.state.selectedSources], ['process-env', 'cc-switch'])
+    const source = host.find((element) => element.type === 'input' && element.props['aria-label'] === 'Read current process ENV')
+    assert.equal(source?.props.checked, true)
+    const ccSwitch = host.find((element) => element.type === 'input' && element.props['aria-label'] === 'Read CC Switch providers')
+    assert.equal(ccSwitch?.props.checked, true)
+    await host.state.submit()
+    assert.deepEqual(calls, [
+      ['sources', ['cc-switch', 'process-env']],
+      'roots',
+      ['scan', { roots: ['/workspace'], sources: ['cc-switch', 'process-env'] }],
+    ])
+  } finally { host.unmount() }
+})
+
+test('pool scan source load and save failures block scanning', async () => {
+  for (const failure of ['load', 'save']) {
+    const scans = []
+    const host = mountVueComponent(scanDialog, {
+      props: {
+        open: true,
+        loadRoots: async () => [{ path: '/workspace', selected: true, available: true }],
+        saveRoots: async () => {},
+        loadSources: async () => {
+          if (failure === 'load') throw new Error('source load failed')
+          return []
+        },
+        saveSources: async () => {
+          if (failure === 'save') throw new Error('source save failed')
+        },
+        deleteRoot: async () => {},
+        pickDirectory: async () => '',
+        onScan: (request) => scans.push(request),
+      },
+      i18n: createI18n({ legacy: false, locale: 'en', messages: { en } }),
+    })
+    try {
+      for (let index = 0; index < 4; index += 1) await vue.nextTick()
+      if (failure === 'load') assert.equal(host.state.canScan, false)
+      await host.state.submit()
+      assert.deepEqual(scans, [])
+      assert.match(host.visibleText(), new RegExp(`source ${failure} failed`))
+    } finally { host.unmount() }
+  }
 })
 
 test('pool scan scope stages custom root removal until a confirmed scan', async () => {
@@ -682,7 +744,7 @@ test('pool accessible names follow locale changes and stale errors are localized
   } finally { host.unmount() }
 })
 
-test('pool item copy requires a changed identity and exposes adapter-specific fields', async () => {
+test('pool item copy creates a distinct source even with the same value and exposes adapter-specific fields', async () => {
   const saves = []
   const i18n = createI18n({ legacy: false, locale: 'en', messages: { en, 'zh-CN': zhCN } })
   const host = mountVueComponent(dialog, {
@@ -698,11 +760,8 @@ test('pool item copy requires a changed identity and exposes adapter-specific fi
     i18n,
   })
   try {
-    assert.equal(host.state.valid, false)
-    assert.ok(host.state.fieldOptions.includes('user.email'))
-    host.state.draft.value = 'copy@example.com'
-    await vue.nextTick()
     assert.equal(host.state.valid, true)
+    assert.ok(host.state.fieldOptions.includes('user.email'))
     host.state.submit()
     assert.equal(saves[0].id, '')
     host.state.draft.adapter = 'codex'
@@ -881,7 +940,7 @@ test('resource pool uses one full-scope scan action from settings, skills and MC
   }
   try {
     await openAndSubmit()
-    assert.deepEqual(scans, [{ includeUser: true, includeSystem: false, targetIds: ['target'], roots: ['/workspace'], maxDepth: 3 }])
+    assert.deepEqual(scans, [{ includeUser: true, includeSystem: false, targetIds: ['target'], roots: ['/workspace'], sources: [], maxDepth: 3 }])
     host.find((element) => element.type === 'button' && element.props['aria-label'] === 'Skills').props.onClick()
     await flush()
     await openAndSubmit()
@@ -1229,14 +1288,14 @@ test('skill scan scope automatically includes native and registered sources with
     host.state.maxDepth = 99
     await host.state.addOneTimeFolder()
     await host.state.submit()
-    assert.deepEqual(scans, [{ includeUser: true, includeSystem: false, targetIds: ['known'], roots: ['/saved', '/temporary'], maxDepth: 6 }])
+    assert.deepEqual(scans, [{ includeUser: true, includeSystem: false, targetIds: ['known'], roots: ['/saved', '/temporary'], sources: [], maxDepth: 6 }])
     assert.deepEqual(saves, [[{ path: '/saved', selected: true }, { path: '/missing', selected: true }]])
     host.state.toggleRoot('/saved'); host.state.toggleRoot('/temporary')
     await vue.nextTick()
     assert.equal(host.state.canScan, true)
     host.state.maxDepth = -3
     await host.state.submit()
-    assert.deepEqual(scans[1], { includeUser: true, includeSystem: false, targetIds: ['known'], roots: [], maxDepth: 1 })
+    assert.deepEqual(scans[1], { includeUser: true, includeSystem: false, targetIds: ['known'], roots: [], sources: [], maxDepth: 1 })
     assert.equal(scans[1].maxDepth, 1)
     i18n.global.locale.value = 'zh-CN'; await vue.nextTick()
     assert.ok(host.find((e) => e.props['aria-label'] === '高级选项'))
@@ -1270,10 +1329,10 @@ test('pool adapters default to AI connections and expose native settings after o
   try {
     const adapter = host.find((element) => element.type === 'select' && element.props['aria-label'] === 'Adapter')
     assert.deepEqual(adapter.options.map((option) => option.props.value), ['git', 'codex', 'claude', 'antigravity'])
-    for (const client of ['codex', 'claude', 'antigravity']) {
+    for (const [client, field] of Object.entries({ codex: 'OPENAI_API_KEY', claude: 'ANTHROPIC_API_KEY', antigravity: 'GEMINI_API_KEY' })) {
       host.state.draft.adapter = client
       await vue.nextTick()
-      assert.ok(host.state.fieldOptions.includes('connection.apiKey'))
+      assert.ok(host.state.fieldOptions.includes(field))
       assert.ok(!host.state.fieldOptions.includes('model'))
     }
     host.props.settingFields = settingFields.builtinSettingFields.map(field => ({ ...field, enabled: true }))
@@ -1287,7 +1346,7 @@ test('pool adapters default to AI connections and expose native settings after o
 
 test('pool secrets stay masked in table, accessible props, drawer and edit dialog until explicit reveal', async () => {
   const secret = 'synthetic-private-key'
-  const item = { id: 'private', adapter: 'claude', field: 'connection.apiKey', value: secret }
+  const item = { id: 'private', adapter: 'claude', field: 'ANTHROPIC_API_KEY', value: secret }
   const document = projectEnvironmentUi.normalizeEnvironmentDocument({ config: { resources: { settings: [item] } } })
   const host = mountPoolManager(document)
   try {
@@ -1378,9 +1437,9 @@ test('inline-only pool references open protected replacement rather than editing
 test('scan result settings hide credential and structured values from text and title attributes', async () => {
   const secret = 'scan-private-value'
   const settings = [
-    { id: 'key', adapter: 'codex', field: 'connection.apiKey', value: secret },
+    { id: 'key', adapter: 'codex', field: 'OPENAI_API_KEY', value: secret },
     { id: 'env', adapter: 'claude', field: 'env', value: JSON.stringify({ PRIVATE: secret }) },
-    { id: 'url', adapter: 'antigravity', field: 'connection.baseUrl', value: `https://example.com/?token=${secret}` },
+    { id: 'url', adapter: 'antigravity', field: 'GOOGLE_GEMINI_BASE_URL', value: `https://example.com/?token=${secret}` },
     { id: 'model', adapter: 'claude', field: 'model', value: 'visible-model' },
   ]
   const host = mountVueComponent(scanDialog, { props: {
@@ -1404,8 +1463,8 @@ test('add-to-preset confirms manual tool replacement without exposing the prior 
     '../ui/AppButton.vue': appButton, '../ui/AppIcon.vue': appIcon,
   })
   const host = mountVueComponent(component, { props: { open: true,
-    items: [{ id: 'pool-key', adapter: 'claude', field: 'connection.apiKey', value: 'pool-private-key' }],
-    presets: [{ id: 'preset', name: 'Manual connection', tools: { claude: { connection: { apiKey: secret } } } }],
+    items: [{ id: 'pool-key', adapter: 'claude', field: 'ANTHROPIC_API_KEY', value: 'pool-private-key' }],
+    presets: [{ id: 'preset', name: 'Manual connection', tools: { claude: { settings: { ANTHROPIC_API_KEY: secret } } } }],
   }, i18n: createI18n({ legacy: false, locale: 'en', messages: { en } }) })
   try {
     assert.equal(host.state.conflicts.length,1)
@@ -1414,7 +1473,7 @@ test('add-to-preset confirms manual tool replacement without exposing the prior 
     assert.ok(!host.visibleText().includes('pool-private-key'))
     host.state.confirmReplacements = true
     assert.equal(host.state.valid,true)
-    assert.equal(host.state.pending.preset.tools.claude.poolItemIds['connection.apiKey'],'pool-key')
+    assert.equal(host.state.pending.preset.tools.claude.poolItemIds.ANTHROPIC_API_KEY,'pool-key')
   } finally { host.unmount() }
 })
 
