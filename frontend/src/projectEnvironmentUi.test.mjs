@@ -105,14 +105,17 @@ function poolFixture() {
 
 test('normalizes v2 pool items and preset references from Go casing', () => {
   const document = normalizeEnvironmentDocument({ Config: { Version: 2, Pool: {
-    Items: [{ ID: 'pool', Adapter: 'git', Field: 'user.email', Value: 'dev@example.com', CreatedAt: '2026-11-28T09:00:00Z' }],
-    Ignored: [{ Adapter: 'git', Field: 'user.email', Value: 'old@example.com', IgnoredAt: '2026-11-28T09:00:00Z' }],
+    Items: [{ ID: 'pool', Adapter: 'git', Field: 'user.email', Value: 'dev@example.com', Source: { Kind: 'native', ID: 'source-one', Label: 'Git config' }, CreatedAt: '2026-11-28T09:00:00Z' }],
+    Ignored: [{ Adapter: 'git', Field: 'user.email', Value: 'old@example.com', Source: { Kind: 'process-env', ID: 'source-env', Label: 'Current process ENV' }, IgnoredAt: '2026-11-28T09:00:00Z' }],
   }, Presets: [{ ID: 'preset', Name: 'Company', Git: { 'user.email': { Mode: 'set', PoolItemID: 'pool' } } }], Rules: [] } })
   assert.equal(document.config.version, 3)
   assert.equal(document.config.pool.items[0].id, 'pool')
   assert.equal(document.config.pool.ignored[0].ignoredAt, '2026-11-28T09:00:00Z')
+  assert.deepEqual(document.config.pool.items[0].source, { kind: 'native', id: 'source-one', label: 'Git config' })
+  assert.deepEqual(document.config.pool.ignored[0].source, { kind: 'process-env', id: 'source-env', label: 'Current process ENV' })
   assert.equal(document.config.presets[0].git['user.email'].poolItemId, 'pool')
-  assert.equal(poolIdentity(document.config.pool.items[0]), 'git\u0000user.email\u0000dev@example.com')
+  assert.equal(poolIdentity(document.config.pool.items[0]), 'native\u0000source-one\u0000git\u0000user.email\u0000dev@example.com')
+  assert.equal(poolIdentity({ id: 'legacy', adapter: 'git', field: 'user.email', value: 'dev@example.com' }), 'legacy\u0000legacy\u0000git\u0000user.email\u0000dev@example.com')
 })
 
 test('derives pool usage and excludes same-field inline overrides', () => {

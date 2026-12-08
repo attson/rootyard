@@ -28,10 +28,11 @@ import {
   StartGroup, StopGroup, GetWorkspaces, SetWorkspaces, ScanWorkspaces, AddScanned,
   UpdateProject, ResetProjects, RemoveProject, ListMissingProjectIDs,
   StartProject, StopProject, OpenProjectPath, SetProjectPinned, ReorderPinnedProjects,
-  GetAppSettings, SaveAppSettings,
+  GetAppSettings, SaveAppSettings, FactoryReset,
 } from '../wailsjs/go/main/App'
 import { ComposeDown, RemoveContainer, DockerAvailable } from '../wailsjs/go/main/App'
 import { EventsOn, EventsOff } from '../wailsjs/runtime/runtime'
+import { Quit } from '../wailsjs/runtime/runtime'
 import { inferWorkspaceRoots } from './workspaceRoots'
 import { applyDetectionOption } from './projectDetection.js'
 import { normalizeAppSettings } from './appSettings.js'
@@ -39,6 +40,7 @@ import { setLanguagePreference } from './i18n/index.js'
 import { applyLoadedSettings, saveSettingsAndApply } from './i18n/settingsFlow.js'
 import { confirmationPresentation, summaryTotalLabel as totalLabelFor } from './i18n/shellPresentation.js'
 import { startVisibleStatusPolling } from './statusPolling.js'
+import { performFactoryReset } from './factoryReset.js'
 
 const { t } = useI18n()
 const projects = ref([])
@@ -80,6 +82,7 @@ const showSettings = ref(false)
 const appSettings = ref(normalizeAppSettings())
 const settingsSaving = ref(false)
 const settingsError = ref('')
+const factoryResetting = ref(false)
 provide('appSettings', appSettings)
 const props = defineProps({
   embedded: { type: Boolean, default: false },
@@ -165,6 +168,17 @@ async function onSaveSettings(value) {
   } finally {
     settingsSaving.value = false
   }
+}
+
+async function onFactoryReset() {
+	factoryResetting.value = true
+	settingsError.value = ''
+	try {
+		await performFactoryReset(FactoryReset, localStorage, Quit)
+	} catch (e) {
+		settingsError.value = String(e)
+		factoryResetting.value = false
+	}
 }
 
 const selected = computed(() => projects.value.find((p) => p.id === selectedId.value))
@@ -575,8 +589,8 @@ onUnmounted(() => {
     <ConfirmDialog :show="confirm.show" :title="confirmPresentation.title" :message="confirmPresentation.message"
       :confirmText="confirmPresentation.confirmText" :danger="confirm.danger"
       @close="confirm = { ...confirm, show: false }" @confirm="onConfirmAccept" />
-    <SettingsDialog :show="showSettings" :settings="appSettings" :saving="settingsSaving" :error="settingsError"
-      @close="showSettings = false" @save="onSaveSettings" />
+    <SettingsDialog :show="showSettings" :settings="appSettings" :saving="settingsSaving" :resetting="factoryResetting" :error="settingsError"
+      @close="showSettings = false" @save="onSaveSettings" @factory-reset="onFactoryReset" />
   </Teleport>
 </template>
 

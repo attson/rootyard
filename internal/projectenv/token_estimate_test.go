@@ -136,7 +136,7 @@ func TestEstimateTargetResolutionExactReferencesAndCredentials(t *testing.T) {
 		cfg.Resources.MCPServers = []MCPServer{{ID: "mcp_http", Name: "remote", Transport: "http", URL: "https://example.com/service?secret=hidden", Headers: map[string]string{"Authorization": "secret"}}}
 		cfg.Presets = []Preset{{ID: "preset_outer", Name: "Outer", SkillIDs: []string{resource.ID}, Codex: FieldMap{"model": {Mode: ModeSet, PoolItemID: poolModel.ID}}, Tools: map[string]ToolConfiguration{"claude": tool("outer")}}, {ID: "preset_explicit", Name: "Explicit", Tools: map[string]ToolConfiguration{"claude": tool("explicit")}}}
 		cfg.Defaults = LayerConfig{Codex: FieldMap{"web_search": {Mode: ModeSet, Value: "live"}}, Tools: map[string]ToolConfiguration{"antigravity": tool("gemini")}}
-		cfg.Rules = []Rule{{ID: "rule_outer", Name: "Outer", Path: root, Recursive: true, PresetID: "preset_outer"}, {ID: "rule_inner", Name: "Inner", Path: path, Tools: map[string]ToolConfiguration{"claude": {Settings: map[string]json.RawMessage{"model": json.RawMessage(`"inner"`)}, MCPServerIDs: []string{"mcp_http"}, Connection: &ToolConnection{APIKey: "secret"}}}}}
+		cfg.Rules = []Rule{{ID: "rule_outer", Name: "Outer", Path: root, Recursive: true, PresetID: "preset_outer"}, {ID: "rule_inner", Name: "Inner", Path: path, Tools: map[string]ToolConfiguration{"claude": {Settings: map[string]json.RawMessage{"model": json.RawMessage(`"inner"`), "ANTHROPIC_API_KEY": json.RawMessage(`"secret"`)}, MCPServerIDs: []string{"mcp_http"}}}}}
 		cfg.Targets = append(cfg.Targets, ManagedTarget{ID: "target_repo", Kind: TargetDirectory, Path: path, CreatedAt: "2026-12-03T00:00:00Z"})
 	})
 	got, err := s.EstimateTokens(context.Background(), TokenEstimateRequest{TargetID: "target_repo"})
@@ -151,7 +151,7 @@ func TestEstimateTargetResolutionExactReferencesAndCredentials(t *testing.T) {
 	doc = tokenSave(t, s, doc, func(cfg *Config) {
 		cfg.Resources.MCPServers[0].URL = "https://example.com/service?entirely=different"
 		cfg.Resources.MCPServers[0].Headers["Authorization"] = strings.Repeat("credential", 1000)
-		cfg.Rules[1].Tools["claude"].Connection.APIKey = strings.Repeat("secret", 1000)
+		cfg.Rules[1].Tools["claude"].Settings["ANTHROPIC_API_KEY"] = json.RawMessage(`"` + strings.Repeat("secret", 1000) + `"`)
 		cfg.Presets[0].Codex["model"] = FieldIntent{Mode: ModeSet, PoolItemID: poolModel.ID}
 		cfg.Presets[0].LaunchEnv = map[string]string{"TOKEN": strings.Repeat("secret", 1000)}
 	})

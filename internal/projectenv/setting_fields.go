@@ -27,7 +27,8 @@ func builtinSettingFields() []SettingField {
 	fields := []SettingField{}
 	add := func(adapter AdapterName, typ string, sensitive bool, keys ...string) {
 		for _, key := range keys {
-			enabled := adapter == AdapterGit && (key == "user.name" || key == "user.email") || adapter != AdapterGit && strings.HasPrefix(key, "connection.")
+			_, connection := toolConnectionFieldRole(adapter, key)
+			enabled := adapter == AdapterGit && (key == "user.name" || key == "user.email") || connection
 			fields = append(fields, SettingField{Adapter: adapter, Key: key, Type: typ, Enabled: enabled, Sensitive: sensitive})
 		}
 	}
@@ -40,9 +41,9 @@ func builtinSettingFields() []SettingField {
 	add(AdapterAntigravity, "string", false, "model", "modelProvider", "agentMode", "toolPermission", "artifactReviewPolicy", "verbosity")
 	add(AdapterAntigravity, "boolean", false, "enableTerminalSandbox", "allowNonWorkspaceAccess", "notifications")
 	add(AdapterAntigravity, "json", true, "permissions")
-	for _, adapter := range []AdapterName{AdapterCodex, AdapterClaude, AdapterAntigravity} {
-		add(adapter, "string", true, "connection.apiKey", "connection.token", "connection.baseUrl")
-	}
+	add(AdapterCodex, "string", true, "OPENAI_API_KEY", "OPENAI_BASE_URL", "auth.OPENAI_API_KEY", "config.base_url", "config.experimental_bearer_token")
+	add(AdapterClaude, "string", true, "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "env.ANTHROPIC_API_KEY", "env.ANTHROPIC_AUTH_TOKEN", "env.ANTHROPIC_BASE_URL")
+	add(AdapterAntigravity, "string", true, "GEMINI_API_KEY", "GOOGLE_GEMINI_BASE_URL", "env.GEMINI_API_KEY", "env.GOOGLE_GEMINI_BASE_URL")
 	return fields
 }
 
@@ -75,6 +76,9 @@ func SettingFieldFor(cfg Config, adapter AdapterName, key string) (SettingField,
 		if field.Adapter == adapter && field.Key == key {
 			return field, true
 		}
+	}
+	if _, ok := toolConnectionFieldRole(adapter, key); ok {
+		return SettingField{Adapter: adapter, Key: key, Type: "string", Enabled: true, Sensitive: true}, true
 	}
 	return SettingField{}, false
 }
@@ -125,6 +129,12 @@ func validateSettingFields(cfg Config) error {
 	effective := EffectiveSettingFields(cfg)
 	for i, a := range effective {
 		for _, b := range effective[i+1:] {
+			if _, connection := toolConnectionFieldRole(a.Adapter, a.Key); connection {
+				continue
+			}
+			if _, connection := toolConnectionFieldRole(b.Adapter, b.Key); connection {
+				continue
+			}
 			if a.Adapter == b.Adapter && pathsOverlap(settingFieldPathIdentity(a), settingFieldPathIdentity(b)) {
 				return fmt.Errorf("overlapping native setting paths: %s and %s", a.Key, b.Key)
 			}
@@ -351,10 +361,16 @@ func ValidateEnvironmentFieldsForConfig(cfg Config, fields EnvironmentFields) er
 	return validateCodexFields(fields.Codex)
 }
 func validateToolSettingsForConfig(cfg Config, tool string, settings map[string]json.RawMessage) error {
+	if _, err := toolConnectionEnvironment(tool, ToolConfiguration{Settings: settings}); err != nil {
+		return err
+	}
 	for key, raw := range settings {
 		field, ok := SettingFieldFor(cfg, AdapterName(tool), key)
-		if !ok || strings.HasPrefix(key, "connection.") {
+		if !ok {
 			return fmt.Errorf("unregistered tool setting: %s", key)
+		}
+		if _, connection := toolConnectionFieldRole(AdapterName(tool), key); connection {
+			continue
 		}
 		if !field.Custom {
 			if tool == "codex" {

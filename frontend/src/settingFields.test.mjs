@@ -6,7 +6,9 @@ test('field defaults select Git identity and AI connections while preserving exp
   const defaults = effectiveSettingFields()
   assert.deepEqual(defaults.filter(field => field.enabled).map(field => `${field.adapter}:${field.key}`).sort(), [
     'git:user.name', 'git:user.email',
-    ...['codex', 'claude', 'antigravity'].flatMap(adapter => ['apiKey', 'token', 'baseUrl'].map(key => `${adapter}:connection.${key}`)),
+    'codex:OPENAI_API_KEY', 'codex:OPENAI_BASE_URL', 'codex:auth.OPENAI_API_KEY', 'codex:config.base_url', 'codex:config.experimental_bearer_token',
+    'claude:ANTHROPIC_API_KEY', 'claude:ANTHROPIC_AUTH_TOKEN', 'claude:ANTHROPIC_BASE_URL', 'claude:env.ANTHROPIC_API_KEY', 'claude:env.ANTHROPIC_AUTH_TOKEN', 'claude:env.ANTHROPIC_BASE_URL',
+    'antigravity:GEMINI_API_KEY', 'antigravity:GOOGLE_GEMINI_BASE_URL', 'antigravity:env.GEMINI_API_KEY', 'antigravity:env.GOOGLE_GEMINI_BASE_URL',
   ].sort())
   assert.ok(defaults.some(field => field.adapter === 'codex' && field.key === 'model' && !field.enabled))
   const optedIn = defaults.map(field => field.adapter === 'codex' && field.key === 'model' ? { ...field, enabled: true } : field)

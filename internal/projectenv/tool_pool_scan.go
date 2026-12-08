@@ -133,7 +133,7 @@ func (scan *nativeToolPoolScan) add(path string, adapter AdapterName, key, value
 		scan.invalid(path, adapter, key)
 		return
 	}
-	scan.candidates = append(scan.candidates, poolCandidate{Adapter: adapter, Field: key, Value: value})
+	scan.candidates = append(scan.candidates, poolCandidate{Adapter: adapter, Field: key, Value: value, Source: nativeResourceSource(path, adapter)})
 }
 
 func (scan *nativeToolPoolScan) read(ctx context.Context, target ManagedTarget, path string, adapter AdapterName) ([]byte, bool) {
@@ -222,7 +222,7 @@ func (scan *nativeToolPoolScan) jsonSettings(path string, adapter AdapterName, d
 	if adapter == AdapterClaude {
 		if raw, exists := root["env"]; exists {
 			selected := false
-			for _, key := range []string{"env", "connection.apiKey", "connection.token", "connection.baseUrl"} {
+			for _, key := range []string{"env", "env.ANTHROPIC_API_KEY", "env.ANTHROPIC_AUTH_TOKEN", "env.ANTHROPIC_BASE_URL"} {
 				if field, ok := SettingFieldFor(scan.config, adapter, key); ok && field.Enabled {
 					selected = true
 				}
@@ -282,7 +282,7 @@ func (scan *nativeToolPoolScan) claudeEnvironment(path string, raw json.RawMessa
 		return nil
 	}
 	originalCount := len(entries)
-	for _, mapping := range [][2]string{{"ANTHROPIC_API_KEY", "connection.apiKey"}, {"ANTHROPIC_AUTH_TOKEN", "connection.token"}, {"ANTHROPIC_BASE_URL", "connection.baseUrl"}} {
+	for _, mapping := range [][2]string{{"ANTHROPIC_API_KEY", "env.ANTHROPIC_API_KEY"}, {"ANTHROPIC_AUTH_TOKEN", "env.ANTHROPIC_AUTH_TOKEN"}, {"ANTHROPIC_BASE_URL", "env.ANTHROPIC_BASE_URL"}} {
 		native, key := mapping[0], mapping[1]
 		raw, ok := entries[native]
 		if !ok {
@@ -319,6 +319,9 @@ func (scan *nativeToolPoolScan) codex(ctx context.Context, path string, data []b
 			}
 		} else {
 			candidates, warnings := snapshotPoolCandidates(AdapterCodex, snapshot, scan.config)
+			for i := range candidates {
+				candidates[i].Source = nativeResourceSource(path, AdapterCodex)
+			}
 			scan.candidates = append(scan.candidates, candidates...)
 			for _, warning := range warnings {
 				scan.invalid(path, AdapterCodex, warning.Key)
@@ -326,7 +329,7 @@ func (scan *nativeToolPoolScan) codex(ctx context.Context, path string, data []b
 		}
 	}
 	scan.customSettings(path, AdapterCodex, root)
-	scan.codexConnection(path, root)
+	scan.codexConnection(path, "config", root)
 	selected, ok := root["model_provider"].(string)
 	if !ok || selected == "" {
 		return
@@ -341,14 +344,14 @@ func (scan *nativeToolPoolScan) codex(ctx context.Context, path string, data []b
 	}
 	table, ok := provider.(map[string]any)
 	if !ok {
-		scan.invalid(path, AdapterCodex, "model_providers")
+		scan.invalid(path, AdapterCodex, "config.model_providers."+selected)
 		return
 	}
-	scan.codexConnection(path, table)
+	scan.codexConnection(path, "config.model_providers."+selected, table)
 }
 
-func (scan *nativeToolPoolScan) codexConnection(path string, table map[string]any) {
-	for _, mapping := range [][2]string{{"base_url", "connection.baseUrl"}, {"experimental_bearer_token", "connection.token"}} {
+func (scan *nativeToolPoolScan) codexConnection(path, prefix string, table map[string]any) {
+	for _, mapping := range [][2]string{{"base_url", prefix + ".base_url"}, {"experimental_bearer_token", prefix + ".experimental_bearer_token"}} {
 		native, key := mapping[0], mapping[1]
 		raw, exists := table[native]
 		if !exists {
@@ -375,8 +378,8 @@ func (scan *nativeToolPoolScan) codexAPIKey(path string, data []byte) {
 	}
 	var value string
 	if err := json.Unmarshal(raw, &value); err != nil {
-		scan.invalid(path, AdapterCodex, "connection.apiKey")
+		scan.invalid(path, AdapterCodex, "auth.OPENAI_API_KEY")
 		return
 	}
-	scan.add(path, AdapterCodex, "connection.apiKey", value)
+	scan.add(path, AdapterCodex, "auth.OPENAI_API_KEY", value)
 }

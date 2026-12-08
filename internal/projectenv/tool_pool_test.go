@@ -17,11 +17,11 @@ func TestToolPoolTypedValues(t *testing.T) {
 		{"claude", "env", `[]`, false}, {"claude", "unknown", "x", false},
 		{"antigravity", "modelProvider", "gemini", true}, {"antigravity", "agentMode", "invalid", false},
 		{"antigravity", "permissions", `{"allow":["read_file(*)"]}`, true},
-		{"codex", "connection.apiKey", "secret", true},
-		{"codex", "connection.apiKey", "", false},
-		{"claude", "connection.token", "   ", false},
-		{"antigravity", "connection.baseUrl", "", false}, {"claude", "connection.baseUrl", "https://api.example.com", true},
-		{"antigravity", "connection.baseUrl", "file:///tmp/key", false}, {"claude", "connection.token", "bad\nkey", false},
+		{"codex", "OPENAI_API_KEY", "secret", true},
+		{"codex", "OPENAI_API_KEY", "", false},
+		{"claude", "ANTHROPIC_AUTH_TOKEN", "   ", false},
+		{"antigravity", "GOOGLE_GEMINI_BASE_URL", "", false}, {"claude", "ANTHROPIC_BASE_URL", "https://api.example.com", true},
+		{"antigravity", "GOOGLE_GEMINI_BASE_URL", "file:///tmp/key", false}, {"claude", "ANTHROPIC_AUTH_TOKEN", "bad\nkey", false},
 	} {
 		t.Run(tc.tool+"/"+tc.field+"/"+tc.value, func(t *testing.T) {
 			err := validatePoolValue(AdapterName(tc.tool), tc.field, tc.value)
@@ -195,9 +195,9 @@ func TestToolPoolReplacementMigratesPresetAndRejectsInlineSourceDelete(t *testin
 
 func TestToolPoolConnectionUsesEffectiveAggregate(t *testing.T) {
 	cfg := toolPoolFixture()
-	cfg.Resources.Settings = []PoolItem{validPoolItem("key", AdapterClaude, "connection.apiKey", "actual-key"), validPoolItem("token", AdapterClaude, "connection.token", "actual-token")}
+	cfg.Resources.Settings = []PoolItem{validPoolItem("key", AdapterClaude, "ANTHROPIC_API_KEY", "actual-key"), validPoolItem("token", AdapterClaude, "ANTHROPIC_AUTH_TOKEN", "actual-token")}
 	var configuration ToolConfiguration
-	_ = json.Unmarshal([]byte(`{"connection":{"apiKey":"cached"},"poolItemIds":{"connection.apiKey":"key"}}`), &configuration)
+	_ = json.Unmarshal([]byte(`{"settings":{"ANTHROPIC_API_KEY":"cached"},"poolItemIds":{"ANTHROPIC_API_KEY":"key"}}`), &configuration)
 	cfg.Presets[0].Tools["claude"] = configuration
 	if err := ValidateConfig(cfg); err != nil {
 		t.Fatal(err)
@@ -206,10 +206,10 @@ func TestToolPoolConnectionUsesEffectiveAggregate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resolved.Connection.APIKey != "actual-key" || configuration.Connection.APIKey != "cached" {
-		t.Fatalf("resolved=%+v original=%+v", resolved.Connection, configuration.Connection)
+	if string(resolved.Settings["ANTHROPIC_API_KEY"]) != `"actual-key"` || string(configuration.Settings["ANTHROPIC_API_KEY"]) != `"cached"` {
+		t.Fatalf("resolved=%+v original=%+v", resolved.Settings, configuration.Settings)
 	}
-	_ = json.Unmarshal([]byte(`{"poolItemIds":{"connection.token":"token"}}`), &configuration)
+	_ = json.Unmarshal([]byte(`{"settings":{"ANTHROPIC_API_KEY":"cached"},"poolItemIds":{"ANTHROPIC_AUTH_TOKEN":"token"}}`), &configuration)
 	cfg.Presets[0].Tools["claude"] = configuration
 	if err := ValidateConfig(cfg); err == nil {
 		t.Fatal("API key and token refs accepted together")
@@ -220,8 +220,8 @@ func TestToolPoolPreviewUsesReferencedSettingsAndEnvironment(t *testing.T) {
 	service, doc, target := toolFixture(t, "claude")
 	ctx := context.Background()
 	doc, err := service.store.Update(ctx, doc.Revision, func(cfg *Config) error {
-		cfg.Resources.Settings = []PoolItem{validPoolItem("model", AdapterClaude, "model", "sonnet"), validPoolItem("key", AdapterClaude, "connection.apiKey", "pool-secret")}
-		cfg.Presets[0].Tools["claude"] = ToolConfiguration{Settings: map[string]json.RawMessage{"model": json.RawMessage(`"cached"`)}, Connection: &ToolConnection{APIKey: "cached-secret"}, PoolItemIDs: map[string]string{"model": "model", "connection.apiKey": "key"}}
+		cfg.Resources.Settings = []PoolItem{validPoolItem("model", AdapterClaude, "model", "sonnet"), validPoolItem("key", AdapterClaude, "ANTHROPIC_API_KEY", "pool-secret")}
+		cfg.Presets[0].Tools["claude"] = ToolConfiguration{Settings: map[string]json.RawMessage{"model": json.RawMessage(`"cached"`), "ANTHROPIC_API_KEY": json.RawMessage(`"cached-secret"`)}, PoolItemIDs: map[string]string{"model": "model", "ANTHROPIC_API_KEY": "key"}}
 		return nil
 	})
 	if err != nil {
@@ -243,7 +243,7 @@ func TestToolPoolPreviewUsesReferencedSettingsAndEnvironment(t *testing.T) {
 	}
 }
 
-func TestToolPoolStructuredIdentityIsCanonicalAcrossMutations(t *testing.T) {
+func TestToolPoolStructuredValuesAreCanonicalAndManualSourcesRemainDistinct(t *testing.T) {
 	service := newToolPoolTestService(t)
 	ctx := context.Background()
 	doc, err := service.GetDocument(ctx)
@@ -260,8 +260,9 @@ func TestToolPoolStructuredIdentityIsCanonicalAcrossMutations(t *testing.T) {
 	if doc.Config.Resources.Settings[0].Value != canonical {
 		t.Fatalf("noncanonical stored value=%s", doc.Config.Resources.Settings[0].Value)
 	}
-	if _, err := service.SavePoolItem(ctx, SavePoolItemRequest{Revision: doc.Revision, Adapter: &adapter, Field: &field, Value: &canonical}); !IsCode(err, ErrDuplicatePoolItem) {
-		t.Fatalf("semantic duplicate error=%v", err)
+	doc, err = service.SavePoolItem(ctx, SavePoolItemRequest{Revision: doc.Revision, Adapter: &adapter, Field: &field, Value: &canonical})
+	if err != nil || len(doc.Config.Resources.Settings) != 2 || doc.Config.Resources.Settings[0].Source.ID == doc.Config.Resources.Settings[1].Source.ID {
+		t.Fatalf("manual sources were merged: err=%v settings=%+v", err, doc.Config.Resources.Settings)
 	}
 	targetID := doc.Config.Resources.Settings[0].ID
 	sourceValue := `{"Stop":[]}`
@@ -269,23 +270,24 @@ func TestToolPoolStructuredIdentityIsCanonicalAcrossMutations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sourceID := doc.Config.Resources.Settings[1].ID
+	sourceID := doc.Config.Resources.Settings[2].ID
 	doc, err = service.ReplacePoolItem(ctx, ReplacePoolItemRequest{Revision: doc.Revision, ID: sourceID, Adapter: adapter, Field: field, Value: formatted, DeleteSource: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(doc.Config.Resources.Settings) != 1 || doc.Config.Resources.Settings[0].ID != targetID {
-		t.Fatalf("replacement duplicated canonical target: %+v", doc.Config.Resources.Settings)
+	if len(doc.Config.Resources.Settings) != 3 {
+		t.Fatalf("replacement merged a distinct source: %+v", doc.Config.Resources.Settings)
 	}
 	doc, err = service.IgnorePoolItem(ctx, IgnorePoolItemRequest{Revision: doc.Revision, ID: targetID})
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc, err = service.RestoreIgnoredPoolItem(ctx, RestoreIgnoredPoolItemRequest{Revision: doc.Revision, Adapter: adapter, Field: field, Value: formatted})
+	ignored := doc.Config.Resources.IgnoredSettings[0]
+	doc, err = service.RestoreIgnoredPoolItem(ctx, RestoreIgnoredPoolItemRequest{Revision: doc.Revision, Adapter: adapter, Field: field, Value: formatted, Source: ignored.Source})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(doc.Config.Resources.IgnoredSettings) != 0 || doc.Config.Resources.Settings[0].Value != canonical {
+	if len(doc.Config.Resources.IgnoredSettings) != 0 || len(doc.Config.Resources.Settings) != 3 {
 		t.Fatalf("restore=%+v", doc.Config.Resources)
 	}
 }

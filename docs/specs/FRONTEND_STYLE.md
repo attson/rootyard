@@ -200,6 +200,10 @@ Reference implementation: `frontend/src/scriptComplete.js`.
    subsequently started processes.
 5. Settings persist through `GetAppSettings`/`SaveAppSettings` in `config.json.settings`; frontend
    normalization lives in `appSettings.js` and has `node:test` coverage.
+6. A danger section at the end exposes Factory Reset independently from Save. Its first action opens an
+   inline second confirmation that names deleted data, retained user/native/Docker data and process exit.
+   Only the second action emits reset. Backend failure keeps the dialog and browser preferences intact;
+   success clears the exact Rootyard browser keys and then quits.
 
 ### 3.7 Project Environment Pattern
 
@@ -459,6 +463,10 @@ Compare the same scope and editor state when assessing consistency.
   table and shared scan flow for every client. Mask connection and structured values in rows, tooltips,
   drawers, scan results and confirmations until explicitly revealed. Pool references resolve current
   resource values in field editors; editing one field detaches only that field's reference.
+- Setting rows and selectors display the real persisted field and source label. API Key, Token and Base
+  URL remain editor role labels only; never display or persist `connection.*` or `capability` aliases.
+  Equal values from different source instances remain separate rows, while rescanning one instance does
+  not add another row.
 - Settings exposes Managed fields as a toolbar drawer, with the same four client tabs and row density.
   Built-ins use selection checkboxes; Git identity and AI connection fields are selected by default,
   with other built-ins initially unchecked. Saved selections take precedence. Custom keys specify type and sensitivity. The pool defaults to

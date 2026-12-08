@@ -14,7 +14,6 @@ import {
   filterPoolEntries,
   isEnvironmentStaleError,
   normalizePoolColumnWidths,
-  poolIdentity,
   poolItemUsage,
   poolSelectionConflicts,
   readPoolColumnWidths,
@@ -37,6 +36,8 @@ const props = defineProps({
   startScan: { type: Function, required: true },
   loadScanRoots: { type: Function, required: true },
   saveScanRoots: { type: Function, required: true },
+  loadScanSources: { type: Function, default: async () => [] },
+  saveScanSources: { type: Function, default: async () => undefined },
   deleteScanRoot: { type: Function, required: true },
   pickScanRoot: { type: Function, required: true },
   openScan: { type: Function, default: null },
@@ -320,6 +321,7 @@ async function restoreItem(item) {
       adapter: item.adapter,
       field: item.field,
       value: item.value,
+		source: item.source,
     })
     selectedKey.value = ''
   } catch (error) {
@@ -331,9 +333,9 @@ async function saveReplacement(request) {
   relationshipSaving.value = true
   clearError()
   try {
+    const existingIDs = new Set((props.document.config.pool.items || []).map((item) => item.id))
     const saved = await props.replaceItem({ revision: props.document.revision, ...request })
-    const identity = poolIdentity(request)
-    const target = saved.config.pool.items.find((item) => poolIdentity(item) === identity)
+    const target = saved.config.pool.items.find((item) => !existingIDs.has(item.id) && item.adapter === request.adapter && item.field === request.field && item.value === request.value)
     if (target) selectedKey.value = target.id
     replaceOpen.value = false
     savedWithoutApply.value = true
@@ -386,10 +388,10 @@ async function scanPool() {
   scanScopeOpen.value = true
 }
 
-async function startPoolScan(roots) {
+async function startPoolScan(scope) {
   clearError()
   try {
-    await props.startScan(roots)
+    await props.startScan(scope)
     scanScopeOpen.value = false
   } catch (error) {
     captureError(error)
@@ -491,6 +493,7 @@ watch(selected, async (next) => {
             <span class="pool-row-value-group">
               <code :title="displayValue(entry)">{{ displayValue(entry) }}</code>
               <span v-if="entry.name" class="pool-row-name">{{ entry.name }}</span>
+			  <span v-if="entry.source?.label" class="pool-row-description" :title="entry.source.label">{{ entry.source.label }}</span>
               <span v-if="entry.description" class="pool-row-description">{{ entry.description }}</span>
             </span>
             <span class="pool-row-usage pool-row-presets" :aria-label="presetUsageLabel(entry)">
@@ -517,6 +520,7 @@ watch(selected, async (next) => {
             <h2 :title="displayValue(selected, revealed)">{{ displayValue(selected, revealed) }}</h2>
             <AppButton v-if="sensitiveValue(selected)" size="sm" :aria-label="t(revealed ? 'environments.pool.actions.hideValue' : 'environments.pool.actions.revealValue')" @click="revealed = !revealed">{{ t(revealed ? 'environments.pool.actions.hideValue' : 'environments.pool.actions.revealValue') }}</AppButton>
             <p v-if="selected.name">{{ selected.name }}</p>
+			<p v-if="selected.source?.label"><code :title="selected.source.label">{{ selected.source.label }}</code></p>
           </div>
           <AppButton size="sm" icon-only :title="t('environments.pool.actions.closeDetails')" :aria-label="t('environments.pool.actions.closeDetails')" @click="closeDetails">
             <template #icon><AppIcon :icon="X" :size="15" /></template>
@@ -566,7 +570,7 @@ watch(selected, async (next) => {
 
     <EnvironmentSettingFieldsDrawer v-if="saveFields" :open="fieldsOpen" :document="document" :save-fields="saveFields" @close="fieldsOpen = false" />
     <EnvironmentPoolItemDialog :setting-fields="definitions" :open="dialogOpen" :mode="dialogMode" :item="dialogItem" :saving="saving" @save="saveItem" @close="dialogOpen = false" />
-    <EnvironmentPoolScanDialog :setting-fields="definitions" :open="scanScopeOpen" :scanning="scanning" :load-roots="loadScanRoots" :save-roots="saveScanRoots" :delete-root="deleteScanRoot" :pick-directory="pickScanRoot" @scan="startPoolScan" @close="scanScopeOpen = false" />
+    <EnvironmentPoolScanDialog :setting-fields="definitions" :open="scanScopeOpen" :scanning="scanning" :load-roots="loadScanRoots" :save-roots="saveScanRoots" :load-sources="loadScanSources" :save-sources="saveScanSources" :delete-root="deleteScanRoot" :pick-directory="pickScanRoot" @scan="startPoolScan" @close="scanScopeOpen = false" />
     <EnvironmentPoolReplaceDialog :setting-fields="definitions" :open="replaceOpen" :source="selected" :usage="usage" :saving="relationshipSaving" @save="saveReplacement" @close="replaceOpen = false" />
     <EnvironmentPoolAddToPresetDialog :setting-fields="definitions" :open="addToPresetOpen" :items="selectedItems" :presets="document.config.presets" :saving="relationshipSaving" @save="saveSelectedToPreset" @close="addToPresetOpen = false" />
   </section>

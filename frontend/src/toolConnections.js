@@ -16,6 +16,47 @@ export const commonToolSettings = {
   ],
 }
 
+const connectionFields = {
+  codex: {
+    apiKey: ['OPENAI_API_KEY', 'auth.OPENAI_API_KEY'],
+    token: ['config.experimental_bearer_token'],
+    baseUrl: ['OPENAI_BASE_URL', 'config.base_url'],
+  },
+  claude: {
+    apiKey: ['ANTHROPIC_API_KEY', 'env.ANTHROPIC_API_KEY'],
+    token: ['ANTHROPIC_AUTH_TOKEN', 'env.ANTHROPIC_AUTH_TOKEN'],
+    baseUrl: ['ANTHROPIC_BASE_URL', 'env.ANTHROPIC_BASE_URL'],
+  },
+  antigravity: {
+    apiKey: ['GEMINI_API_KEY', 'env.GEMINI_API_KEY'],
+    baseUrl: ['GOOGLE_GEMINI_BASE_URL', 'env.GOOGLE_GEMINI_BASE_URL'],
+  },
+}
+
+export function connectionFieldRole(tool, field) {
+  for (const [role, fields] of Object.entries(connectionFields[tool] || {})) if (fields.includes(field)) return role
+  if (tool === 'codex' && /^config\.model_providers\.[^.]+\.(base_url|experimental_bearer_token)$/.test(field)) return field.endsWith('.base_url') ? 'baseUrl' : 'token'
+  return ''
+}
+
+export function isToolConnectionField(tool, field) { return Boolean(connectionFieldRole(tool, field)) }
+export function canonicalConnectionField(tool, role) { return connectionFields[tool]?.[role]?.[0] || '' }
+export function toolConnectionFieldNames(tool) { return Object.values(connectionFields[tool] || {}).flat() }
+export function toolConnectionRoles(tool) { return Object.keys(connectionFields[tool] || {}) }
+
+export function toolConnectionFromSettings(tool, settings = {}) {
+  const connection = {}
+  const fields = {}
+  for (const [field, value] of Object.entries(settings || {})) {
+    const role = connectionFieldRole(tool, field)
+    if (!role) continue
+    if (fields[role] && fields[role] !== field) throw new Error('connection')
+    connection[role] = value
+    fields[role] = field
+  }
+  return { connection: validateToolConnection(connection), fields }
+}
+
 export function validateToolConnection(connection = {}) {
   for (const name of ['apiKey', 'token', 'baseUrl']) {
     if (connection[name] != null && (typeof connection[name] !== 'string' || /[\x00-\x1f\x7f]/.test(connection[name]))) throw new Error('connection')

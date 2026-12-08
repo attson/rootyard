@@ -1,8 +1,8 @@
 import { settingFieldFor } from './settingFields.js'
 import { envMapToText } from './envVars.js'
-import { validateToolConnection } from './toolConnections.js'
+import { canonicalConnectionField, connectionFieldRole, toolConnectionFromSettings, validateToolConnection } from './toolConnections.js'
 import { poolToolValue } from './toolPoolUi.js'
-export { commonToolSettings, toolConnectionEnvironment, mergeToolConnectionEnvironment, redactToolContent } from './toolConnections.js'
+export { canonicalConnectionField, commonToolSettings, connectionFieldRole, isToolConnectionField, toolConnectionEnvironment, toolConnectionRoles, mergeToolConnectionEnvironment, redactToolContent } from './toolConnections.js'
 export { envMapToText as toolEnvironmentText } from './envVars.js'
 
 export const environmentTools = ['codex', 'claude', 'antigravity']
@@ -55,8 +55,11 @@ export function mcpServerFromDraft(draft) {
 }
 
 export function toolDraft(configuration = {}, poolItems = null, definitions, adapter) {
-  const settings = JSON.parse(JSON.stringify(configuration.settings || {}))
-  const connection = { ...(configuration.connection || {}) }
+	const settings = JSON.parse(JSON.stringify(configuration.settings || {}))
+	const extracted = toolConnectionFromSettings(adapter, settings)
+	const connection = { ...extracted.connection }
+	const connectionFieldNames = { ...extracted.fields }
+	for (const field of Object.keys(settings)) if (connectionFieldRole(adapter, field)) delete settings[field]
   const poolItemIds = { ...(configuration.poolItemIds || {}) }
   const missingPoolItemIDs = []
   const referenceValues = {}
@@ -64,12 +67,12 @@ export function toolDraft(configuration = {}, poolItems = null, definitions, ada
     const item = poolItems.find((item) => item.id === id && item.field === field)
     if (!item) { missingPoolItemIDs.push(id); continue }
     const value = poolToolValue(field, item.value, settingFieldFor(definitions, adapter || item.adapter, field))
-    if (field.startsWith('connection.')) connection[field.slice('connection.'.length)] = value
-    else settings[field] = value
+		const role = connectionFieldRole(adapter, field)
+		if (role) { connection[role] = value; connectionFieldNames[role] = field }
+		else settings[field] = value
     referenceValues[field] = JSON.stringify(value)
   }
-  return { settingsText: JSON.stringify(settings, null, 2), mcpServerIds: [...(configuration.mcpServerIds || [])], connection,
-    connectionManaged: configuration.connection != null || Object.keys(connection).length > 0,
+	return { adapter, settingsText: JSON.stringify(settings, null, 2), mcpServerIds: [...(configuration.mcpServerIds || [])], connection, connectionFieldNames,
     poolItemIds, poolReferencesManaged: configuration.poolItemIds != null, missingPoolItemIDs, referenceValues,
   }
 }
@@ -80,7 +83,12 @@ export function toolConfigurationFromDraft(draft) {
   if (!settings || typeof settings !== 'object' || Array.isArray(settings)) throw new Error('settings')
   if ((draft.missingPoolItemIDs || []).some((id) => Object.values(draft.poolItemIds || {}).includes(id))) throw new Error('poolReference')
   const connection = validateToolConnection(draft.connection)
-  return { settings, mcpServerIds: [...new Set(draft.mcpServerIds || [])], ...(draft.connectionManaged || Object.keys(connection).length ? { connection } : {}), ...(draft.poolReferencesManaged || Object.keys(draft.poolItemIds || {}).length ? { poolItemIds: { ...draft.poolItemIds } } : {}) }
+	for (const [role, value] of Object.entries(connection)) {
+		const field = draft.connectionFieldNames?.[role] || canonicalConnectionField(draft.adapter, role)
+		if (!field) throw new Error('connection')
+		settings[field] = value
+	}
+	return { settings, mcpServerIds: [...new Set(draft.mcpServerIds || [])], ...(draft.poolReferencesManaged || Object.keys(draft.poolItemIds || {}).length ? { poolItemIds: { ...draft.poolItemIds } } : {}) }
 }
 
 export { visibleSettingFields, settingFieldFor } from './settingFields.js'

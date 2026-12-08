@@ -43,6 +43,8 @@ type App struct {
 	envService                 *projectenv.Service
 	environmentScans           map[string]context.CancelFunc
 	environmentScanMu          sync.Mutex
+	environmentScanWG          sync.WaitGroup
+	factoryResetting           bool
 	environmentScan            func(context.Context, projectenv.ScanRequest, func(projectenv.ScanProgress)) (projectenv.ScanResult, error)
 	environmentScanID          func() (string, error)
 	environmentEmit            func(string, any)
@@ -50,6 +52,9 @@ type App struct {
 	environmentDirectoryDialog func(context.Context, runtime.OpenDialogOptions) (string, error)
 	containerOpenDialog        func(context.Context, runtime.OpenDialogOptions) (string, error)
 	containerSaveDialog        func(context.Context, runtime.SaveDialogOptions) (string, error)
+	userCacheDir               func() (string, error)
+	removePath                 func(string) error
+	removeAll                  func(string) error
 }
 
 type CommandInput struct {
@@ -127,6 +132,9 @@ func NewAppWithConfig(cfgPath string) *App {
 		docker:           docker.New(),
 		configPath:       cfgPath,
 		environmentScans: make(map[string]context.CancelFunc),
+		userCacheDir:     os.UserCacheDir,
+		removePath:       os.Remove,
+		removeAll:        os.RemoveAll,
 	}
 	app.envService = projectenv.NewService(cfgPath, gitadapter.New(), codexadapter.New())
 	app.envService.SetPrivilegedWriter(projectenv.NewPrivilegedWriter(cfgPath))

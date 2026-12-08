@@ -1,5 +1,6 @@
 import { settingFieldFor } from './settingFields.js'
 import { isToolPoolField, poolToolValue, validToolPoolValue } from './toolPoolUi.js'
+import { connectionFieldRole } from './toolConnections.js'
 export { activateDialogFocus } from './dialogFocus.js'
 export const environmentGitKeys = [
   'user.name',
@@ -192,6 +193,7 @@ function normalizePoolItem(item) {
     value: valueFor(item, 'value', 'Value', ''),
     name: valueFor(item, 'name', 'Name', ''),
     description: valueFor(item, 'description', 'Description', ''),
+    source: normalizeResourceSource(item),
     createdAt: valueFor(item, 'createdAt', 'CreatedAt', ''),
     updatedAt: valueFor(item, 'updatedAt', 'UpdatedAt', ''),
   }
@@ -202,8 +204,20 @@ function normalizeIgnoredPoolItem(item) {
     adapter: valueFor(item, 'adapter', 'Adapter', ''),
     field: valueFor(item, 'field', 'Field', ''),
     value: valueFor(item, 'value', 'Value', ''),
+    source: normalizeResourceSource(item),
     ignoredAt: valueFor(item, 'ignoredAt', 'IgnoredAt', ''),
   }
+}
+
+function normalizeResourceSource(item) {
+  const source = valueFor(item, 'source', 'Source', null)
+  if (!source) return undefined
+  const normalized = {
+    kind: valueFor(source, 'kind', 'Kind', ''),
+    id: valueFor(source, 'id', 'ID', ''),
+    label: valueFor(source, 'label', 'Label', ''),
+  }
+  return normalized.kind || normalized.id || normalized.label ? normalized : undefined
 }
 
 function normalizeSkill(skill) {
@@ -407,7 +421,6 @@ export function presetResourceCounts(preset = {}) {
       .filter((intent) => intent?.mode === 'set' || intent?.mode === 'clear').length +
       Object.values(preset.tools || {}).reduce((count, tool) => count + new Set([
         ...Object.keys(tool.settings || {}),
-        ...Object.keys(tool.connection || {}).map((key) => `connection.${key}`),
         ...Object.keys(tool.poolItemIds || {}),
       ]).size, 0),
     skills: (preset.skillIds || []).length,
@@ -439,7 +452,13 @@ export function skillResourceUsage(document, skillID) {
 }
 
 export function poolIdentity(item = {}) {
+  const source = valueFor(item, 'source', 'Source', {}) || {}
+  const itemID = valueFor(item, 'id', 'ID', '')
+  const sourceKind = valueFor(source, 'kind', 'Kind', '') || (itemID ? 'legacy' : '')
+  const sourceID = valueFor(source, 'id', 'ID', '') || (sourceKind === 'legacy' ? itemID : '')
   return [
+    sourceKind,
+    sourceID,
     valueFor(item, 'adapter', 'Adapter', ''),
     valueFor(item, 'field', 'Field', ''),
     valueFor(item, 'value', 'Value', ''),
@@ -501,7 +520,7 @@ export function filterPoolEntries(document, filters = {}) {
     if (filters.usage === 'used' && usage.total === 0) return false
     if (filters.usage === 'unused' && usage.total > 0) return false
     if (search) {
-      const haystack = [entry.id, entry.name, entry.description, entry.adapter, entry.field, entry.value]
+		const haystack = [entry.id, entry.name, entry.description, entry.source?.label, entry.adapter, entry.field, entry.value]
         .filter(Boolean).join(' ').toLowerCase()
       if (!haystack.includes(search)) return false
     }
@@ -513,7 +532,8 @@ export function poolSelectionConflicts(items = []) {
   const groups = new Map()
   for (const item of items) {
     const field = valueFor(item, 'field', 'Field', '')
-    const groupField = ['connection.apiKey', 'connection.token'].includes(field) ? 'connection.auth' : field
+		const role = connectionFieldRole(valueFor(item, 'adapter', 'Adapter', ''), field)
+		const groupField = ['apiKey', 'token'].includes(role) ? 'connection.auth' : role ? `connection.${role}` : field
     const key = `${valueFor(item, 'adapter', 'Adapter', '')}\u0000${groupField}`
     const group = groups.get(key) || []
     group.push(item)
@@ -549,29 +569,28 @@ export function applyPoolItemsToPreset(preset = {}, items = [], confirmReplaceme
     if (isToolPoolField(adapter, field, definitions)) {
       next.tools ||= {}
       const tool = next.tools[adapter] ||= { settings: {}, mcpServerIds: [] }
-      const oppositeField = field === 'connection.apiKey' ? 'connection.token' : field === 'connection.token' ? 'connection.apiKey' : ''
-      const currentID = tool.poolItemIds?.[field] || (oppositeField && tool.poolItemIds?.[oppositeField])
+		const role = connectionFieldRole(adapter, field)
+		const conflictingRoles = ['apiKey', 'token'].includes(role) ? new Set(['apiKey', 'token']) : new Set([role].filter(Boolean))
+		const referencedFields = Object.keys(tool.poolItemIds || {}).filter((key) => role ? conflictingRoles.has(connectionFieldRole(adapter, key)) : key === field)
+		const currentField = referencedFields[0] || field
+		const currentID = tool.poolItemIds?.[currentField]
       const value = poolToolValue(field, valueFor(item, 'value', 'Value', ''), settingFieldFor(definitions, adapter, field))
-      const currentValues = field.startsWith('connection.') ? tool.connection || {} : tool.settings || {}
-      const currentKey = field.startsWith('connection.') ? field.slice('connection.'.length) : field
-      const oppositeKey = oppositeField.slice('connection.'.length)
-      const manualKey = Object.hasOwn(currentValues, currentKey) && currentValues[currentKey] !== '' ? currentKey : oppositeKey
-      const replacesManual = !currentID && Object.hasOwn(currentValues, manualKey) &&
-        currentValues[manualKey] !== '' && (manualKey !== currentKey || JSON.stringify(currentValues[manualKey]) !== JSON.stringify(value))
+		const manualFields = Object.keys(tool.settings || {}).filter((key) => role ? conflictingRoles.has(connectionFieldRole(adapter, key)) : key === field)
+		const manualKey = manualFields[0] || field
+		const replacesManual = !currentID && Object.hasOwn(tool.settings || {}, manualKey) &&
+			tool.settings[manualKey] !== '' && (manualKey !== field || JSON.stringify(tool.settings[manualKey]) !== JSON.stringify(value))
       if (currentID && currentID !== id) {
         conflicts.push({ adapter, field, currentPoolItemId: currentID, nextPoolItemId: id })
         if (!confirmReplacements) continue
       } else if (replacesManual) {
-        conflicts.push({ adapter, field, currentValue: currentValues[manualKey], nextPoolItemId: id })
+			conflicts.push({ adapter, field, currentValue: tool.settings[manualKey], nextPoolItemId: id })
         if (!confirmReplacements) continue
       }
-      if (oppositeField) {
-        if (tool.connection) delete tool.connection[oppositeField.slice('connection.'.length)]
-        if (tool.poolItemIds) delete tool.poolItemIds[oppositeField]
-      }
-      if (field.startsWith('connection.')) {
-        tool.connection = { ...tool.connection, [field.slice('connection.'.length)]: value }
-      } else tool.settings = { ...tool.settings, [field]: value }
+		if (role) {
+			for (const key of Object.keys(tool.settings || {})) if (conflictingRoles.has(connectionFieldRole(adapter, key))) delete tool.settings[key]
+			for (const key of Object.keys(tool.poolItemIds || {})) if (conflictingRoles.has(connectionFieldRole(adapter, key))) delete tool.poolItemIds[key]
+		}
+		tool.settings = { ...tool.settings, [field]: value }
       tool.poolItemIds = { ...tool.poolItemIds, [field]: id }
       continue
     }

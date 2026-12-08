@@ -217,8 +217,11 @@ A **Resource** is a **Setting**, **Skill**, or structured **MCPServer**. MCP res
 through `Preset.tools` or the built-in user scope's explicit per-client MCP source; `Preset.launchEnv`
 holds an optional command-variable snapshot in the same Preset.
 Legacy top-level `LaunchEnvPreset` records migrate into Presets without overwriting existing data.
-Their detailed ownership and reference contracts are in `ENVIRONMENT_TOOLS.md`. Setting identity is the exact
-`(adapter, field, value)` tuple; ignored identities use the same tuple and cannot overlap active values.
+Their detailed ownership and reference contracts are in `ENVIRONMENT_TOOLS.md`. A Setting preserves its
+real source field and a non-secret source `{kind,id,label}`. Identity is the exact
+`(source.kind, source.id, adapter, field, canonical value)` tuple; ignored identities use the same tuple.
+Equal values from different source instances remain distinct. A legacy active Setting without source is
+isolated by its resource ID and is not backfilled.
 The compatibility Go/API name `PoolItem` and persisted `poolItemId` field remain in use for Settings.
 Setting usage is derived from Presets and their effective bindings; it is never persisted. In-use values
 cannot be deleted/ignored. Replacement migrates only explicitly selected Preset references atomically.
@@ -229,7 +232,8 @@ use canonical JSON identity; native discovery and typed reference rules are defi
 Optional `settingFields` owns user-selected built-in fields and custom typed native keys for all four
 adapters. Disabling a definition preserves resources/references; used custom definitions protect their
 key, type and sensitivity. Missing registry data enables Git identity (`user.name`, `user.email`) and
-AI connection fields (`connection.apiKey`, `connection.token`, `connection.baseUrl`); other built-ins
+AI clients' supported real connection fields; connection roles are derived from `adapter + field` only at
+validation/launch time and are not persisted as `connection.*` or capability metadata. Other built-ins
 remain available but unchecked. Explicit saved selections take precedence.
 
 A **Skill** is an immutable, copied artifact identified by normalized name plus content hash. Metadata
@@ -437,6 +441,14 @@ returned by Wails are authoritative. `rootyard.settings.language` in browser sto
 non-authoritative startup cache used before backend settings load; it must not override the loaded
 backend preference.
 
+`App.FactoryReset` is an explicit destructive local operation behind a second Settings confirmation. It
+deletes only Rootyard-owned launcher/environment files, retained environment resources and update cache;
+the frontend then removes its exact Rootyard browser preference keys and quits. Launcher config is removed
+last so partial failures remain retryable. Repositories, native AI/Git configuration, CC Switch data,
+Docker containers and the config parent directory are never reset. The backend blocks new environment
+scans and update downloads, cancels and waits for active work before deleting, and restores the local
+control server when a partial failure leaves the application running.
+
 ## 5. Value Objects
 
 | Value Object | Attributes | Notes |
@@ -445,8 +457,9 @@ backend preference.
 | `runner.LogLine` | `ID`, `Stream`, `Text` | `Stream` is `stdout` or `stderr` |
 | `docker.Info` | `Available`, `Version`, `Reason` | Availability probe result |
 | `filetree.FileBytes` | `Data`, `ModTime`, `IsBinary`, `TruncatedAt` | Used for editor/preview bytes |
-| `projectenv.PoolItem` | `ID`, `Adapter`, `Field`, `Value`, `Name`, `Description`, timestamps | Active reusable value with exact tuple identity |
-| `projectenv.IgnoredPoolItem` | `Adapter`, `Field`, `Value`, `IgnoredAt` | Long-lived scan suppression identity |
+| `projectenv.ResourceSource` | `Kind`, `ID`, `Label` | Non-secret source-instance provenance; kinds are manual, native, process-env and cc-switch |
+| `projectenv.PoolItem` | `ID`, `Source`, `Adapter`, `Field`, `Value`, `Name`, `Description`, timestamps | Active reusable value with source-aware identity |
+| `projectenv.IgnoredPoolItem` | `Source`, `Adapter`, `Field`, `Value`, `IgnoredAt` | Long-lived source-aware scan suppression identity |
 | `projectenv.ManagedTarget` | `ID`, `Kind`, `Path`, `PresetID`, `SkillSource`, `MCPSources`, timestamps | Internal durable representation of an Application Scope; only `target_user` may persist independent Skill and per-client MCP sources |
 | `projectenv.ResourceSelection` | `Mode`, `ResourceIDs` | User resource source: custom is an exact set including empty; unmanaged leaves that native resource kind untouched; missing Skill means inherit while a missing MCP client retains legacy incremental behavior |
 | `projectenv.TargetLocation` | `Path`, `Role` | Derived primary publication or discovery-only location metadata |
@@ -467,6 +480,7 @@ backend preference.
 | docker CLI snapshots | ContainerState, ComposeService | Runtime only |
 | `<config>.control.json` | Control State | Runtime-only discovery, removed on shutdown |
 | `config.json.settings` | App Settings | Cross-project runtime and log display preferences |
+| `config.json.environmentPoolScanSources[]` | Optional Settings scan preferences | Selected source IDs only; defaults empty and never stores discovered credentials |
 | `environments.json.resources.settings[]` | Setting Resource | Authoritative deduplicated active values referenced by presets |
 | `environments.json.resources.ignoredSettings[]` | Ignored Setting identity | Authoritative long-lived identities excluded from manual import |
 | `environments.json.resources.skills[]` | Skill Resource | Immutable artifact metadata |

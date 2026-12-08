@@ -30,6 +30,7 @@ import {
   EstimateEnvironmentTokens,
   GetEnvironmentDocument,
   GetEnvironmentPoolScanRoots,
+  GetEnvironmentPoolScanSources,
   GetEnvironmentSkillDiscoveryPaths,
   GetEnvironmentState,
   IgnoreEnvironmentPoolItem,
@@ -42,6 +43,7 @@ import {
   SaveEnvironmentSettingFields,
   SaveEnvironmentPoolItem,
   SaveEnvironmentPoolScanRoots,
+  SaveEnvironmentPoolScanSources,
   SaveEnvironmentSkillDiscoveryPaths,
   SaveEnvironmentPreset,
   SaveEnvironmentRule,
@@ -157,7 +159,7 @@ async function startScan(ruleIDs = []) {
   }
 }
 
-async function startPoolScan(roots = []) {
+async function startPoolScan(scope = {}) {
   if (scanStarting.value || scanID.value) return
   scanGeneration++
   scanStarting.value = true
@@ -167,7 +169,9 @@ async function startPoolScan(roots = []) {
   error.value = ''
   scanProgress.value = {}
   try {
-    scanID.value = await StartEnvironmentPoolScan(roots, document.value.revision)
+    const roots = scope.roots || []
+    const sources = scope.sources || []
+    scanID.value = await StartEnvironmentPoolScan({ roots, revision: document.value.revision, sources })
     const completion = pendingScanCompletions.get(scanID.value)
     if (completion) await onScanComplete(completion)
   } catch (cause) {
@@ -243,7 +247,9 @@ async function startUnifiedResourceScan(scope) {
   error.value = ''
   scanProgress.value = {}
   try {
-    scanID.value = await StartEnvironmentPoolScan(scope.roots || [], document.value.revision)
+    const roots = scope.roots || []
+    const sources = scope.sources || []
+    scanID.value = await StartEnvironmentPoolScan({ roots, revision: document.value.revision, sources })
     const completion = pendingScanCompletions.get(scanID.value)
     if (completion) {
       pendingScanCompletions.delete(scanID.value)
@@ -402,6 +408,14 @@ function loadPoolScanRoots() {
 
 function savePoolScanRoots(roots) {
   return SaveEnvironmentPoolScanRoots(roots)
+}
+
+function loadPoolScanSources() {
+  return GetEnvironmentPoolScanSources()
+}
+
+function savePoolScanSources(sources) {
+  return SaveEnvironmentPoolScanSources(sources)
 }
 
 function loadSkillDiscoveryPaths() {
@@ -656,6 +670,8 @@ onUnmounted(() => {
         :skill-scan-error="skillScanErrorMessage"
         :load-scan-roots="loadPoolScanRoots"
         :save-scan-roots="savePoolScanRoots"
+        :load-scan-sources="loadPoolScanSources"
+        :save-scan-sources="savePoolScanSources"
         :load-skill-discovery-paths="loadSkillDiscoveryPaths"
         :save-skill-discovery-paths="saveSkillDiscoveryPaths"
         :delete-scan-root="deletePoolScanRoot"

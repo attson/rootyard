@@ -85,8 +85,16 @@ func TestValidateConfigRejectsDuplicatePoolIDsAndIdentities(t *testing.T) {
 		{
 			name: "duplicate active identity",
 			pool: Pool{Items: []PoolItem{
-				validPoolItem("pool_one", AdapterGit, "user.email", "ada@example.com"),
-				validPoolItem("pool_two", AdapterGit, "user.email", "ada@example.com"),
+				func() PoolItem {
+					item := validPoolItem("pool_one", AdapterGit, "user.email", "ada@example.com")
+					item.Source = ResourceSource{Kind: ResourceSourceNative, ID: "same", Label: "same"}
+					return item
+				}(),
+				func() PoolItem {
+					item := validPoolItem("pool_two", AdapterGit, "user.email", "ada@example.com")
+					item.Source = ResourceSource{Kind: ResourceSourceNative, ID: "same", Label: "same"}
+					return item
+				}(),
 			}},
 		},
 		{
@@ -99,8 +107,12 @@ func TestValidateConfigRejectsDuplicatePoolIDsAndIdentities(t *testing.T) {
 		{
 			name: "active and ignored identity",
 			pool: Pool{
-				Items:   []PoolItem{validPoolItem("pool_model", AdapterCodex, "model", "gpt-6")},
-				Ignored: []IgnoredPoolItem{{Adapter: AdapterCodex, Field: "model", Value: "gpt-6", IgnoredAt: poolTestTimestamp}},
+				Items: []PoolItem{func() PoolItem {
+					item := validPoolItem("pool_model", AdapterCodex, "model", "gpt-6")
+					item.Source = ResourceSource{Kind: ResourceSourceNative, ID: "same", Label: "same"}
+					return item
+				}()},
+				Ignored: []IgnoredPoolItem{{Adapter: AdapterCodex, Field: "model", Value: "gpt-6", Source: ResourceSource{Kind: ResourceSourceNative, ID: "same", Label: "same"}, IgnoredAt: poolTestTimestamp}},
 			},
 		},
 	}

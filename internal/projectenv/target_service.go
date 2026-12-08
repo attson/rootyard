@@ -135,7 +135,7 @@ func (s *Service) UpdateTarget(ctx context.Context, request UpdateTargetRequest)
 					target.MCPSources[tool] = ResourceSelection{Mode: selection.Mode, ResourceIDs: ids}
 					if configuration, ok := target.Tools[tool]; ok {
 						configuration.MCPServerIDs = nil
-						if len(configuration.Settings) == 0 && configuration.Connection == nil && len(configuration.PoolItemIDs) == 0 {
+						if len(configuration.Settings) == 0 && len(configuration.PoolItemIDs) == 0 {
 							delete(target.Tools, tool)
 						} else {
 							target.Tools[tool] = configuration

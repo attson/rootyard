@@ -149,6 +149,7 @@ func TestEnvironmentPoolMutationsDelegateAndPropagateStaleErrors(t *testing.T) {
 		Adapter:  adapter,
 		Field:    field,
 		Value:    value,
+		Source:   doc.Config.Resources.IgnoredSettings[0].Source,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -189,7 +190,7 @@ func TestEnvironmentPoolMutationsDelegateAndPropagateStaleErrors(t *testing.T) {
 	}
 }
 
-func TestStartEnvironmentPoolScanPassesRootsRevisionAndCollectionFlag(t *testing.T) {
+func TestStartEnvironmentPoolScanPassesRequestAndCollectionFlag(t *testing.T) {
 	app := newTestApp(t)
 	app.ctx = context.Background()
 	app.environmentScanID = func() (string, error) { return "scan_pool", nil }
@@ -199,11 +200,13 @@ func TestStartEnvironmentPoolScanPassesRootsRevisionAndCollectionFlag(t *testing
 		requests <- got
 		return projectenv.ScanResult{}, nil
 	}
-	if _, err := app.StartEnvironmentPoolScan([]string{"/workspace", "/one-time"}, "rev-1"); err != nil {
+	if _, err := app.StartEnvironmentPoolScan(projectenv.PoolScanRequest{
+		Roots: []string{"/workspace", "/one-time"}, Revision: "rev-1", Sources: []string{projectenv.PoolScanSourceProcessEnv},
+	}); err != nil {
 		t.Fatal(err)
 	}
 	got := <-requests
-	if !got.CollectPool || got.Revision != "rev-1" || !reflect.DeepEqual(got.RepositoryRoots, []string{"/workspace", "/one-time"}) || len(got.RuleIDs) != 0 {
+	if !got.CollectPool || got.Revision != "rev-1" || !reflect.DeepEqual(got.RepositoryRoots, []string{"/workspace", "/one-time"}) || !reflect.DeepEqual(got.Sources, []string{projectenv.PoolScanSourceProcessEnv}) || len(got.RuleIDs) != 0 {
 		t.Fatalf("request = %+v", got)
 	}
 }

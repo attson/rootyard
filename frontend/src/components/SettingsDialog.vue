@@ -9,8 +9,9 @@ const props = defineProps({
   settings: Object,
   saving: Boolean,
   error: String,
+	resetting: Boolean,
 })
-const emit = defineEmits(['save', 'close'])
+const emit = defineEmits(['save', 'close', 'factory-reset'])
 const { t } = useI18n()
 
 const fontOptions = ['monospace']
@@ -21,6 +22,7 @@ const fontChoice = ref('monospace')
 const customFont = ref('')
 const fontSize = ref(11)
 const letterSpacing = ref(0)
+const resetConfirm = ref(false)
 
 function reset(value) {
   const settings = normalizeAppSettings(value)
@@ -37,6 +39,7 @@ function reset(value) {
 
 watch(() => [props.show, props.settings], ([show]) => {
   if (show) reset(props.settings)
+	if (show) resetConfirm.value = false
 }, { immediate: true, deep: true })
 
 const chosenFont = computed(() => fontChoice.value === '__custom__' ? customFont.value.trim() : fontChoice.value)
@@ -61,11 +64,15 @@ function save() {
     logLetterSpacing: Number(letterSpacing.value),
   })
 }
+
+function close() {
+  if (!props.saving && !props.resetting) emit('close')
+}
 </script>
 
 <template>
   <Transition name="dlg-fade">
-    <div v-if="show" class="mask" @click.self="emit('close')">
+    <div v-if="show" class="mask" @click.self="close">
       <Transition name="dlg-pop" appear>
         <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="settings-title">
           <div class="dialog-head">
@@ -120,10 +127,23 @@ function save() {
             <div class="preview" :style="previewStyle">{{ t('settings.preview') }}</div>
           </section>
 
+		  <section class="danger-zone">
+			<h4>{{ t('settings.factoryResetTitle') }}</h4>
+			<p>{{ t('settings.factoryResetSummary') }}</p>
+			<AppButton v-if="!resetConfirm" variant="danger" :disabled="saving || resetting" @click="resetConfirm = true">{{ t('settings.factoryReset') }}</AppButton>
+			<div v-else class="reset-confirm" role="alertdialog" :aria-label="t('settings.factoryResetConfirmTitle')">
+			  <strong>{{ t('settings.factoryResetConfirmTitle') }}</strong>
+			  <p>{{ t('settings.factoryResetDeletes') }}</p>
+			  <p>{{ t('settings.factoryResetKeeps') }}</p>
+			  <p>{{ t('settings.factoryResetExit') }}</p>
+			  <div class="reset-actions"><AppButton variant="secondary" :disabled="resetting" @click="resetConfirm = false">{{ t('common.cancel') }}</AppButton><AppButton variant="danger" :disabled="resetting" @click="emit('factory-reset')">{{ resetting ? t('settings.factoryResetting') : t('settings.factoryResetConfirm') }}</AppButton></div>
+			</div>
+		  </section>
+
           <p v-if="error" class="error">{{ error }}</p>
           <div class="actions">
-            <AppButton variant="secondary" :disabled="saving" @click="emit('close')">{{ t('common.cancel') }}</AppButton>
-            <AppButton variant="primary" :disabled="saving || !canSave" @click="save">{{ saving ? t('common.saving') : t('common.save') }}</AppButton>
+            <AppButton variant="secondary" :disabled="saving || resetting" @click="emit('close')">{{ t('common.cancel') }}</AppButton>
+            <AppButton variant="primary" :disabled="saving || resetting || !canSave" @click="save">{{ saving ? t('common.saving') : t('common.save') }}</AppButton>
           </div>
         </div>
       </Transition>
@@ -197,6 +217,12 @@ section > input { margin-top: var(--space-4); }
 }
 
 .error { margin: var(--space-5) 0 0; color: var(--danger); font-size: var(--fs-sm); }
+.danger-zone { color: var(--text-secondary); }
+.danger-zone h4 { color: var(--danger); }
+.danger-zone p { margin: 0 0 var(--space-4); font-size: var(--fs-sm); line-height: 1.5; }
+.reset-confirm { padding: var(--space-5); border: 1px solid var(--danger); border-radius: var(--radius-md); background: var(--danger-soft); }
+.reset-confirm strong { display: block; margin-bottom: var(--space-4); color: var(--danger); }
+.reset-actions { display: flex; justify-content: flex-end; gap: var(--space-3); }
 .actions { display: flex; justify-content: flex-end; gap: var(--space-3); padding-top: var(--space-7); }
 
 @media (max-width: 560px) {

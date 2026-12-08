@@ -76,9 +76,9 @@ test('document normalization preserves new resources and preset tool data withou
 })
 
 test('tool drafts resolve exact pool references and keep reference metadata independent', () => {
-  const configuration = { settings: { model: 'old', alwaysThinkingEnabled: true }, mcpServerIds: ['mcp'], poolItemIds: { model: 'model', alwaysThinkingEnabled: 'thinking', 'connection.token': 'auth' } }
-  const pool = [{ id: 'model', adapter: 'claude', field: 'model', value: 'pool-model' }, { id: 'thinking', adapter: 'claude', field: 'alwaysThinkingEnabled', value: 'false' }, { id: 'auth', adapter: 'claude', field: 'connection.token', value: 'synthetic-token' }]
-  const draft = toolDraft(configuration, pool)
+  const configuration = { settings: { model: 'old', alwaysThinkingEnabled: true }, mcpServerIds: ['mcp'], poolItemIds: { model: 'model', alwaysThinkingEnabled: 'thinking', ANTHROPIC_AUTH_TOKEN: 'auth' } }
+  const pool = [{ id: 'model', adapter: 'claude', field: 'model', value: 'pool-model' }, { id: 'thinking', adapter: 'claude', field: 'alwaysThinkingEnabled', value: 'false' }, { id: 'auth', adapter: 'claude', field: 'ANTHROPIC_AUTH_TOKEN', value: 'synthetic-token' }]
+  const draft = toolDraft(configuration, pool, undefined, 'claude')
   assert.deepEqual(JSON.parse(draft.settingsText), { model: 'pool-model', alwaysThinkingEnabled: false })
   assert.equal(draft.connection.token, 'synthetic-token')
   assert.deepEqual(toolConfigurationFromDraft(draft).poolItemIds, configuration.poolItemIds)

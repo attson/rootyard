@@ -188,6 +188,15 @@ export default {
     letterSpacing: '字符间距',
     fontFamilyHint: '字体名称',
     preview: 'go run main.go · 编译完成 0123456789',
+	factoryResetTitle: '危险操作',
+	factoryResetSummary: '清除 Rootyard 本地数据，将当前安装恢复到首次使用状态。',
+	factoryReset: '恢复出厂设置',
+	factoryResetConfirmTitle: '永久清空 Rootyard 数据？',
+	factoryResetDeletes: '将删除 Rootyard 管理的项目、分组、偏好、环境资源、历史、恢复数据和更新缓存。',
+	factoryResetKeeps: '用户仓库、Git 与 AI 客户端原生配置、CC Switch 数据和 Docker 容器会保留。',
+	factoryResetExit: 'Rootyard 将退出；由 Rootyard 启动的本地进程会停止，Docker 容器继续运行。',
+	factoryResetConfirm: '清空数据并退出',
+	factoryResetting: '正在清空...',
   },
   accessibility: {
     settings: '设置',
@@ -831,6 +840,9 @@ export default {
         "invalid": "无效 {count} 项"
       },
       "scanDialog": {
+        "sources": "连接配置来源",
+        "processEnv": "读取当前进程 ENV",
+        "ccSwitch": "读取 CC Switch Provider",
         "advanced": "高级选项",
         "depth": "Skills / MCP 最大深度",
         "skillPaths": "项目 Skill 发现目录",

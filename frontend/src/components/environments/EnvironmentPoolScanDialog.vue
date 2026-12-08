@@ -26,6 +26,8 @@ const props = defineProps({
   targets: { type: Array, default: () => [] },
   loadRoots: { type: Function, required: true },
   saveRoots: { type: Function, required: true },
+  loadSources: { type: Function, default: async () => [] },
+  saveSources: { type: Function, default: async () => undefined },
   deleteRoot: { type: Function, required: true },
   pickDirectory: { type: Function, required: true },
   loadSkillDiscoveryPaths: { type: Function, default: async () => ({ builtInPaths: [], customPaths: [] }) },
@@ -44,10 +46,12 @@ const customPathInputs = ref([])
 const skillPathValidation = computed(() => validateSkillDiscoveryPaths(customSkillPaths.value, builtInSkillPaths.value))
 const directoryTargets = computed(() => props.targets.filter((target) => target.kind === 'directory'))
 const selectedRoots = ref(new Set())
+const selectedSources = ref(new Set())
 const loading = ref(false)
 const submitting = ref(false)
+const loadFailed = ref(false)
 const error = ref('')
-const canScan = computed(() => !loading.value && !submitting.value && !props.scanning && (
+const canScan = computed(() => !loading.value && !loadFailed.value && !submitting.value && !props.scanning && (
   props.resourceMode || roots.value.some((root) => root.available && selectedRoots.value.has(root.path))
 ) && (!props.resourceMode || skillPathValidation.value.valid))
 const dialogTitle = computed(() => props.runStarted
@@ -123,24 +127,29 @@ function normalizedRoots(values) {
 async function load() {
   if (!props.open) return
   loading.value = true
+  loadFailed.value = false
   error.value = ''
   maxDepth.value = 3
   advancedOpen.value = false
   try {
-    const [loadedRoots, discoveryPaths] = await Promise.all([
+    const [loadedRoots, loadedSources, discoveryPaths] = await Promise.all([
       props.loadRoots(),
+      props.loadSources(),
       props.resourceMode ? props.loadSkillDiscoveryPaths() : Promise.resolve(null),
     ])
     const loaded = normalizedRoots(loadedRoots)
     roots.value = loaded
     selectedRoots.value = new Set(loaded.filter((root) => root.selected).map((root) => root.path))
+    selectedSources.value = new Set((loadedSources || []).filter((source) => source === 'process-env' || source === 'cc-switch'))
     builtInSkillPaths.value = discoveryPaths?.builtInPaths ?? discoveryPaths?.BuiltInPaths ?? []
     customSkillPaths.value = [...(discoveryPaths?.customPaths ?? discoveryPaths?.CustomPaths ?? [])]
   } catch (cause) {
     roots.value = []
     selectedRoots.value = new Set()
+    selectedSources.value = new Set()
     builtInSkillPaths.value = []
     customSkillPaths.value = []
+    loadFailed.value = true
     error.value = String(cause?.message || cause || '')
   } finally {
     loading.value = false
@@ -162,6 +171,13 @@ function toggleRoot(root) {
   if (next.has(root)) next.delete(root)
   else next.add(root)
   selectedRoots.value = next
+}
+
+function toggleSource(source) {
+  const next = new Set(selectedSources.value)
+  if (next.has(source)) next.delete(source)
+  else next.add(source)
+  selectedSources.value = next
 }
 
 async function addOneTimeFolder() {
@@ -196,6 +212,8 @@ async function submit() {
   submitting.value = true
   error.value = ''
   try {
+    const sources = [...selectedSources.value].sort()
+    await props.saveSources(sources)
     await props.saveRoots(roots.value.filter((root) => !root.oneTime).map((root) => ({ path: root.path, selected: selectedRoots.value.has(root.path) })))
     if (props.resourceMode) await props.saveSkillDiscoveryPaths(skillPathValidation.value.paths)
     const selectedPaths = roots.value.filter((root) => root.available && selectedRoots.value.has(root.path)).map((root) => root.path)
@@ -206,9 +224,10 @@ async function submit() {
         includeSystem: false,
         targetIds: directoryTargets.value.map((target) => target.id),
         roots: selectedPaths,
+        sources,
         maxDepth: Number.isFinite(depth) ? Math.max(1, Math.min(6, Math.trunc(depth))) : 3,
       })
-    } else emit('scan', selectedPaths)
+    } else emit('scan', { roots: selectedPaths, sources })
   } catch (cause) {
     error.value = String(cause?.message || cause || '')
   } finally {
@@ -234,6 +253,17 @@ onBeforeUnmount(() => releaseFocus())
       </header>
 
       <template v-if="!runStarted">
+      <section class="pool-scan-sources" :aria-label="t('environments.pool.scanDialog.sources')">
+        <h3>{{ t('environments.pool.scanDialog.sources') }}</h3>
+        <label class="pool-scan-source-option">
+          <input type="checkbox" :checked="selectedSources.has('process-env')" :disabled="loading || scanning || submitting" :aria-label="t('environments.pool.scanDialog.processEnv')" @change="toggleSource('process-env')">
+          <span>{{ t('environments.pool.scanDialog.processEnv') }}</span>
+        </label>
+        <label class="pool-scan-source-option">
+          <input type="checkbox" :checked="selectedSources.has('cc-switch')" :disabled="loading || scanning || submitting" :aria-label="t('environments.pool.scanDialog.ccSwitch')" @change="toggleSource('cc-switch')">
+          <span>{{ t('environments.pool.scanDialog.ccSwitch') }}</span>
+        </label>
+      </section>
       <div v-if="resourceMode" class="pool-scan-advanced">
         <AppButton size="sm" :aria-expanded="advancedOpen" :aria-label="t('environments.pool.scanDialog.advanced')" :disabled="scanning || submitting" @click="advancedOpen = !advancedOpen">
           <template #icon><AppIcon :icon="SlidersHorizontal" :size="14" /></template>
@@ -391,6 +421,10 @@ onBeforeUnmount(() => releaseFocus())
 </template>
 
 <style scoped>
+.pool-scan-sources { min-width: 0; display: grid; gap: var(--space-3); }
+.pool-scan-sources h3 { margin: 0; font-size: var(--fs-sm); letter-spacing: 0; }
+.pool-scan-source-option { min-width: 0; display: flex; align-items: center; gap: var(--space-3); color: var(--text-secondary); font-size: var(--fs-sm); cursor: pointer; }
+.pool-scan-source-option input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
 .pool-scan-advanced { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); font-size: var(--fs-sm); }
 .pool-scan-depth { min-width: 0; display: flex; align-items: center; gap: var(--space-3); }
 .pool-scan-depth input { width: 60px; min-width: 0; padding: var(--space-2); color: var(--text); background: var(--bg); border: 1px solid var(--border); }

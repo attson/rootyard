@@ -167,6 +167,33 @@ func TestSetEnvironmentPoolScanRootsRoundTripsAndPreservesOtherConfig(t *testing
 	}
 }
 
+func TestEnvironmentPoolScanSourcesDefaultEmptyAndRoundTripNormalized(t *testing.T) {
+	s := newTestStore(t)
+	cfg, err := s.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.EnvironmentPoolScanSources == nil || len(cfg.EnvironmentPoolScanSources) != 0 {
+		t.Fatalf("default scan sources = %#v, want empty slice", cfg.EnvironmentPoolScanSources)
+	}
+	if err := s.SetWorkspaces([]string{"/workspace"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetEnvironmentPoolScanSources([]string{"process-env", "cc-switch", "process-env", ""}); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = s.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"cc-switch", "process-env"}; !reflect.DeepEqual(cfg.EnvironmentPoolScanSources, want) {
+		t.Fatalf("scan sources = %#v, want %#v", cfg.EnvironmentPoolScanSources, want)
+	}
+	if !reflect.DeepEqual(cfg.Workspaces, []string{"/workspace"}) {
+		t.Fatalf("workspaces = %#v", cfg.Workspaces)
+	}
+}
+
 func TestLoadCorruptJSONReturnsError(t *testing.T) {
 	s := newTestStore(t)
 	if err := os.WriteFile(s.path, []byte("{not json"), 0o644); err != nil {

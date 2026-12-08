@@ -7,13 +7,13 @@ test('pool selection writes typed tool snapshots and exact references without mu
   const items = [
     { id: 'thinking', adapter: 'claude', field: 'alwaysThinkingEnabled', value: 'false' },
     { id: 'env', adapter: 'claude', field: 'env', value: '{"KEY":"private"}' },
-    { id: 'key', adapter: 'codex', field: 'connection.apiKey', value: 'secret' },
+    { id: 'key', adapter: 'codex', field: 'OPENAI_API_KEY', value: 'secret' },
     { id: 'model', adapter: 'antigravity', field: 'model', value: 'gemini-3' },
   ]
   const { preset } = applyPoolItemsToPreset(original, items)
   assert.deepEqual(preset.tools.claude, { settings: { language: 'zh', alwaysThinkingEnabled: false, env: { KEY: 'private' } }, mcpServerIds: ['context'], poolItemIds: { alwaysThinkingEnabled: 'thinking', env: 'env' } })
-  assert.deepEqual(preset.tools.codex.connection, { apiKey: 'secret' })
-  assert.deepEqual(preset.tools.codex.poolItemIds, { 'connection.apiKey': 'key' })
+  assert.deepEqual(preset.tools.codex.settings, { OPENAI_API_KEY: 'secret' })
+  assert.deepEqual(preset.tools.codex.poolItemIds, { OPENAI_API_KEY: 'key' })
   assert.equal(preset.tools.antigravity.settings.model, 'gemini-3')
   assert.deepEqual(original, { tools: { claude: { settings: { language: 'zh' }, mcpServerIds: ['context'] } } })
 })
@@ -48,22 +48,22 @@ test('tool usage honors whole-client overrides and direct rule/default/target re
 })
 
 test('API key and token pool selections conflict and confirmed switches detach the prior auth reference', () => {
-  const apiKey = { id: 'api', adapter: 'claude', field: 'connection.apiKey', value: 'key' }
-  const token = { id: 'token', adapter: 'claude', field: 'connection.token', value: 'token' }
+  const apiKey = { id: 'api', adapter: 'claude', field: 'env.ANTHROPIC_API_KEY', value: 'key' }
+  const token = { id: 'token', adapter: 'claude', field: 'ANTHROPIC_AUTH_TOKEN', value: 'token' }
   const duplicate = applyPoolItemsToPreset({}, [apiKey, token], true)
   assert.equal(duplicate.conflicts.length, 1)
   assert.equal(duplicate.preset.tools?.claude, undefined)
-  const preset = { tools: { claude: { connection: { apiKey: 'old', baseUrl: 'https://example.com' }, poolItemIds: { 'connection.apiKey': 'old', 'connection.baseUrl': 'url' } } } }
+  const preset = { tools: { claude: { settings: { ANTHROPIC_API_KEY: 'old', ANTHROPIC_BASE_URL: 'https://example.com' }, poolItemIds: { ANTHROPIC_API_KEY: 'old', ANTHROPIC_BASE_URL: 'url' } } } }
   assert.equal(applyPoolItemsToPreset(preset, [token]).conflicts.length, 1)
   const switched = applyPoolItemsToPreset(preset, [token], true).preset.tools.claude
-  assert.deepEqual(switched.connection, { token: 'token', baseUrl: 'https://example.com' })
-  assert.deepEqual(switched.poolItemIds, { 'connection.token': 'token', 'connection.baseUrl': 'url' })
+  assert.deepEqual(switched.settings, { ANTHROPIC_BASE_URL: 'https://example.com', ANTHROPIC_AUTH_TOKEN: 'token' })
+  assert.deepEqual(switched.poolItemIds, { ANTHROPIC_BASE_URL: 'url', ANTHROPIC_AUTH_TOKEN: 'token' })
 })
 
 test('pool display masks structured and connection values while retaining ordinary model and boolean text', async () => {
   const { poolDisplayValue, poolToolValue, validToolPoolValue } = await import('./toolPoolUi.js')
-  for (const field of ['connection.apiKey', 'connection.token', 'connection.baseUrl', 'env', 'permissions', 'hooks']) {
-    const item = { field, value: 'private' }
+  for (const [adapter, field] of [['codex', 'OPENAI_API_KEY'], ['claude', 'env.ANTHROPIC_AUTH_TOKEN'], ['antigravity', 'GOOGLE_GEMINI_BASE_URL'], ['claude', 'env'], ['claude', 'permissions'], ['claude', 'hooks']]) {
+    const item = { adapter, field, value: 'private' }
     assert.equal(poolDisplayValue(item), '••••')
     assert.equal(poolDisplayValue(item, true), 'private')
   }
@@ -77,17 +77,17 @@ test('pool display masks structured and connection values while retaining ordina
 test('preset resource counts include tool setting and connection fields once beside legacy fields', async () => {
   const { presetResourceCounts } = await import('./projectEnvironmentUi.js')
   assert.deepEqual(presetResourceCounts({ git: { 'user.name': { mode: 'set' } }, tools: {
-    claude: { settings: { model: 'sonnet', env: { PRIVATE: 'secret' } }, connection: { apiKey: 'secret' }, poolItemIds: { model: 'model', env: 'env', 'connection.apiKey': 'key', language: 'language' } },
-    codex: { connection: { baseUrl: 'https://example.com' } },
+    claude: { settings: { model: 'sonnet', env: { PRIVATE: 'secret' }, ANTHROPIC_API_KEY: 'secret' }, poolItemIds: { model: 'model', env: 'env', ANTHROPIC_API_KEY: 'key', language: 'language' } },
+    codex: { settings: { OPENAI_BASE_URL: 'https://example.com' } },
   } }), { settings: 6, skills: 0 })
 })
 
 test('tool pool selections require confirmation before replacing manual setting or connection values', () => {
-  const preset = { tools: { claude: { settings: { model: 'manual-model', alwaysThinkingEnabled: false }, connection: { apiKey: 'manual-secret' } } } }
+  const preset = { tools: { claude: { settings: { model: 'manual-model', alwaysThinkingEnabled: false, ANTHROPIC_API_KEY: 'manual-secret' } } } }
   for (const item of [
     { id: 'model', adapter: 'claude', field: 'model', value: 'pool-model' },
     { id: 'thinking', adapter: 'claude', field: 'alwaysThinkingEnabled', value: 'true' },
-    { id: 'token', adapter: 'claude', field: 'connection.token', value: 'pool-token' },
+    { id: 'token', adapter: 'claude', field: 'ANTHROPIC_AUTH_TOKEN', value: 'pool-token' },
   ]) {
     const pending = applyPoolItemsToPreset(preset, [item])
     assert.equal(pending.conflicts.length, 1)
@@ -110,7 +110,7 @@ test('Antigravity pool fields preserve native empty string values without allowi
   for (const item of [
     { adapter: 'claude', field: 'model', value: '' },
     { adapter: 'codex', field: 'model', value: '' },
-    { adapter: 'antigravity', field: 'connection.apiKey', value: '' },
+    { adapter: 'antigravity', field: 'GEMINI_API_KEY', value: '' },
     { adapter: 'antigravity', field: 'verbosity', value: '' },
     { adapter: 'antigravity', field: 'modelProvider', value: '   ' },
   ]) assert.equal(validToolPoolValue(item), false)

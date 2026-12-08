@@ -1,5 +1,5 @@
 import { effectiveSettingFields, settingFieldFor } from './settingFields.js'
-const connectionFields = ['connection.apiKey', 'connection.token', 'connection.baseUrl']
+import { isToolConnectionField, toolConnectionFieldNames } from './toolConnections.js'
 const nativeFields = {
   claude: ['model', 'language', 'effortLevel', 'alwaysThinkingEnabled', 'env', 'permissions', 'hooks'],
   antigravity: ['model', 'modelProvider', 'agentMode', 'toolPermission', 'artifactReviewPolicy', 'enableTerminalSandbox', 'allowNonWorkspaceAccess', 'notifications', 'verbosity', 'permissions'],
@@ -10,9 +10,9 @@ export const poolAdapterOptions = ['git', 'codex', 'claude', 'antigravity']
 export const poolAdapterNames = { git: 'Git', codex: 'Codex', claude: 'Claude Code', antigravity: 'Antigravity (agy)' }
 
 export function toolPoolFieldNames(adapter, definitions) {
-  if (definitions) return effectiveSettingFields(definitions).filter((field) => field.adapter === adapter && adapter !== 'git' && (field.custom || field.key.startsWith('connection.') || adapter !== 'codex')).map((field) => field.key)
-  if (adapter === 'codex') return [...connectionFields]
-  return nativeFields[adapter] ? [...nativeFields[adapter], ...connectionFields] : []
+  if (definitions) return effectiveSettingFields(definitions).filter((field) => field.adapter === adapter && adapter !== 'git' && (field.custom || isToolConnectionField(adapter, field.key) || adapter !== 'codex')).map((field) => field.key)
+  if (adapter === 'codex') return toolConnectionFieldNames(adapter)
+  return nativeFields[adapter] ? [...nativeFields[adapter], ...toolConnectionFieldNames(adapter)] : []
 }
 
 export function isToolPoolField(adapter, field, definitions) {
@@ -39,7 +39,7 @@ export function poolToolValue(field, value, definition) {
 }
 
 export function poolValueIsSensitive(item = {}, definitions) {
-  return settingFieldFor(definitions, item.adapter, item.field)?.sensitive || item.field?.startsWith('connection.') || structuredFields.has(item.field) || false
+  return settingFieldFor(definitions, item.adapter, item.field)?.sensitive || isToolConnectionField(item.adapter, item.field) || structuredFields.has(item.field) || false
 }
 
 export function poolDisplayValue(item = {}, revealed = false, definitions) {

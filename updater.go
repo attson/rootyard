@@ -285,6 +285,13 @@ func (a *App) UpdateStartDownload() UpdateState {
 	}
 	u := a.updater
 	u.mu.Lock()
+	if a.factoryResetInProgress() {
+		u.state.Error = "factory reset is in progress"
+		out := u.state
+		u.mu.Unlock()
+		u.emit(a.ctx)
+		return out
+	}
 	if u.downloading.Load() {
 		out := u.state
 		u.mu.Unlock()
@@ -304,14 +311,11 @@ func (a *App) UpdateStartDownload() UpdateState {
 	assetURL := u.state.AssetURL
 	assetSize := u.state.AssetSize
 	latest := u.state.Latest
-	u.mu.Unlock()
-	u.downloading.Store(true)
-	u.emit(a.ctx)
-
 	ctx, cancel := context.WithCancel(context.Background())
-	u.mu.Lock()
 	u.cancel = cancel
+	u.downloading.Store(true)
 	u.mu.Unlock()
+	u.emit(a.ctx)
 
 	go func() {
 		defer u.downloading.Store(false)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"testing"
 	"time"
@@ -450,6 +451,28 @@ func TestEnvironmentPoolScanRootsMergePersistAndDeleteCustomRecords(t *testing.T
 		if root.Path == custom {
 			t.Fatalf("custom root was not deleted: %+v", roots)
 		}
+	}
+}
+
+func TestEnvironmentPoolScanSourcesDefaultOffAndPersist(t *testing.T) {
+	app := newTestApp(t)
+	sources, err := app.GetEnvironmentPoolScanSources()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sources == nil || len(sources) != 0 {
+		t.Fatalf("default sources = %#v, want empty", sources)
+	}
+	if err := app.SaveEnvironmentPoolScanSources([]string{"process-env", "process-env"}); err != nil {
+		t.Fatal(err)
+	}
+	restarted := NewAppWithConfig(app.configPath)
+	sources, err = restarted.GetEnvironmentPoolScanSources()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(sources, []string{"process-env"}) {
+		t.Fatalf("persisted sources = %#v", sources)
 	}
 }
 

@@ -114,21 +114,23 @@ const (
 )
 
 type PoolItem struct {
-	ID          string      `json:"id"`
-	Adapter     AdapterName `json:"adapter"`
-	Field       string      `json:"field"`
-	Value       string      `json:"value"`
-	Name        string      `json:"name,omitempty"`
-	Description string      `json:"description,omitempty"`
-	CreatedAt   string      `json:"createdAt"`
-	UpdatedAt   string      `json:"updatedAt"`
+	ID          string         `json:"id"`
+	Adapter     AdapterName    `json:"adapter"`
+	Field       string         `json:"field"`
+	Value       string         `json:"value"`
+	Source      ResourceSource `json:"source,omitempty"`
+	Name        string         `json:"name,omitempty"`
+	Description string         `json:"description,omitempty"`
+	CreatedAt   string         `json:"createdAt"`
+	UpdatedAt   string         `json:"updatedAt"`
 }
 
 type IgnoredPoolItem struct {
-	Adapter   AdapterName `json:"adapter"`
-	Field     string      `json:"field"`
-	Value     string      `json:"value"`
-	IgnoredAt string      `json:"ignoredAt"`
+	Adapter   AdapterName    `json:"adapter"`
+	Field     string         `json:"field"`
+	Value     string         `json:"value"`
+	Source    ResourceSource `json:"source,omitempty"`
+	IgnoredAt string         `json:"ignoredAt"`
 }
 
 type Pool struct {

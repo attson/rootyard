@@ -115,7 +115,8 @@ func (s *Service) PlanTool(ctx context.Context, req ToolPlanRequest) (ToolPlan, 
 	if err != nil {
 		return block(err)
 	}
-	if req.Tool == "antigravity" && len(config.Settings) > 0 && len(paths) < 2 {
+	nativeSettings := nativeToolSettings(AdapterName(req.Tool), config.Settings)
+	if req.Tool == "antigravity" && len(nativeSettings) > 0 && len(paths) < 2 {
 		return block(fmt.Errorf("Antigravity CLI settings support only the current user scope; project settings publication is unsupported"))
 	}
 	if err := validateToolSettingsForConfig(doc.Config, req.Tool, config.Settings); err != nil {
@@ -139,13 +140,13 @@ func (s *Service) PlanTool(ctx context.Context, req ToolPlanRequest) (ToolPlan, 
 				}
 			} else {
 				selected = nil
-				settings = config.Settings
+				settings = nativeSettings
 				if len(settings) == 0 {
 					continue
 				}
 			}
 		} else {
-			settings = config.Settings
+			settings = nativeSettings
 			if len(settings) == 0 && (mcpSource.Policy == MCPPolicyUnmanaged || (len(servers) == 0 && mcpSource.Policy != MCPPolicyExact)) {
 				continue
 			}
@@ -226,7 +227,7 @@ func savedToolConfigurationWithMCPSource(cfg Config, req ToolPlanRequest) (ToolC
 			if err != nil {
 				return ToolConfiguration{}, target.PresetID, ResolvedMCPSource{}, err
 			}
-			configured := len(configuration.Settings) > 0 || configuration.Connection != nil || len(configuration.PoolItemIDs) > 0
+			configured := len(configuration.Settings) > 0 || len(configuration.PoolItemIDs) > 0
 			if source.Mode == MCPSourceLegacy && !configured && len(source.ResourceIDs) == 0 {
 				return ToolConfiguration{}, target.PresetID, ResolvedMCPSource{}, fmt.Errorf("saved source has no configuration for this tool")
 			}

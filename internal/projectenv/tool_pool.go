@@ -28,12 +28,12 @@ func toolPoolValue(tool, field, value string, configs ...Config) (json.RawMessag
 	if !oneOf(tool, "codex", "claude", "antigravity") {
 		return invalid(fmt.Errorf("unsupported tool: %s", tool))
 	}
-	if strings.HasPrefix(field, "connection.") {
+	if role, connection := toolConnectionFieldRole(AdapterName(tool), field); connection {
 		if strings.TrimSpace(value) == "" {
 			return invalid(fmt.Errorf("tool connection pool values must not be empty"))
 		}
-		connection := &ToolConnection{}
-		if err := setToolPoolConnection(connection, field, value); err != nil {
+		connection := &toolConnection{}
+		if err := setToolPoolConnectionRole(connection, role, value); err != nil {
 			return invalid(err)
 		}
 		if err := validateToolConnection(connection); err != nil {
@@ -72,16 +72,16 @@ func toolPoolValue(tool, field, value string, configs ...Config) (json.RawMessag
 	return raw, nil
 }
 
-func setToolPoolConnection(connection *ToolConnection, field, value string) error {
-	switch field {
-	case "connection.apiKey":
+func setToolPoolConnectionRole(connection *toolConnection, role connectionFieldRole, value string) error {
+	switch role {
+	case connectionRoleAPIKey:
 		connection.APIKey = value
-	case "connection.token":
+	case connectionRoleToken:
 		connection.Token = value
-	case "connection.baseUrl":
+	case connectionRoleBaseURL:
 		connection.BaseURL = value
 	default:
-		return fmt.Errorf("unsupported tool connection field: %s", field)
+		return fmt.Errorf("unsupported tool connection role: %s", role)
 	}
 	return nil
 }
@@ -103,21 +103,12 @@ func resolveToolPoolConfiguration(cfg Config, tool string, configuration ToolCon
 		if err != nil {
 			return ToolConfiguration{}, err
 		}
-		if strings.HasPrefix(field, "connection.") {
-			if resolved.Connection == nil {
-				resolved.Connection = &ToolConnection{}
-			}
-			if err := setToolPoolConnection(resolved.Connection, field, item.Value); err != nil {
-				return ToolConfiguration{}, err
-			}
-		} else {
-			if resolved.Settings == nil {
-				resolved.Settings = map[string]json.RawMessage{}
-			}
-			resolved.Settings[field] = raw
+		if resolved.Settings == nil {
+			resolved.Settings = map[string]json.RawMessage{}
 		}
+		resolved.Settings[field] = raw
 	}
-	if err := validateToolConnection(resolved.Connection); err != nil {
+	if _, err := toolConnectionEnvironment(tool, resolved); err != nil {
 		return ToolConfiguration{}, newError(ErrInvalidEnvironment, "invalid tool connection", err.Error())
 	}
 	return resolved, nil

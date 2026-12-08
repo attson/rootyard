@@ -18,9 +18,12 @@ type PoolImportResult struct {
 }
 
 type poolCandidate struct {
-	Adapter AdapterName
-	Field   string
-	Value   string
+	Adapter     AdapterName
+	Field       string
+	Value       string
+	Source      ResourceSource
+	Name        string
+	Description string
 }
 
 func (s *Service) collectPoolCandidates(ctx context.Context, repos []RepositoryCandidate, configs ...Config) ([]poolCandidate, []Issue) {
@@ -75,14 +78,14 @@ func (s *Service) collectPoolCandidates(ctx context.Context, repos []RepositoryC
 }
 
 func deduplicatePoolCandidates(candidates []poolCandidate) []poolCandidate {
-	sort.Slice(candidates, func(i, j int) bool {
-		return poolIdentity(candidates[i].Adapter, candidates[i].Field, candidates[i].Value) <
-			poolIdentity(candidates[j].Adapter, candidates[j].Field, candidates[j].Value)
+	sort.SliceStable(candidates, func(i, j int) bool {
+		return poolResourceIdentity(candidates[i].Source, candidates[i].Adapter, candidates[i].Field, candidates[i].Value) <
+			poolResourceIdentity(candidates[j].Source, candidates[j].Adapter, candidates[j].Field, candidates[j].Value)
 	})
 	unique := candidates[:0]
 	lastIdentity := ""
 	for _, candidate := range candidates {
-		identity := poolIdentity(candidate.Adapter, candidate.Field, candidate.Value)
+		identity := poolResourceIdentity(candidate.Source, candidate.Adapter, candidate.Field, candidate.Value)
 		if len(unique) > 0 && identity == lastIdentity {
 			continue
 		}
@@ -170,7 +173,11 @@ func snapshotPoolCandidates(adapter AdapterName, snapshot Snapshot, configs ...C
 				warnings = append(warnings, poolScanIssue("", adapter, poolCandidateValidationMessage, key, err))
 				continue
 			}
-			candidates = append(candidates, poolCandidate{Adapter: adapter, Field: key, Value: origin.Value})
+			path := snapshot.Target.ConfigPath
+			if path == "" {
+				path = snapshot.Target.WorktreePath
+			}
+			candidates = append(candidates, poolCandidate{Adapter: adapter, Field: key, Value: origin.Value, Source: nativeResourceSource(path, adapter)})
 		}
 	}
 	return candidates, warnings
@@ -181,18 +188,18 @@ func (s *Service) importPoolCandidates(ctx context.Context, revision string, can
 	_, err := s.store.Update(ctx, revision, func(cfg *Config) error {
 		active := make(map[string]struct{}, len(cfg.Resources.Settings))
 		for _, item := range cfg.Resources.Settings {
-			active[poolIdentity(item.Adapter, item.Field, item.Value)] = struct{}{}
+			active[poolItemIdentity(item, *cfg)] = struct{}{}
 		}
 		ignored := make(map[string]struct{}, len(cfg.Resources.IgnoredSettings))
 		for _, item := range cfg.Resources.IgnoredSettings {
-			ignored[poolIdentity(item.Adapter, item.Field, item.Value)] = struct{}{}
+			ignored[ignoredPoolItemIdentity(item, *cfg)] = struct{}{}
 		}
 		timestamp := s.now().UTC().Format(time.RFC3339Nano)
 		for _, candidate := range candidates {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			identity := poolIdentity(candidate.Adapter, candidate.Field, candidate.Value)
+			identity := poolResourceIdentity(candidate.Source, candidate.Adapter, candidate.Field, candidate.Value, *cfg)
 			if _, ok := active[identity]; ok {
 				result.Existing++
 				continue
@@ -207,6 +214,8 @@ func (s *Service) importPoolCandidates(ctx context.Context, revision string, can
 			}
 			cfg.Resources.Settings = append(cfg.Resources.Settings, PoolItem{
 				ID: id, Adapter: candidate.Adapter, Field: candidate.Field, Value: candidate.Value,
+				Source: candidate.Source,
+				Name:   candidate.Name, Description: candidate.Description,
 				CreatedAt: timestamp, UpdatedAt: timestamp,
 			})
 			active[identity] = struct{}{}

@@ -16,7 +16,6 @@ type MCPServer struct {
 }
 type ToolConfiguration struct {
 	PoolItemIDs  map[string]string          `json:"poolItemIds,omitempty"`
-	Connection   *ToolConnection            `json:"connection,omitempty"`
 	Settings     map[string]json.RawMessage `json:"settings"`
 	MCPServerIDs []string                   `json:"mcpServerIds"`
 }

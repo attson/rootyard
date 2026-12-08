@@ -39,7 +39,14 @@ func targetTestService(t *testing.T) (*Service, Document) {
 
 func targetTestDirectory(t *testing.T) string {
 	t.Helper()
-	path, err := filepath.EvalSymlinks(t.TempDir())
+	path := t.TempDir()
+	// Privileged publication fixtures simulate an administrator-owned anchor.
+	// testing.TempDir's nested directory inherits the process umask, which may
+	// otherwise leave it group-writable and correctly rejected by the guard.
+	if err := os.Chmod(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path, err := filepath.EvalSymlinks(path)
 	if err != nil {
 		t.Fatal(err)
 	}

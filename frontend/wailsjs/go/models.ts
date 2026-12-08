@@ -1162,7 +1162,7 @@ export namespace projectenv {
 		}
 	}
 	export class Preset {
-	    launchEnv: Record<string, string> | null;
+	    launchEnv: Record<string, string>;
 	    tools?: Record<string, ToolConfiguration>;
 	    id: string;
 	    name: string;
@@ -1205,26 +1205,9 @@ export namespace projectenv {
 		    return a;
 		}
 	}
-	export class ToolConnection {
-	    apiKey?: string;
-	    token?: string;
-	    baseUrl?: string;
-
-	    static createFrom(source: any = {}) {
-	        return new ToolConnection(source);
-	    }
-
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.apiKey = source["apiKey"];
-	        this.token = source["token"];
-	        this.baseUrl = source["baseUrl"];
-	    }
-	}
 	export class ToolConfiguration {
 	    poolItemIds?: Record<string, string>;
-	    connection?: ToolConnection;
-	    settings: Record<string, any>;
+	    settings: Record<string, Array<number>>;
 	    mcpServerIds: string[];
 
 	    static createFrom(source: any = {}) {
@@ -1234,28 +1217,9 @@ export namespace projectenv {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.poolItemIds = source["poolItemIds"];
-	        this.connection = this.convertValues(source["connection"], ToolConnection);
 	        this.settings = source["settings"];
 	        this.mcpServerIds = source["mcpServerIds"];
 	    }
-
-		convertValues(a: any, classs: any, asMap: boolean = false): any {
-		    if (!a) {
-		        return a;
-		    }
-		    if (a.slice && a.map) {
-		        return (a as any[]).map(elem => this.convertValues(elem, classs));
-		    } else if ("object" === typeof a) {
-		        if (asMap) {
-		            for (const key of Object.keys(a)) {
-		                a[key] = new classs(a[key]);
-		            }
-		            return a;
-		        }
-		        return new classs(a);
-		    }
-		    return a;
-		}
 	}
 	export class LayerConfig {
 	    tools?: Record<string, ToolConfiguration>;
@@ -1373,6 +1337,7 @@ export namespace projectenv {
 	    adapter: string;
 	    field: string;
 	    value: string;
+	    source?: ResourceSource;
 	    ignoredAt: string;
 
 	    static createFrom(source: any = {}) {
@@ -1384,7 +1349,42 @@ export namespace projectenv {
 	        this.adapter = source["adapter"];
 	        this.field = source["field"];
 	        this.value = source["value"];
+	        this.source = this.convertValues(source["source"], ResourceSource);
 	        this.ignoredAt = source["ignoredAt"];
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class ResourceSource {
+	    kind: string;
+	    id: string;
+	    label: string;
+
+	    static createFrom(source: any = {}) {
+	        return new ResourceSource(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.kind = source["kind"];
+	        this.id = source["id"];
+	        this.label = source["label"];
 	    }
 	}
 	export class PoolItem {
@@ -1392,6 +1392,7 @@ export namespace projectenv {
 	    adapter: string;
 	    field: string;
 	    value: string;
+	    source?: ResourceSource;
 	    name?: string;
 	    description?: string;
 	    createdAt: string;
@@ -1407,11 +1408,30 @@ export namespace projectenv {
 	        this.adapter = source["adapter"];
 	        this.field = source["field"];
 	        this.value = source["value"];
+	        this.source = this.convertValues(source["source"], ResourceSource);
 	        this.name = source["name"];
 	        this.description = source["description"];
 	        this.createdAt = source["createdAt"];
 	        this.updatedAt = source["updatedAt"];
 	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 	export class MCPServer {
 	    id: string;
@@ -1827,6 +1847,22 @@ export namespace projectenv {
 		}
 	}
 
+	export class PoolScanRequest {
+	    roots?: string[];
+	    revision: string;
+	    sources?: string[];
+
+	    static createFrom(source: any = {}) {
+	        return new PoolScanRequest(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.roots = source["roots"];
+	        this.revision = source["revision"];
+	        this.sources = source["sources"];
+	    }
+	}
 
 	export class ReplacePoolItemRequest {
 	    revision: string;
@@ -2063,11 +2099,14 @@ export namespace projectenv {
 	    }
 	}
 
+
+
 	export class RestoreIgnoredPoolItemRequest {
 	    revision: string;
 	    adapter: string;
 	    field: string;
 	    value: string;
+	    source?: ResourceSource;
 	    name?: string;
 	    description?: string;
 
@@ -2081,9 +2120,28 @@ export namespace projectenv {
 	        this.adapter = source["adapter"];
 	        this.field = source["field"];
 	        this.value = source["value"];
+	        this.source = this.convertValues(source["source"], ResourceSource);
 	        this.name = source["name"];
 	        this.description = source["description"];
 	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 	export class RollbackTargetRequest {
 	    targetId: string;
@@ -2405,7 +2463,7 @@ export namespace projectenv {
 	    }
 	}
 	export class SavePresetRequest {
-	    launchEnv?: Record<string, string> | null;
+	    launchEnv?: Record<string, string>;
 	    tools?: Record<string, ToolConfiguration>;
 	    revision: string;
 	    id?: string;
@@ -2924,7 +2982,6 @@ export namespace projectenv {
 		    return a;
 		}
 	}
-
 
 	export class ToolFilePlan {
 	    createdParents?: string[];

@@ -130,6 +130,10 @@ export function EstimateEnvironmentTokens(arg1) {
   return window['go']['main']['App']['EstimateEnvironmentTokens'](arg1);
 }
 
+export function FactoryReset() {
+  return window['go']['main']['App']['FactoryReset']();
+}
+
 export function FollowComposeLogs(arg1, arg2) {
   return window['go']['main']['App']['FollowComposeLogs'](arg1, arg2);
 }
@@ -148,6 +152,10 @@ export function GetEnvironmentDocument() {
 
 export function GetEnvironmentPoolScanRoots() {
   return window['go']['main']['App']['GetEnvironmentPoolScanRoots']();
+}
+
+export function GetEnvironmentPoolScanSources() {
+  return window['go']['main']['App']['GetEnvironmentPoolScanSources']();
 }
 
 export function GetEnvironmentSkillDiscoveryPaths() {
@@ -406,6 +414,10 @@ export function SaveEnvironmentPoolScanRoots(arg1) {
   return window['go']['main']['App']['SaveEnvironmentPoolScanRoots'](arg1);
 }
 
+export function SaveEnvironmentPoolScanSources(arg1) {
+  return window['go']['main']['App']['SaveEnvironmentPoolScanSources'](arg1);
+}
+
 export function SaveEnvironmentPreset(arg1) {
   return window['go']['main']['App']['SaveEnvironmentPreset'](arg1);
 }
@@ -450,8 +462,8 @@ export function StartContainer(arg1) {
   return window['go']['main']['App']['StartContainer'](arg1);
 }
 
-export function StartEnvironmentPoolScan(arg1, arg2) {
-  return window['go']['main']['App']['StartEnvironmentPoolScan'](arg1, arg2);
+export function StartEnvironmentPoolScan(arg1) {
+  return window['go']['main']['App']['StartEnvironmentPoolScan'](arg1);
 }
 
 export function StartEnvironmentResourceScan(arg1) {

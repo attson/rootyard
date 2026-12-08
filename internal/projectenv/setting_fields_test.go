@@ -14,7 +14,8 @@ func TestSettingFieldsDefaultsAndExplicitChoices(t *testing.T) {
 	fields := EffectiveSettingFields(Config{})
 	enabled := 0
 	for _, field := range fields {
-		want := field.Adapter == AdapterGit && (field.Key == "user.name" || field.Key == "user.email") || field.Adapter != AdapterGit && strings.HasPrefix(field.Key, "connection.")
+		_, connection := toolConnectionFieldRole(field.Adapter, field.Key)
+		want := field.Adapter == AdapterGit && (field.Key == "user.name" || field.Key == "user.email") || connection
 		if field.Enabled != want {
 			t.Errorf("%s:%s enabled=%v, want %v", field.Adapter, field.Key, field.Enabled, want)
 		}
@@ -22,8 +23,8 @@ func TestSettingFieldsDefaultsAndExplicitChoices(t *testing.T) {
 			enabled++
 		}
 	}
-	if enabled != 11 {
-		t.Fatalf("enabled defaults=%d, want 11", enabled)
+	if enabled != 17 {
+		t.Fatalf("enabled defaults=%d, want 17", enabled)
 	}
 	for i := range fields {
 		if fields[i].Adapter == AdapterCodex && fields[i].Key == "model" {
