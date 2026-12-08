@@ -114,8 +114,8 @@ test('normalizes v2 pool items and preset references from Go casing', () => {
   assert.deepEqual(document.config.pool.items[0].source, { kind: 'native', id: 'source-one', label: 'Git config' })
   assert.deepEqual(document.config.pool.ignored[0].source, { kind: 'process-env', id: 'source-env', label: 'Current process ENV' })
   assert.equal(document.config.presets[0].git['user.email'].poolItemId, 'pool')
-  assert.equal(poolIdentity(document.config.pool.items[0]), 'native\u0000source-one\u0000git\u0000user.email\u0000dev@example.com')
-  assert.equal(poolIdentity({ id: 'legacy', adapter: 'git', field: 'user.email', value: 'dev@example.com' }), 'legacy\u0000legacy\u0000git\u0000user.email\u0000dev@example.com')
+  assert.equal(poolIdentity(document.config.pool.items[0]), 'git\u0000user.email\u0000dev@example.com')
+  assert.equal(poolIdentity({ id: 'legacy', adapter: 'git', field: 'user.email', value: 'dev@example.com' }), 'git\u0000user.email\u0000dev@example.com')
 })
 
 test('derives pool usage and excludes same-field inline overrides', () => {

@@ -243,7 +243,7 @@ func TestToolPoolPreviewUsesReferencedSettingsAndEnvironment(t *testing.T) {
 	}
 }
 
-func TestToolPoolStructuredValuesAreCanonicalAndManualSourcesRemainDistinct(t *testing.T) {
+func TestToolPoolStructuredValuesAreCanonicalAndDeduplicated(t *testing.T) {
 	service := newToolPoolTestService(t)
 	ctx := context.Background()
 	doc, err := service.GetDocument(ctx)
@@ -260,9 +260,8 @@ func TestToolPoolStructuredValuesAreCanonicalAndManualSourcesRemainDistinct(t *t
 	if doc.Config.Resources.Settings[0].Value != canonical {
 		t.Fatalf("noncanonical stored value=%s", doc.Config.Resources.Settings[0].Value)
 	}
-	doc, err = service.SavePoolItem(ctx, SavePoolItemRequest{Revision: doc.Revision, Adapter: &adapter, Field: &field, Value: &canonical})
-	if err != nil || len(doc.Config.Resources.Settings) != 2 || doc.Config.Resources.Settings[0].Source.ID == doc.Config.Resources.Settings[1].Source.ID {
-		t.Fatalf("manual sources were merged: err=%v settings=%+v", err, doc.Config.Resources.Settings)
+	if _, err = service.SavePoolItem(ctx, SavePoolItemRequest{Revision: doc.Revision, Adapter: &adapter, Field: &field, Value: &canonical}); !IsCode(err, ErrDuplicatePoolItem) {
+		t.Fatalf("canonical duplicate error=%v", err)
 	}
 	targetID := doc.Config.Resources.Settings[0].ID
 	sourceValue := `{"Stop":[]}`
@@ -270,13 +269,13 @@ func TestToolPoolStructuredValuesAreCanonicalAndManualSourcesRemainDistinct(t *t
 	if err != nil {
 		t.Fatal(err)
 	}
-	sourceID := doc.Config.Resources.Settings[2].ID
+	sourceID := doc.Config.Resources.Settings[1].ID
 	doc, err = service.ReplacePoolItem(ctx, ReplacePoolItemRequest{Revision: doc.Revision, ID: sourceID, Adapter: adapter, Field: field, Value: formatted, DeleteSource: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(doc.Config.Resources.Settings) != 3 {
-		t.Fatalf("replacement merged a distinct source: %+v", doc.Config.Resources.Settings)
+	if len(doc.Config.Resources.Settings) != 1 || doc.Config.Resources.Settings[0].ID != targetID {
+		t.Fatalf("replacement did not reuse target: %+v", doc.Config.Resources.Settings)
 	}
 	doc, err = service.IgnorePoolItem(ctx, IgnorePoolItemRequest{Revision: doc.Revision, ID: targetID})
 	if err != nil {
@@ -287,7 +286,7 @@ func TestToolPoolStructuredValuesAreCanonicalAndManualSourcesRemainDistinct(t *t
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(doc.Config.Resources.IgnoredSettings) != 0 || len(doc.Config.Resources.Settings) != 3 {
+	if len(doc.Config.Resources.IgnoredSettings) != 0 || len(doc.Config.Resources.Settings) != 1 {
 		t.Fatalf("restore=%+v", doc.Config.Resources)
 	}
 }

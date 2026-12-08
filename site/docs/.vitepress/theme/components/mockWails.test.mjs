@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as mock from './mockWailsApp.mjs'
-import { EventsOn, Quit } from './mockWailsRuntime.mjs'
+import { EventsOn } from './mockWailsRuntime.mjs'
 
 import {
   GetLogs,
@@ -461,13 +461,13 @@ test('mock pool scan sources default off and persist normalized selections', asy
   }
 })
 
-test('mock factory reset completes and Quit reloads the browser demo', async () => {
+test('mock factory reset completes and post-reset quit reloads the browser demo', async () => {
   await mock.FactoryReset()
   const previousWindow = globalThis.window
   let reloads = 0
   globalThis.window = { location: { reload: () => { reloads += 1 } } }
   try {
-    Quit()
+    mock.QuitAfterFactoryReset()
     assert.equal(reloads, 1)
   } finally {
     if (previousWindow === undefined) delete globalThis.window

@@ -744,7 +744,7 @@ test('pool accessible names follow locale changes and stale errors are localized
   } finally { host.unmount() }
 })
 
-test('pool item copy creates a distinct source even with the same value and exposes adapter-specific fields', async () => {
+test('pool item copy requires a different adapter field or value and exposes adapter-specific fields', async () => {
   const saves = []
   const i18n = createI18n({ legacy: false, locale: 'en', messages: { en, 'zh-CN': zhCN } })
   const host = mountVueComponent(dialog, {
@@ -760,8 +760,11 @@ test('pool item copy creates a distinct source even with the same value and expo
     i18n,
   })
   try {
-    assert.equal(host.state.valid, true)
+    assert.equal(host.state.valid, false)
     assert.ok(host.state.fieldOptions.includes('user.email'))
+    host.state.draft.value = 'other@example.com'
+    await vue.nextTick()
+    assert.equal(host.state.valid, true)
     host.state.submit()
     assert.equal(saves[0].id, '')
     host.state.draft.adapter = 'codex'

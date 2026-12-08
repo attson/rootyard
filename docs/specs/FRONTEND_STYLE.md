@@ -465,8 +465,8 @@ Compare the same scope and editor state when assessing consistency.
   resource values in field editors; editing one field detaches only that field's reference.
 - Setting rows and selectors display the real persisted field and source label. API Key, Token and Base
   URL remain editor role labels only; never display or persist `connection.*` or `capability` aliases.
-  Equal values from different source instances remain separate rows, while rescanning one instance does
-  not add another row.
+  Equal adapter, real field and canonical value combinations display as one row regardless of discovery
+  source; the row retains the first discovered source label. Different real fields remain separate rows.
 - Settings exposes Managed fields as a toolbar drawer, with the same four client tabs and row density.
   Built-ins use selection checkboxes; Git identity and AI connection fields are selected by default,
   with other built-ins initially unchecked. Saved selections take precedence. Custom keys specify type and sensitivity. The pool defaults to

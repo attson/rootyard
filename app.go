@@ -55,6 +55,7 @@ type App struct {
 	userCacheDir               func() (string, error)
 	removePath                 func(string) error
 	removeAll                  func(string) error
+	runtimeQuit                func(context.Context)
 }
 
 type CommandInput struct {
@@ -135,6 +136,7 @@ func NewAppWithConfig(cfgPath string) *App {
 		userCacheDir:     os.UserCacheDir,
 		removePath:       os.Remove,
 		removeAll:        os.RemoveAll,
+		runtimeQuit:      runtime.Quit,
 	}
 	app.envService = projectenv.NewService(cfgPath, gitadapter.New(), codexadapter.New())
 	app.envService.SetPrivilegedWriter(projectenv.NewPrivilegedWriter(cfgPath))

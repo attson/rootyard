@@ -162,6 +162,8 @@ export function ProjectAssetURL(arg1:string,arg2:string):Promise<string>;
 
 export function ProjectFileMeta(arg1:string,arg2:string):Promise<filetree.FileMetaInfo>;
 
+export function QuitAfterFactoryReset():Promise<void>;
+
 export function ReadContainerFile(arg1:string,arg2:string,arg3:number):Promise<docker.FileData>;
 
 export function ReadEnvironmentSkillFile(arg1:main.EnvironmentSkillFileRequest):Promise<string>;

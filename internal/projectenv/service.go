@@ -543,12 +543,15 @@ func (s *Service) upsertPoolValue(cfg *Config, adapter AdapterName, field, value
 		return "", err
 	}
 	value = canonical
+	identity := poolIdentity(adapter, field, value, *cfg)
+	if index := findPoolIdentity(cfg.Resources.Settings, identity); index >= 0 {
+		return cfg.Resources.Settings[index].ID, nil
+	}
 	id, err := s.idGenerator("pool_")
 	if err != nil {
 		return "", err
 	}
 	source := ResourceSource{Kind: ResourceSourceManual, ID: id, Label: "Manual"}
-	identity := poolResourceIdentity(source, adapter, field, value, *cfg)
 	timestamp := s.now().UTC().Format(time.RFC3339Nano)
 	cfg.Resources.IgnoredSettings = removeIgnoredIdentity(cfg.Resources.IgnoredSettings, identity)
 	cfg.Resources.Settings = append(cfg.Resources.Settings, PoolItem{
