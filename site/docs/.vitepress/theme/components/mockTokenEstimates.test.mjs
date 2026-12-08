@@ -6,7 +6,7 @@ import { estimateDemoTokens } from './mockTokenEstimates.mjs'
 function fixture() {
   return { revision: 'estimate-1', config: {
     resources: { skills: [{ id: 'review', name: 'Review', description: 'Review changes', contentHash: 'abc', files: ['SKILL.md', 'references/check.md', 'image.png'] }], settings: [{ id: 'model', adapter: 'claude', field: 'model', value: 'exact-model' }], mcpServers: [{ id: 'mcp', name: 'context', transport: 'http', url: 'https://context.test/mcp?key=private', headers: { Authorization: 'private' } }] },
-    presets: [{ id: 'work', skillIds: ['review'], codex: { model: { mode: 'set', value: 'native-model' } }, tools: { claude: { settings: { model: 'stale' }, poolItemIds: { model: 'model' }, connection: { token: 'private' }, mcpServerIds: ['mcp'] } } }, { id: 'empty', skillIds: [], tools: {} }],
+    presets: [{ id: 'work', skillIds: ['review'], codex: { model: { mode: 'set', value: 'native-model' } }, tools: { claude: { settings: { model: 'stale', ANTHROPIC_AUTH_TOKEN: 'private' }, poolItemIds: { model: 'model' }, mcpServerIds: ['mcp'] } } }, { id: 'empty', skillIds: [], tools: {} }],
     targets: [{ id: 'repo', kind: 'directory', path: '/work/repo' }, { id: 'explicit', kind: 'directory', path: '/work/explicit', presetId: 'empty' }],
     defaults: {}, rules: [{ id: 'rule', path: '/work', recursive: true, presetId: 'work' }],
   } }
@@ -34,7 +34,7 @@ test('demo repository estimates follow bindings, exact references and exclude cr
   assert.ok(first.target.configTokens > 0)
   assert.ok(!JSON.stringify(first).includes('private'))
   const altered = structuredClone(doc)
-  altered.config.presets[0].tools.claude.connection.token = 'changed-secret'.repeat(500)
+  altered.config.presets[0].tools.claude.settings.ANTHROPIC_AUTH_TOKEN = 'changed-secret'.repeat(500)
   altered.config.resources.mcpServers[0].headers.Authorization = 'changed-secret'.repeat(500)
   altered.config.resources.mcpServers[0].url = 'https://context.test/mcp?other=changed-secret'
   altered.config.presets[0].tools.claude.settings.model = 'stale-cache'.repeat(500)
@@ -84,7 +84,7 @@ test('available estimates follow observed paths without presets and exclude nati
   const { estimateDemoAvailableTokens } = await import('./mockTokenEstimates.mjs')
   assert.equal(typeof estimateDemoAvailableTokens, 'function')
   const doc = fixture(); doc.config.rules = []; doc.config.defaults = {}; doc.config.presets = []
-  const observation = { targetId:'repo', skills:[{name:'Review',description:'Review changes',scope:'user',path:'/user/skills/review'},{name:'Review',description:'Review changes',scope:'builtin',path:'/codex/.system/review'}], settings:[{target:{adapter:'codex'},values:{model:[{value:'native-model'}],'connection.token':[{value:'private'}],env:[{value:'private'}]}}],issues:[] }
+  const observation = { targetId:'repo', skills:[{name:'Review',description:'Review changes',scope:'user',path:'/user/skills/review'},{name:'Review',description:'Review changes',scope:'builtin',path:'/codex/.system/review'}], settings:[{target:{adapter:'codex'},values:{model:[{value:'native-model'}],OPENAI_API_KEY:[{value:'private'}],env:[{value:'private'}]}}],issues:[] }
   const reader = async (_skill,path)=>path==='SKILL.md'?'---\nname: Review\ndescription: Review changes\n---\nNative instructions.\n':'Extra instructions.'
   const before=JSON.stringify(doc)
   const first=await estimateDemoAvailableTokens(doc,{targetId:'repo',scope:'available'},observation,reader,()=>['SKILL.md','references/check.md'])
@@ -93,7 +93,7 @@ test('available estimates follow observed paths without presets and exclude nati
   assert.equal(first.target.entryTokens,first.availableSkills[0].entryTokens*2)
   assert.ok(first.target.bodyTokens>0&&first.target.additionalTokens>0&&first.target.configTokens>0)
   assert.ok(!JSON.stringify(first).includes('private'))
-  observation.settings[0].values['connection.token'][0].value='secret'.repeat(1000)
+  observation.settings[0].values.OPENAI_API_KEY[0].value='secret'.repeat(1000)
   assert.equal((await estimateDemoAvailableTokens(doc,{targetId:'repo',scope:'available'},observation,reader)).target.configTokens,first.target.configTokens)
   assert.equal(JSON.stringify(doc),before)
   const failed=await estimateDemoAvailableTokens(doc,{targetId:'repo',scope:'available'},observation,async()=>{throw new Error('private bytes')})
