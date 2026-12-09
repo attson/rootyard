@@ -2720,6 +2720,8 @@ export namespace projectenv {
 	    skills: InstalledSkill[];
 	    skillPackages: SkillPackage[];
 	    issues: Issue[];
+	    skillCount: number;
+	    entryTokens: number;
 
 	    static createFrom(source: any = {}) {
 	        return new TargetInspection(source);
@@ -2732,6 +2734,8 @@ export namespace projectenv {
 	        this.skills = this.convertValues(source["skills"], InstalledSkill);
 	        this.skillPackages = this.convertValues(source["skillPackages"], SkillPackage);
 	        this.issues = this.convertValues(source["issues"], Issue);
+	        this.skillCount = source["skillCount"];
+	        this.entryTokens = source["entryTokens"];
 	    }
 
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -2751,6 +2755,20 @@ export namespace projectenv {
 		    }
 		    return a;
 		}
+	}
+	export class TargetInspectionRequest {
+	    targetIds: string[];
+	    metricsOnly?: boolean;
+
+	    static createFrom(source: any = {}) {
+	        return new TargetInspectionRequest(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.targetIds = source["targetIds"];
+	        this.metricsOnly = source["metricsOnly"];
+	    }
 	}
 	export class TargetLocation {
 	    path: string;

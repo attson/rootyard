@@ -426,7 +426,7 @@ async function workspace(overrides = {}) {
   current.config.settingFields = settingFields.builtinSettingFields.map(field => ({ ...field, enabled: true }))
   const wails = {
     GetEnvironmentDocument: async () => current, GetEnvironmentState: async () => ({}), GetEnvironmentTargets: async () => structuredClone(targets),
-    InspectEnvironmentTargets: async ({ targetIds }) => targets.filter((view) => targetIds.includes(view.target.id)).map((view) => ({ targetId: view.target.id, settings: [], skills: [], issues: [] })),
+    InspectEnvironmentTargets: async ({ targetIds }) => targets.filter((view) => targetIds.includes(view.target.id)).map((view) => ({ targetId: view.target.id, settings: [], skills: [], skillCount: 0, entryTokens: 0, issues: [] })),
     PickEnvironmentTargetDirectory: async () => '/new/ordinary-folder',
     AddEnvironmentTarget: async (request) => { calls.adds.push(request); return current = { ...current, revision: 'rev-2' } },
     UpdateEnvironmentTarget: async (request) => { calls.updates.push(request); return current = { ...current, revision: 'rev-3' } },
@@ -460,7 +460,7 @@ test('targets view replaces repositories navigation and exposes repository Skill
     const table = host.find((e) => e.props.role === 'table')
     assert.deepEqual(table.children.filter((e) => e.props['data-target-id']).map((e) => e.props['data-target-id']), ['gone', 'notes', 'z'])
     const notes = host.find((e) => e.props['data-target-id'] === 'notes')
-    assert.match(text(notes), /No application recorded0—View details/)
+    assert.match(text(notes), /No application recorded0≈ 0View details/)
     assert.doesNotMatch(text(notes), /Codex|Skills|Git|Ready/)
     assert.ok(button(host, 'Sort by Skill count'))
     assert.ok(button(host, 'Sort by Token estimate'))
@@ -468,6 +468,32 @@ test('targets view replaces repositories navigation and exposes repository Skill
     assert.match(host.visibleText(), /User rule/)
     assert.equal(input(host, 'Directory name'), undefined)
     assert.equal(button(host, 'Remove directory'), undefined)
+  } finally { host.unmount() }
+})
+
+test('repository status publishes lightweight metrics before the full native inspection finishes', async () => {
+  const requests = []
+  let finishFull
+  const inspection = (id, count, tokens) => ({ targetId: id, settings: [], skills: Array.from({ length: count }, (_, index) => ({ name: `${id}-${index}`, description: 'Observed', scope: 'project', path: `/${id}/${index}` })), skillCount: count, entryTokens: tokens, issues: [] })
+  const metrics = [inspection('gone', 0, 0), inspection('notes', 3, 42), inspection('z', 2, 24)]
+  const { host } = await workspace({ InspectEnvironmentTargets: request => {
+    requests.push(structuredClone(request))
+    if (request.metricsOnly) return Promise.resolve(metrics)
+    return new Promise(resolve => { finishFull = resolve })
+  } })
+  try {
+    await click(host, 'Repository Status')
+    assert.deepEqual(requests, [
+      { targetIds: ['z', 'notes', 'gone'], metricsOnly: true },
+      { targetIds: ['z', 'notes', 'gone'] },
+    ])
+    const notes = host.find((e) => e.props['data-target-id'] === 'notes')
+    assert.match(text(notes), /No application recorded3≈ 42View details/)
+    assert.equal(host.state.inspecting, true)
+    finishFull(metrics.map(item => ({ ...item, settings: [{ target: { adapter: 'codex' }, values: {} }] })))
+    await flush()
+    assert.equal(host.state.inspecting, false)
+    assert.match(text(host.find((e) => e.props['data-target-id'] === 'notes')), /No application recorded3≈ 42View details/)
   } finally { host.unmount() }
 })
 

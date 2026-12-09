@@ -12,6 +12,13 @@ type TargetInspection struct {
 	Skills        []InstalledSkill `json:"skills"`
 	SkillPackages []SkillPackage   `json:"skillPackages"`
 	Issues        []Issue          `json:"issues"`
+	SkillCount    int              `json:"skillCount"`
+	EntryTokens   int              `json:"entryTokens"`
+}
+
+type TargetInspectionRequest struct {
+	TargetIDs   []string `json:"targetIds"`
+	MetricsOnly bool     `json:"metricsOnly,omitempty"`
 }
 
 type InstalledSkill struct {
@@ -27,7 +34,7 @@ type currentInspector interface {
 	InspectCurrent(context.Context, Target) (Snapshot, error)
 }
 
-func (s *Service) InspectTargets(ctx context.Context, request TargetPlanRequest) ([]TargetInspection, error) {
+func (s *Service) InspectTargets(ctx context.Context, request TargetInspectionRequest) ([]TargetInspection, error) {
 	doc, err := s.store.Load(ctx)
 	if err != nil {
 		return nil, err
@@ -53,8 +60,16 @@ func (s *Service) InspectTargets(ctx context.Context, request TargetPlanRequest)
 		inspection := TargetInspection{TargetID: id, Settings: []Snapshot{}, Skills: []InstalledSkill{}, Issues: []Issue{}}
 		inspection.Skills, inspection.Issues = skills.inspect(ctx, target)
 		inspection.SkillPackages = associateObservedSkillPackages(inspection.Skills, doc.Config.Resources.SkillPackages, s.store.paths.Skills)
+		inspection.SkillCount = len(inspection.Skills)
+		for _, skill := range inspection.Skills {
+			inspection.EntryTokens += EstimateTextTokens(skill.Name + "\n" + skill.Description)
+		}
 		if err := ctx.Err(); err != nil {
 			return nil, err
+		}
+		if request.MetricsOnly {
+			result = append(result, inspection)
+			continue
 		}
 		capabilities := s.managedTargetCapabilities(target)
 		if capabilities.Available {

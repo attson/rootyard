@@ -52,22 +52,22 @@ const rows = computed(() => props.targets.map(normalizeTargetView).sort((a, b) =
 const statusFilter = ref('all')
 const filteredRows = computed(() => rows.value.filter((row) => (statusFilter.value === 'all' || status(row) === statusFilter.value) && [label(row), row.target.path, ...row.locations.map((location) => location.path)].some((value) => value.toLowerCase().includes(search.value.trim().toLowerCase()))))
 const sortState = ref({ key: '', direction: '' })
-const pendingTokenSort = ref(null)
 const tokenStates = ref(new Map())
-const targetTable = ref(null)
 const activeTokenTooltip = ref(null)
 const tokenTooltipTarget = globalThis.document?.body || null
-const repositoryRowElements = new Map()
-const intersectingTargetIDs = new Set()
-let tokenObserver = null
 const inspectionSkillCount = (id) => {
   const inspection = inspectionFor(id)
   if (!inspection) return null
-  return (inspection.skills || inspection.Skills || []).length
+  const count = inspection.skillCount ?? inspection.SkillCount
+  return Number.isSafeInteger(count) && count >= 0 ? count : (inspection.skills || inspection.Skills || []).length
+}
+const inspectionEntryTokens = (id) => {
+  const inspection = inspectionFor(id)
+  const count = inspection?.entryTokens ?? inspection?.EntryTokens
+  return Number.isSafeInteger(count) && count >= 0 ? count : null
 }
 const tokenStateFor = (id) => tokenStates.value.get(id)
-const tokenEntry = (id) => tokenEstimateRows(tokenStateFor(id)?.estimate, true).find(row => row.key === 'entry')?.count ?? null
-const tokenSortProgress = computed(() => pendingTokenSort.value ? { total: pendingTokenSort.value.ids.length, done: pendingTokenSort.value.ids.filter(tokenEstimateSettled).length } : null)
+const tokenEntry = (id) => tokenEstimateRows(tokenStateFor(id)?.estimate, true).find(row => row.key === 'entry')?.count ?? inspectionEntryTokens(id)
 const compareRows = (left, right) => {
   if (!sortState.value.key) return 0
   const value = sortState.value.key === 'skills' ? inspectionSkillCount : tokenEntry
@@ -76,28 +76,15 @@ const compareRows = (left, right) => {
   return (a - b) * (sortState.value.direction === 'asc' ? 1 : -1)
 }
 const visible = computed(() => filteredRows.value.map((row, index) => ({ row, index })).sort((a, b) => compareRows(a.row, b.row) || a.index - b.index).map(item => item.row))
-const presentedSort = (key) => key === 'tokens' && pendingTokenSort.value ? pendingTokenSort.value : sortState.value.key === key ? sortState.value : null
+const presentedSort = (key) => sortState.value.key === key ? sortState.value : null
 const sortIcon = (key) => !presentedSort(key) ? ArrowUpDown : presentedSort(key).direction === 'asc' ? ArrowUp : ArrowDown
 const sortAria = (key) => !presentedSort(key) ? 'none' : presentedSort(key).direction === 'asc' ? 'ascending' : 'descending'
 const nextSortDirection = (key) => presentedSort(key)?.direction === 'desc' ? 'asc' : 'desc'
 function setSort(key) {
   const direction = nextSortDirection(key)
-  if (key === 'skills') {
-    pendingTokenSort.value = null
-    sortState.value = { key, direction }
-    return
-  }
-  const ids = filteredRows.value.map(row => row.target.id)
-  if (ids.every(tokenEstimateSettled)) {
-    pendingTokenSort.value = null
-    sortState.value = { key, direction }
-    return
-  }
-  pendingTokenSort.value = { key, direction, ids, signature: ids.join('\u0000') }
-  for (const id of ids) enqueueRepositoryToken(id)
-  applyPendingTokenSort()
+  sortState.value = { key, direction }
 }
-const tokenRowsFor = (id) => tokenEstimateRows(tokenStateFor(id)?.estimate, true)
+const tokenRowsFor = (id) => tokenEstimateRows(tokenStateFor(id)?.estimate || { entryTokens: inspectionEntryTokens(id) }, true)
 const tokenValueLabel = (count) => count === null ? t('tokenEstimates.unavailable') : t('tokenEstimates.exact', { count: n(count) })
 const tokenSummaryLabel = (id) => tokenRowsFor(id).map(row => `${t(`tokenEstimates.${row.key}`)}: ${tokenValueLabel(row.count)}`).join('. ')
 const tokenTooltipStyle = computed(() => activeTokenTooltip.value ? {
@@ -116,18 +103,17 @@ function showTokenTooltip(event, id) {
     ? rect.bottom + gap
     : Math.max(edge, rect.top - expectedHeight - gap)
   activeTokenTooltip.value = { id, left, top }
+  enqueueRepositoryToken(id)
 }
 function hideTokenTooltip() { activeTokenTooltip.value = null }
 const inspectionSnapshotKey = computed(() => JSON.stringify({
   revision: props.document.revision,
   inspections: props.inspections.map(inspection => ({ id: inspection.targetId || inspection.TargetID, skills: availableSkillSnapshot(inspection) })),
 }))
-const filteredTargetSignature = computed(() => filteredRows.value.map(row => row.target.id).join('\u0000'))
 let activeTokenRequests = 0
 let tokenQueue = []
 let tokenDisposed = false
 const repositoryTokenKey = (id, inspection) => JSON.stringify({ revision: props.document.revision, id, skills: availableSkillSnapshot(inspection) })
-const tokenEstimateSettled = (id) => ['ready', 'error'].includes(tokenStateFor(id)?.status)
 function setTokenState(id, state) { tokenStates.value = new Map(tokenStates.value).set(id, state) }
 function enqueueRepositoryToken(id) {
   const inspection = inspectionFor(id)
@@ -161,48 +147,14 @@ async function runTokenEstimate(task) {
   } finally {
     activeTokenRequests--
     pumpTokenQueue()
-    applyPendingTokenSort()
   }
-}
-function applyPendingTokenSort() {
-  const pending = pendingTokenSort.value
-  if (!pending || pending.signature !== pending.ids.join('\u0000') || !pending.ids.every(tokenEstimateSettled)) return
-  sortState.value = { key: 'tokens', direction: pending.direction }
-  pendingTokenSort.value = null
-}
-function targetIDForElement(element) {
-  return element?.dataset?.targetId || element?.getAttribute?.('data-target-id') || element?.props?.['data-target-id'] || ''
-}
-function setRepositoryRowElement(row, element) {
-  if (!props.directoryOnly) return
-  const id = row.target.id
-  const previous = repositoryRowElements.get(id)
-  if (previous && previous !== element) tokenObserver?.unobserve(previous)
-  if (!element) {
-    repositoryRowElements.delete(id)
-    intersectingTargetIDs.delete(id)
-    return
-  }
-  repositoryRowElements.set(id, element)
-  tokenObserver?.observe(element)
 }
 onMounted(() => {
   globalThis.addEventListener?.('resize', hideTokenTooltip)
   globalThis.addEventListener?.('scroll', hideTokenTooltip, true)
-  if (!props.directoryOnly || typeof globalThis.IntersectionObserver !== 'function') return
-  tokenObserver = new globalThis.IntersectionObserver((entries) => {
-    for (const entry of entries) {
-      const id = targetIDForElement(entry.target)
-      if (!id) continue
-      if (!entry.isIntersecting) { intersectingTargetIDs.delete(id); continue }
-      intersectingTargetIDs.add(id)
-      enqueueRepositoryToken(id)
-    }
-  }, { root: targetTable.value, rootMargin: '120px 0px' })
-  for (const element of repositoryRowElements.values()) tokenObserver.observe(element)
 })
 onBeforeUnmount(() => {
-  tokenDisposed = true; tokenQueue = []; tokenObserver?.disconnect()
+  tokenDisposed = true; tokenQueue = []
   globalThis.removeEventListener?.('resize', hideTokenTooltip)
   globalThis.removeEventListener?.('scroll', hideTokenTooltip, true)
 })
@@ -222,28 +174,8 @@ watch(inspectionSnapshotKey, () => {
   }
   tokenStates.value = nextStates
   tokenQueue = tokenQueue.filter(task => nextStates.get(task.id)?.key === task.key)
-  if (!props.directoryOnly) return
-  if (typeof globalThis.IntersectionObserver === 'function') {
-    for (const id of intersectingTargetIDs) enqueueRepositoryToken(id)
-  } else {
-    for (const row of rows.value) enqueueRepositoryToken(row.target.id)
-  }
-  for (const id of pendingTokenSort.value?.ids || []) enqueueRepositoryToken(id)
   pumpTokenQueue()
 }, { immediate: true })
-watch(filteredTargetSignature, (signature) => {
-  const ids = filteredRows.value.map(row => row.target.id)
-  if (pendingTokenSort.value) {
-    pendingTokenSort.value = { ...pendingTokenSort.value, ids, signature }
-  } else if (sortState.value.key === 'tokens' && !ids.every(tokenEstimateSettled)) {
-    pendingTokenSort.value = { ...sortState.value, ids, signature }
-    sortState.value = { key: '', direction: '' }
-  } else {
-    return
-  }
-  for (const id of ids) enqueueRepositoryToken(id)
-  applyPendingTokenSort()
-})
 const latest = (row) => mergeTargetHistory(props.history[row.target.id] || [], props.results.filter((result) => (result.targetId || result.TargetID) === row.target.id))[0]
 const status = (row) => {
   if (!props.directoryOnly) return targetStatus(row, planFor(row.target.id), resultFor(row.target.id))
@@ -295,7 +227,7 @@ function preview(row) {
 </script>
 <template>
   <section class="target-manager">
-    <div v-if="directoryOnly" class="repository-summary"><strong>{{ t('environments.views.targets') }}</strong><span>{{ t('environments.rules.destinations', { count: rows.length }) }}</span><span v-if="inspecting">{{ t('environments.repositoryStatus.inspecting') }}</span><span v-if="tokenSortProgress" role="status">{{ t('environments.repositoryStatus.preparingTokenSort', tokenSortProgress) }}</span><span v-for="item in statusCounts" :key="item.value">{{ t(`environments.status.${item.value}`) }} {{ item.count }}</span></div>
+    <div v-if="directoryOnly" class="repository-summary"><strong>{{ t('environments.views.targets') }}</strong><span>{{ t('environments.rules.destinations', { count: rows.length }) }}</span><span v-if="inspecting">{{ t('environments.repositoryStatus.inspecting') }}</span><span v-for="item in statusCounts" :key="item.value">{{ t(`environments.status.${item.value}`) }} {{ item.count }}</span></div>
     <div class="target-toolbar">
       <label class="target-search"><AppIcon :icon="Search" :size="14" /><input v-model="search" :aria-label="t('environments.targets.search')" :placeholder="t('environments.targets.search')"></label>
       <div v-if="directoryOnly" class="repository-view-switch app-tabs" role="group" :aria-label="t('environments.repositoryStatus.viewMode')">
@@ -306,13 +238,13 @@ function preview(row) {
       <select v-if="directoryOnly" v-model="statusFilter" :aria-label="t('environments.repositories.filterStatus')"><option value="all">{{ t('environments.repositoryStatus.all') }}</option><option v-for="value in ['ready', 'invalid', 'unavailable', 'uninspected']" :key="value" :value="value">{{ t(`environments.status.${value}`) }}</option></select>
     </div>
     <div v-if="errorMessage && !pendingPath" class="target-error" role="alert">{{ errorMessage }}</div>
-    <div ref="targetTable" class="target-table" :class="{ 'repository-mode': directoryOnly }" role="table" :aria-label="t('environments.views.targets')">
+    <div class="target-table" :class="{ 'repository-mode': directoryOnly }" role="table" :aria-label="t('environments.views.targets')">
       <div class="target-header" role="row">
         <span role="columnheader">{{ t('environments.targets.target') }}</span>
         <span role="columnheader">{{ t(directoryOnly ? 'environments.repositoryStatus.lastApplication' : 'environments.targets.binding') }}</span>
         <template v-if="directoryOnly">
           <span role="columnheader" :aria-sort="sortAria('skills')"><button type="button" class="column-sort" :aria-label="t('environments.repositoryStatus.sortSkillCount')" @click="setSort('skills')">{{ t('environments.repositoryStatus.skillCount') }}<AppIcon :icon="sortIcon('skills')" :size="12" /></button></span>
-          <span role="columnheader" :aria-sort="sortAria('tokens')" :aria-busy="pendingTokenSort ? 'true' : undefined"><button type="button" class="column-sort" :aria-label="t('environments.repositoryStatus.sortTokens')" @click="setSort('tokens')">{{ t('environments.repositoryStatus.tokens') }}<AppIcon :icon="sortIcon('tokens')" :size="12" /></button></span>
+          <span role="columnheader" :aria-sort="sortAria('tokens')"><button type="button" class="column-sort" :aria-label="t('environments.repositoryStatus.sortTokens')" @click="setSort('tokens')">{{ t('environments.repositoryStatus.tokens') }}<AppIcon :icon="sortIcon('tokens')" :size="12" /></button></span>
         </template>
         <template v-else><span role="columnheader">{{ t('environments.targets.capabilities') }}</span><span role="columnheader">{{ t('environments.repositories.status') }}</span></template>
         <span role="columnheader"></span>
@@ -322,7 +254,7 @@ function preview(row) {
         <div role="cell" aria-colspan="5"><button type="button" class="directory-disclosure" :style="{ '--tree-depth': Math.min(entry.depth, 6) }" :aria-label="disclosureLabel(entry)" :aria-expanded="entry.expanded" :title="entry.node.path" @click="toggleDirectory(entry.node.path)" @keydown="directoryKeydown($event, entry)"><AppIcon :icon="ChevronRight" :size="14" class="tree-chevron" :class="{ expanded: entry.expanded }" /><AppIcon :icon="entry.expanded ? FolderOpen : Folder" :size="14" /><strong>{{ entry.node.label }}</strong><small>{{ entry.node.count }}</small></button></div>
       </div>
       <template v-else v-for="row in [entry.row]" :key="row.target.id">
-      <div :ref="element => setRepositoryRowElement(row, element)" :data-target-id="row.target.id" class="target-row" role="row">
+      <div :data-target-id="row.target.id" class="target-row" role="row">
         <div class="target-identity" :class="{ 'tree-identity': treeMode }" :style="treeMode ? { '--tree-depth': Math.min(entry.depth, 6) } : undefined" role="cell">
           <div v-if="treeMode" class="target-tree-name"><button v-if="entry.node.children.length" type="button" class="target-disclosure" :title="entry.node.path" :aria-label="disclosureLabel(entry)" :aria-expanded="entry.expanded" @click="toggleDirectory(entry.node.path)" @keydown="directoryKeydown($event, entry)"><AppIcon :icon="ChevronRight" :size="14" class="tree-chevron" :class="{ expanded: entry.expanded }" /></button><span v-else class="tree-spacer"></span><AppIcon :icon="FolderOpen" :size="14" /><strong :title="effectiveLocation(row)">{{ treeLabel(entry) }}</strong><small v-if="entry.node.children.length">{{ entry.node.count }}</small></div>
           <strong v-else :title="label(row)">{{ label(row) }}</strong><code v-if="!treeMode" :title="effectiveLocation(row)">{{ effectiveLocation(row) }}</code>
@@ -332,12 +264,10 @@ function preview(row) {
         <template v-if="directoryOnly">
           <div class="target-metric skill-count" role="cell"><strong v-if="inspectionSkillCount(row.target.id) !== null">{{ inspectionSkillCount(row.target.id) }}</strong><span v-else :aria-label="t('environments.repositoryStatus.inspecting')">—</span></div>
           <div class="target-metric target-token" role="cell">
-            <span v-if="tokenStateFor(row.target.id)?.status === 'loading'" class="target-token-state" role="status">{{ t('environments.repositoryStatus.estimatingTokens') }}</span>
-            <span v-else-if="tokenStateFor(row.target.id)?.status === 'error'" class="target-token-state" :title="t('tokenEstimates.unavailable')">—</span>
-            <div v-else-if="tokenStateFor(row.target.id)?.estimate" class="token-trigger" tabindex="0" :aria-label="tokenSummaryLabel(row.target.id)" :aria-describedby="activeTokenTooltip?.id === row.target.id ? 'repository-token-breakdown' : undefined" @mouseenter="showTokenTooltip($event, row.target.id)" @mouseleave="hideTokenTooltip" @focus="showTokenTooltip($event, row.target.id)" @blur="hideTokenTooltip">
+            <div v-if="tokenEntry(row.target.id) !== null" class="token-trigger" tabindex="0" :aria-label="tokenSummaryLabel(row.target.id)" :aria-describedby="activeTokenTooltip?.id === row.target.id ? 'repository-token-breakdown' : undefined" @mouseenter="showTokenTooltip($event, row.target.id)" @mouseleave="hideTokenTooltip" @focus="showTokenTooltip($event, row.target.id)" @blur="hideTokenTooltip">
               <strong :aria-label="tokenValueLabel(tokenEntry(row.target.id))">≈ {{ formatTokenCount(tokenEntry(row.target.id), locale) }}</strong>
             </div>
-            <span v-else class="target-token-state" :aria-label="t('environments.repositoryStatus.estimatingTokens')">—</span>
+            <span v-else class="target-token-state" :aria-label="t('tokenEstimates.unavailable')">—</span>
           </div>
         </template>
         <template v-else>
@@ -361,7 +291,9 @@ function preview(row) {
       <div v-if="activeTokenTooltip" id="repository-token-breakdown" class="token-breakdown" role="tooltip" :style="tokenTooltipStyle">
         <strong>{{ t('environments.repositoryStatus.tokenBreakdown') }}</strong>
         <dl><template v-for="metric in tokenRowsFor(activeTokenTooltip.id)" :key="metric.key"><dt>{{ t(`tokenEstimates.${metric.key}`) }}</dt><dd :title="tokenValueLabel(metric.count)" :aria-label="tokenValueLabel(metric.count)">{{ metric.count === null ? '—' : `≈ ${formatTokenCount(metric.count, locale)}` }}</dd></template></dl>
-        <small v-if="!tokenStateFor(activeTokenTooltip.id)?.estimate?.complete">{{ t('tokenEstimates.incomplete') }}</small>
+        <small v-if="tokenStateFor(activeTokenTooltip.id)?.status === 'loading'" role="status">{{ t('environments.repositoryStatus.estimatingTokens') }}</small>
+        <small v-else-if="tokenStateFor(activeTokenTooltip.id)?.status === 'error'">{{ t('tokenEstimates.unavailable') }}</small>
+        <small v-else-if="tokenStateFor(activeTokenTooltip.id)?.estimate && !tokenStateFor(activeTokenTooltip.id).estimate.complete">{{ t('tokenEstimates.incomplete') }}</small>
       </div>
     </Teleport>
     <EnvironmentTargetDrawer v-if="selected" :view="selected" :read-only="directoryOnly" :initial-tab="drawerTab" :estimate-tokens="estimateTokens" :inspection="inspectionFor(selectedId)" :inspecting="inspecting || reading" :document="document" :plan="planFor(selectedId)" :result="resultFor(selectedId)" :history="visibleHistory" :history-error="historyErrorMessage" :save="saveTarget" :remove="removeTarget" :rollback="rollback" @close="selectedId = ''" />

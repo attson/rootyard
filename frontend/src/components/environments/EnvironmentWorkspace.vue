@@ -463,14 +463,17 @@ async function inspectRepositories() {
   try {
     if (!await refreshTargets()) return
     const ids = targets.value.map(normalizeTargetView).filter((row) => row.target.kind === 'directory').map((row) => row.target.id)
-    if (ids.length) await inspectCurrentTargets(ids)
+    if (ids.length) {
+      await inspectCurrentTargets(ids, true)
+      await inspectCurrentTargets(ids)
+    }
   } finally { inspecting.value = false }
 }
 
-async function inspectCurrentTargets(ids) {
+async function inspectCurrentTargets(ids, metricsOnly = false) {
   const generation = targetReadGeneration, request = ++inspectionRequest
   for (const id of ids) latestInspectionRequests.set(id, request)
-  const next = await InspectEnvironmentTargets({ targetIds: ids }) || []
+  const next = await InspectEnvironmentTargets({ targetIds: ids, ...(metricsOnly ? { metricsOnly: true } : {}) }) || []
   if (generation !== targetReadGeneration) return
   const current = new Map(inspections.value.map((item) => [item.targetId || item.TargetID, item]))
   for (const item of next) {

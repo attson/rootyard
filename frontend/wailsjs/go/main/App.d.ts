@@ -110,7 +110,7 @@ export function IgnoreEnvironmentPoolItem(arg1:projectenv.IgnorePoolItemRequest)
 
 export function ImportEnvironmentToolMCPServers(arg1:projectenv.ImportToolMCPServersRequest):Promise<projectenv.Document>;
 
-export function InspectEnvironmentTargets(arg1:projectenv.TargetPlanRequest):Promise<Array<projectenv.TargetInspection>>;
+export function InspectEnvironmentTargets(arg1:projectenv.TargetInspectionRequest):Promise<Array<projectenv.TargetInspection>>;
 
 export function ListComposeServices(arg1:string):Promise<Array<docker.ComposeService>>;
 
