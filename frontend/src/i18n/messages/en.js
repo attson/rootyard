@@ -841,7 +841,7 @@ export default {
       },
       "scanDialog": {
         "sources": "Connection sources",
-        "processEnv": "Read current process ENV",
+        "processEnv": "Read current process, zsh, and bash ENV",
         "ccSwitch": "Read CC Switch providers",
         "advanced": "Advanced options",
         "depth": "Skills / MCP maximum depth",

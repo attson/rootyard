@@ -83,6 +83,13 @@ func SettingFieldFor(cfg Config, adapter AdapterName, key string) (SettingField,
 	return SettingField{}, false
 }
 
+func scanSettingFieldFor(cfg Config, adapter AdapterName, sourceKey string) (SettingField, bool) {
+	if targetKey, ok := toolConnectionTargetField(adapter, sourceKey); ok {
+		return SettingFieldFor(cfg, adapter, targetKey)
+	}
+	return SettingFieldFor(cfg, adapter, sourceKey)
+}
+
 var settingPathSegment = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_-]*$`)
 
 func validateSettingFields(cfg Config) error {

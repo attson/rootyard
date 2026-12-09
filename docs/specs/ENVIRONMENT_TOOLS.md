@@ -204,11 +204,13 @@ CLI settings remain user-only. Custom keys never change the files or credential 
 
 Resource Pool → Settings supports Git, Codex, Claude and Antigravity, with all four adapters always
 available in filters. Claude and Antigravity use supported native field names; existing Git/Codex
-FieldIntents remain unchanged. Connection Settings use the source's real field, such as
-`OPENAI_API_KEY`, `auth.OPENAI_API_KEY`, `env.ANTHROPIC_AUTH_TOKEN` or
-`config.model_providers.<provider>.base_url`. Runtime validation derives the API Key, Token or Base URL
-role from `adapter + field`; that role is neither persisted nor displayed as a second field. Strings remain
-literal strings, booleans use `true`/`false`, and structured values are canonical JSON objects.
+FieldIntents remain unchanged. Connection Settings recognize source fields such as `OPENAI_API_KEY`,
+`auth.OPENAI_API_KEY`, `env.ANTHROPIC_AUTH_TOKEN` and
+`config.model_providers.<provider>.base_url`. Manually selected tool Settings retain the exact client
+field. New scan candidates instead persist the corresponding launch ENV Key and keep the source field in
+their provenance name. Runtime validation derives the API Key, Token or Base URL role from
+`adapter + field`; that role is neither persisted nor displayed as a second field. Strings remain literal
+strings, booleans use `true`/`false`, and structured values are canonical JSON objects.
 Connection values must be nonempty; API Key and Token are mutually exclusive and Base URLs are HTTP(S).
 
 `ToolConfiguration.poolItemIds` maps fields to exact matching resource IDs. During preview and editing,
@@ -237,18 +239,26 @@ changing a control or using the offline `rootyard env` command does not read eit
 
 `process-env` performs exact lookups only for `OPENAI_API_KEY`, `OPENAI_BASE_URL`,
 `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`, `GEMINI_API_KEY` and
-`GOOGLE_GEMINI_BASE_URL`; it never enumerates the environment. `cc-switch` opens the first existing
-platform-default CC Switch database in SQLite read-only mode, rejects linked paths and unsupported
-provider schemas, and reads connection fields from `claude`, `codex` and `gemini` Provider records.
-Provider types without a matching Rootyard adapter are skipped. Every discovered Setting preserves its
-real field plus the first discovered non-secret source `{kind,id,label}`. Identity is
-`adapter + field + canonical value`: equal values from ENV, native files, repositories or CC Switch
-Providers collapse to one Setting within the adapter. Different real fields remain distinct. Rescanning
-retains the existing Setting ID, metadata and first source label. Legacy Settings are not backfilled;
-old `connection.*` fields and source-distinct duplicate Settings are not migrated.
-Neither source creates Presets, and CC Switch is never written or switched. Missing sources are empty;
-record-level parse or validation failures produce value-free warnings without blocking other records or
-selected sources.
+`GOOGLE_GEMINI_BASE_URL`; it never enumerates the environment. It reads the current process first. On
+Unix it then runs one system-discovered zsh and bash in interactive, non-login mode so their normal
+`~/.zshrc` and `~/.bashrc` configuration can contribute the same whitelist. The child inheritance removes
+those seven variables, shell paths come only from `/etc/shells` or fixed system locations, and each shell
+has a five-second timeout, 64 KiB stdout limit, discarded stderr and process-group cancellation. Windows
+does not start Unix shells. Missing shells are empty; malformed, oversized, failed or timed-out shell
+results produce value-free warnings and do not block other sources.
+
+`cc-switch` opens the first existing platform-default CC Switch database in SQLite read-only mode,
+rejects linked paths and unsupported provider schemas, and reads connection fields from `claude`,
+`codex` and `gemini` Provider records. Provider types without a matching Rootyard adapter are skipped.
+Every new discovered connection Setting persists its final launch Key, such as `OPENAI_API_KEY`, plus the
+first discovered non-secret source `{kind,id,label}`; a differing raw source path remains in the Setting
+name. Identity is `adapter + final Key + canonical value`: equal values from ENV, native files,
+repositories or CC Switch Providers collapse to one Setting within the adapter, while different values
+remain independent. Rescanning retains the existing Setting ID, metadata and first source label. Legacy
+Settings are not backfilled or rewritten; old raw fields, `connection.*` fields and source-distinct
+duplicates are not migrated. Neither optional source creates Presets, and CC Switch is never written or
+switched. Record-level parse or validation failures produce value-free warnings without blocking other
+records or selected sources.
 
 Every pool surface, including scan results, titles and confirmation dialogs, masks connection and
 structured configuration values by default. Explicit reveal is scoped to the current editor; changing
@@ -390,3 +400,7 @@ https://antigravity.google/docs/install/#using-a-gemini-api-key.
 ### 2026-12-08 连接设置保留真实字段并按适配器去重
 
 Setting 不再持久化 `connection.*`、`ToolConfiguration.connection` 或 capability 别名，而是保存来源真实字段并仅在运行时推导连接角色；资源身份使用 `adapter + field + canonical value`，来源仅保留首个发现位置用于溯源。该选择拒绝旧连接字段和来源级同值副本，以避免第二套字段语义与同一适配器资源膨胀；旧数据不迁移，可通过恢复出厂设置清理。
+
+### 2026-12-09 扫描连接资源按最终启动 Key 归一化
+
+取代 2026-12-08〈连接设置保留真实字段并按适配器去重〉中“新扫描资源以来源字段作为身份”的部分：扫描结果保存最终启动 Key，并以 `adapter + final Key + canonical value` 去重，原始字段只保留在来源名称中。这样牺牲来源字段作为资源 Key 的直接映射，以换取跨原生配置、ENV 与 CC Switch 的同目标配置统一；不引入 capability 别名，也不迁移旧资源。

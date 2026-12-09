@@ -841,7 +841,7 @@ export default {
       },
       "scanDialog": {
         "sources": "连接配置来源",
-        "processEnv": "读取当前进程 ENV",
+        "processEnv": "读取当前进程、zsh 与 bash ENV",
         "ccSwitch": "读取 CC Switch Provider",
         "advanced": "高级选项",
         "depth": "Skills / MCP 最大深度",

@@ -80,14 +80,14 @@ func TestSettingsScanCCSwitchIsOptInAndImportsSupportedProviders(t *testing.T) {
 		}
 	}
 	want := map[string]string{
-		"claude:env.ANTHROPIC_API_KEY:claude-key":                                 "CC Switch / Work Claude / env.ANTHROPIC_API_KEY",
-		"claude:env.ANTHROPIC_AUTH_TOKEN:claude-token":                            "CC Switch / Work Claude / env.ANTHROPIC_AUTH_TOKEN",
-		"claude:env.ANTHROPIC_BASE_URL:https://claude.example.test":               "CC Switch / Work Claude / env.ANTHROPIC_BASE_URL",
-		"codex:auth.OPENAI_API_KEY:codex-key":                                     "CC Switch / Work Codex / auth.OPENAI_API_KEY",
-		"codex:config.experimental_bearer_token:codex-token":                      "CC Switch / Work Codex / config.experimental_bearer_token",
-		"codex:config.model_providers.custom.base_url:https://codex.example.test": "CC Switch / Work Codex / config.model_providers.custom.base_url",
-		"antigravity:env.GEMINI_API_KEY:gemini-key":                               "CC Switch / Work Gemini / env.GEMINI_API_KEY",
-		"antigravity:env.GOOGLE_GEMINI_BASE_URL:https://gemini.example.test":      "CC Switch / Work Gemini / env.GOOGLE_GEMINI_BASE_URL",
+		"claude:ANTHROPIC_API_KEY:claude-key":                            "CC Switch / Work Claude / env.ANTHROPIC_API_KEY",
+		"claude:ANTHROPIC_AUTH_TOKEN:claude-token":                       "CC Switch / Work Claude / env.ANTHROPIC_AUTH_TOKEN",
+		"claude:ANTHROPIC_BASE_URL:https://claude.example.test":          "CC Switch / Work Claude / env.ANTHROPIC_BASE_URL",
+		"codex:OPENAI_API_KEY:codex-key":                                 "CC Switch / Work Codex / auth.OPENAI_API_KEY",
+		"codex:OPENAI_API_KEY:codex-token":                               "CC Switch / Work Codex / config.experimental_bearer_token",
+		"codex:OPENAI_BASE_URL:https://codex.example.test":               "CC Switch / Work Codex / config.model_providers.custom.base_url",
+		"antigravity:GEMINI_API_KEY:gemini-key":                          "CC Switch / Work Gemini / env.GEMINI_API_KEY",
+		"antigravity:GOOGLE_GEMINI_BASE_URL:https://gemini.example.test": "CC Switch / Work Gemini / env.GOOGLE_GEMINI_BASE_URL",
 	}
 	if !reflect.DeepEqual(got, want) || len(result.PoolImport.AddedItemIDs) != len(want) {
 		t.Fatalf("CC Switch imports = %#v, want %#v; result=%+v warnings=%+v", got, want, result.PoolImport, result.Warnings)
@@ -121,6 +121,93 @@ func TestSettingsScanCCSwitchDeduplicatesEqualValuesFromDifferentProviders(t *te
 	}
 }
 
+func TestSettingsScanNormalizesConnectionFieldsByLaunchTarget(t *testing.T) {
+	path := writeCCSwitchFixture(t, 20, [][3]string{
+		{"codex", "Provider", `{"auth":{"OPENAI_API_KEY":"same-key"}}`},
+	})
+	s, doc := targetTestService(t)
+	s.ccSwitchDBPaths = func() []string { return []string{path} }
+	fields := EffectiveSettingFields(doc.Config)
+	for index := range fields {
+		if fields[index].Adapter != AdapterCodex || fields[index].Key == "OPENAI_API_KEY" || fields[index].Key == "OPENAI_BASE_URL" {
+			continue
+		}
+		if _, connection := toolConnectionTargetField(AdapterCodex, fields[index].Key); connection {
+			fields[index].Enabled = false
+		}
+	}
+	var err error
+	doc, err = s.SaveSettingFields(context.Background(), SaveSettingFieldsRequest{Revision: doc.Revision, Fields: fields})
+	if err != nil {
+		t.Fatal(err)
+	}
+	artifactWrite(t, filepath.Join(os.Getenv("HOME"), ".codex"), "config.toml", "model_provider = 'custom'\n[model_providers.custom]\nexperimental_bearer_token = 'same-key'\n", 0600)
+
+	result, err := s.Scan(context.Background(), ScanRequest{
+		Revision: doc.Revision, CollectPool: true, Sources: []string{PoolScanSourceCCSwitch},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, err := s.GetDocument(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := nativePoolValues(after.Config); !reflect.DeepEqual(got, map[string][]string{
+		"codex:OPENAI_API_KEY": {"same-key"},
+	}) {
+		t.Fatalf("normalized connection settings = %#v; result=%+v", got, result.PoolImport)
+	}
+	if len(result.PoolImport.AddedItemIDs) != 1 {
+		t.Fatalf("normalized duplicate import = %+v", result.PoolImport)
+	}
+	item := after.Config.Resources.Settings[0]
+	if item.Source.Kind != ResourceSourceNative || !strings.HasSuffix(item.Name, " / config.model_providers.custom.experimental_bearer_token") {
+		t.Fatalf("source field provenance was not retained: %+v", item)
+	}
+}
+
+func TestSettingsScanDoesNotRewriteLegacyConnectionFields(t *testing.T) {
+	path := writeCCSwitchFixture(t, 20, [][3]string{
+		{"codex", "Provider", `{"auth":{"OPENAI_API_KEY":"same-key"}}`},
+	})
+	s, doc := targetTestService(t)
+	s.ccSwitchDBPaths = func() []string { return []string{path} }
+	adapter, field, value := AdapterCodex, "auth.OPENAI_API_KEY", "same-key"
+	var err error
+	doc, err = s.SavePoolItem(context.Background(), SavePoolItemRequest{
+		Revision: doc.Revision, Adapter: &adapter, Field: &field, Value: &value,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	result, err := s.Scan(context.Background(), ScanRequest{
+		Revision: doc.Revision, CollectPool: true, Sources: []string{PoolScanSourceCCSwitch},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, err := s.GetDocument(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := nativePoolValues(after.Config); !reflect.DeepEqual(got, map[string][]string{
+		"codex:OPENAI_API_KEY":      {"same-key"},
+		"codex:auth.OPENAI_API_KEY": {"same-key"},
+	}) {
+		t.Fatalf("legacy fields were rewritten: %#v", got)
+	}
+	if len(result.PoolImport.AddedItemIDs) != 1 {
+		t.Fatalf("normalized import beside legacy item = %+v", result.PoolImport)
+	}
+	restarted := NewService(s.store.paths.Config)
+	reloaded, err := restarted.GetDocument(context.Background())
+	if err != nil || len(reloaded.Config.Resources.Settings) != 2 {
+		t.Fatalf("legacy document reload = %+v, %v", reloaded.Config.Resources.Settings, err)
+	}
+}
+
 func TestSettingsScanCCSwitchMalformedProviderDoesNotLeakOrBlockOtherSources(t *testing.T) {
 	path := writeCCSwitchFixture(t, 20, [][3]string{
 		{"claude", "Broken", `{"env":{"ANTHROPIC_API_KEY":{"secret":"must-not-leak"}}}`},
@@ -145,8 +232,8 @@ func TestSettingsScanCCSwitchMalformedProviderDoesNotLeakOrBlockOtherSources(t *
 	after, _ := s.GetDocument(context.Background())
 	values := nativePoolValues(after.Config)
 	if !reflect.DeepEqual(values, map[string][]string{
-		"antigravity:env.GEMINI_API_KEY": {"gemini-key"},
-		"codex:OPENAI_API_KEY":           {"env-key"},
+		"antigravity:GEMINI_API_KEY": {"gemini-key"},
+		"codex:OPENAI_API_KEY":       {"env-key"},
 	}) {
 		t.Fatalf("valid sibling sources = %#v", values)
 	}
@@ -195,7 +282,7 @@ func TestSettingsScanCCSwitchNullProviderRecordDoesNotBlockValidProviders(t *tes
 		t.Fatal(err)
 	}
 	if got := nativePoolValues(after.Config); !reflect.DeepEqual(got, map[string][]string{
-		"antigravity:env.GEMINI_API_KEY": {"gemini-key"},
+		"antigravity:GEMINI_API_KEY": {"gemini-key"},
 	}) {
 		t.Fatalf("valid providers = %#v", got)
 	}

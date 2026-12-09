@@ -120,7 +120,7 @@ func (scan *nativeToolPoolScan) invalid(path string, adapter AdapterName, key st
 }
 
 func (scan *nativeToolPoolScan) add(path string, adapter AdapterName, key, value string) {
-	field, selected := SettingFieldFor(scan.config, adapter, key)
+	field, selected := scanSettingFieldFor(scan.config, adapter, key)
 	if !selected || !field.Enabled {
 		return
 	}
@@ -223,7 +223,7 @@ func (scan *nativeToolPoolScan) jsonSettings(path string, adapter AdapterName, d
 		if raw, exists := root["env"]; exists {
 			selected := false
 			for _, key := range []string{"env", "env.ANTHROPIC_API_KEY", "env.ANTHROPIC_AUTH_TOKEN", "env.ANTHROPIC_BASE_URL"} {
-				if field, ok := SettingFieldFor(scan.config, adapter, key); ok && field.Enabled {
+				if field, ok := scanSettingFieldFor(scan.config, adapter, key); ok && field.Enabled {
 					selected = true
 				}
 			}

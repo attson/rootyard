@@ -106,7 +106,7 @@ func TestSettingFieldScanClaudeConnectionsIndependentOfEnvSelection(t *testing.T
 	s, doc := targetTestService(t)
 	fields := EffectiveSettingFields(doc.Config)
 	for i := range fields {
-		if fields[i].Adapter == AdapterClaude && fields[i].Key == "env" {
+		if fields[i].Adapter == AdapterClaude && (fields[i].Key == "env" || strings.HasPrefix(fields[i].Key, "env.ANTHROPIC_")) {
 			fields[i].Enabled = false
 		}
 	}
@@ -122,7 +122,7 @@ func TestSettingFieldScanClaudeConnectionsIndependentOfEnvSelection(t *testing.T
 	}
 	after, _ := s.GetDocument(context.Background())
 	values := nativePoolValues(after.Config)
-	if !reflect.DeepEqual(values, map[string][]string{"claude:env.ANTHROPIC_API_KEY": {"synthetic-key"}, "claude:env.ANTHROPIC_BASE_URL": {"https://example.test"}}) {
+	if !reflect.DeepEqual(values, map[string][]string{"claude:ANTHROPIC_API_KEY": {"synthetic-key"}, "claude:ANTHROPIC_BASE_URL": {"https://example.test"}}) {
 		t.Fatalf("selected connection fields not scanned independently: %v", values)
 	}
 }

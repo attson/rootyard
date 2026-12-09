@@ -636,7 +636,8 @@ test('pool scan sources default off, load persisted selection, and save before s
   try {
     for (let index = 0; index < 4; index += 1) await vue.nextTick()
     assert.deepEqual([...host.state.selectedSources], ['process-env', 'cc-switch'])
-    const source = host.find((element) => element.type === 'input' && element.props['aria-label'] === 'Read current process ENV')
+    assert.equal(zhCN.environments.pool.scanDialog.processEnv, '读取当前进程、zsh 与 bash ENV')
+    const source = host.find((element) => element.type === 'input' && element.props['aria-label'] === 'Read current process, zsh, and bash ENV')
     assert.equal(source?.props.checked, true)
     const ccSwitch = host.find((element) => element.type === 'input' && element.props['aria-label'] === 'Read CC Switch providers')
     assert.equal(ccSwitch?.props.checked, true)

@@ -50,12 +50,8 @@ func toolConnectionEnvironment(tool string, config ToolConfiguration) (map[strin
 		return nil, nil
 	}
 	env := map[string]string{}
-	var apiKeyName, tokenName, baseURLName string
 	switch tool {
-	case "codex":
-		apiKeyName, tokenName, baseURLName = "OPENAI_API_KEY", "OPENAI_API_KEY", "OPENAI_BASE_URL"
-	case "claude":
-		apiKeyName, tokenName, baseURLName = "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL"
+	case "codex", "claude":
 	case "antigravity":
 		if connection.Token != "" {
 			return nil, fmt.Errorf("Antigravity CLI model connections do not support an arbitrary token; use a Gemini API key or the native account sign-in")
@@ -67,10 +63,13 @@ func toolConnectionEnvironment(tool string, config ToolConfiguration) (map[strin
 				return nil, fmt.Errorf("Antigravity CLI API keys require the user setting modelProvider to be gemini; the key alone is ignored")
 			}
 		}
-		apiKeyName, baseURLName = "GEMINI_API_KEY", "GOOGLE_GEMINI_BASE_URL"
 	default:
 		return nil, fmt.Errorf("unsupported tool connection")
 	}
+	adapter := AdapterName(tool)
+	apiKeyName, _ := toolConnectionRoleTargetField(adapter, connectionRoleAPIKey)
+	tokenName, _ := toolConnectionRoleTargetField(adapter, connectionRoleToken)
+	baseURLName, _ := toolConnectionRoleTargetField(adapter, connectionRoleBaseURL)
 	if connection.APIKey != "" {
 		env[apiKeyName] = connection.APIKey
 	}
