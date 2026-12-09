@@ -50,10 +50,14 @@ validated. Import, planning and application never run a server or probe remote e
 and a JSON settings object. Connection values are stored only under their real source field names in that
 settings object; there is no separate persisted connection object. Clone/save preserve the complete configuration. Referenced MCP resources
 cannot be deleted. Missing/duplicate references block saving. Existing Settings/Skills resource
-relationships remain available alongside MCP relationships. Each tool tab directly displays MCP
-choices (and Claude settings) without an enable switch. Viewing a tab does not create a tool
-configuration; the first edit does. Clearing the last MCP choice retains an explicit empty selection,
-and invalid settings drafts block Preset save even before a tool configuration has been created.
+relationships remain available alongside MCP relationships. Presets expose Fields, Skills, MCP and
+Usage tabs. Client settings and API connections stay under Fields; those client tabs do not repeat MCP
+choices. The MCP tab is a matrix with MCP Servers as rows and Codex, Claude Code and Antigravity as
+columns, including per-client selected counts and row-only search. It has no Server-internal tool
+enablement and does not probe `tools/list`. Viewing, searching or switching tabs does not create a tool
+configuration; the first cell edit does. Clearing the last MCP choice retains an explicit empty selection.
+Unavailable selected resource IDs remain visible per client and are not removed by other matrix edits.
+Invalid settings drafts still block Preset save even before a tool configuration has been created.
 
 Resource Pool → MCP provides resource CRUD and the shared Scan resources action. The primary surface
 is a full-width table with name, description, transport, command/URL and distinct Preset reference count.
@@ -64,8 +68,8 @@ Save failures retain drafts; referenced resources cannot be deleted. Compact tab
 description/endpoint columns while keeping names, transports and reference counts accessible.
 The UI has no separate native-import action or tool/scope selector; discovery uses the shared scan
 dialog. The compatibility native-import binding remains available. Imports are revision checked,
-preserve native files, and keep an existing same-name resource. Presets edit
-their tool selections in an AI tools / MCP tab. Directory Rules → AI tools / MCP selects one saved Preset,
+preserve native files, and keep an existing same-name resource. Presets edit MCP client selections in
+the dedicated MCP matrix; its empty state opens Resource Pool → MCP. Directory Rules → AI tools / MCP selects one saved Preset,
 tool and destination, previews native files, requires confirmation, then applies that exact preview.
 Existing Directory Rules application continues to cover its stated Git/Codex/Skills providers;
 tool configuration uses the explicit AI tools application flow. MCP has no separate sidebar entry;

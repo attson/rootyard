@@ -60,6 +60,7 @@ const emit = defineEmits(['summary'])
 const document = ref(normalizeEnvironmentDocument())
 const state = ref({ version: 1, ruleScans: [], repositories: [] })
 const activeView = ref('pool')
+const poolKind = ref('setting')
 const ruleView = ref('rules')
 const initialRuleId = ref('')
 const previewRuleId = ref('')
@@ -123,6 +124,16 @@ const views = [
   { id: 'rules', labelKey: 'environments.views.rules', icon: FolderTree },
   { id: 'targets', labelKey: 'environments.views.targets', icon: FolderOpen },
 ]
+
+function manageMCPResources() {
+  poolKind.value = 'mcpServer'
+  activeView.value = 'pool'
+}
+
+function openView(id) {
+  if (id === 'pool') poolKind.value = 'setting'
+  activeView.value = id
+}
 
 async function refreshEnvironmentData(generation = scanGeneration) {
   error.value = ''
@@ -636,7 +647,7 @@ onUnmounted(() => {
         :title="t(view.labelKey)"
         :aria-label="t(view.labelKey)"
         :class="{ active: activeView === view.id }"
-        @click="activeView = view.id"
+        @click="openView(view.id)"
       >
         <AppIcon :icon="view.icon" :size="15" />
         <span>{{ t(view.labelKey) }}</span>
@@ -649,6 +660,7 @@ onUnmounted(() => {
       <div v-else-if="errorMessage" class="environment-state-message error" role="alert">{{ errorMessage }}</div>
       <EnvironmentResourcePoolManager
         v-else-if="activeView === 'pool'"
+        :initial-kind="poolKind"
         :document="document"
         :estimate-tokens="EstimateEnvironmentTokens"
         :save-fields="saveSettingFields"
@@ -691,6 +703,7 @@ onUnmounted(() => {
         :delete-preset="deletePreset"
         :save-pool-item="savePoolItem"
         :model-suggestions="modelSuggestions"
+        @manage-mcp="manageMCPResources"
       />
       <div v-else-if="activeView === 'rules'" class="repository-flow rule-flow">
       <div class="rule-types app-tabs" role="group" :aria-label="t('environments.views.rules')">

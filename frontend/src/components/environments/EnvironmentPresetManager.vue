@@ -7,9 +7,10 @@ import AppIcon from '../ui/AppIcon.vue'
 import EnvironmentPoolItemDialog from './EnvironmentPoolItemDialog.vue'
 import EnvironmentPresetFieldEditor from './EnvironmentPresetFieldEditor.vue'
 import EnvironmentPresetSkills from './EnvironmentPresetSkills.vue'
+import EnvironmentPresetMCPMatrix from './EnvironmentPresetMCPMatrix.vue'
 import EnvironmentToolPresetEditor from './EnvironmentToolPresetEditor.vue'
 import { visibleSettingFields } from '../../settingFields.js'
-import { toolNames, mergeToolConnectionEnvironment } from '../../toolPresetUi.js'
+import { toolNames, isToolConnectionField, mergeToolConnectionEnvironment } from '../../toolPresetUi.js'
 import { launchEnvPresetText, parseLaunchEnvText } from '../../launchEnvPresets.js'
 import {
   codexFieldRows,
@@ -22,6 +23,7 @@ import {
 } from '../../projectEnvironmentUi.js'
 
 const { t } = useI18n()
+const emit = defineEmits(['manage-mcp'])
 
 const props = defineProps({
   document: { type: Object, required: true },
@@ -219,7 +221,7 @@ watch(presets, (next) => {
       <div class="manager-tabs app-tabs">
         <button type="button" :class="{ active: tab === 'fields' }" @click="tab = 'fields'">{{ t('environments.presets.fields') }}</button>
         <button type="button" :class="{ active: tab === 'skills' }" @click="tab = 'skills'">{{ t('environments.resources.kinds.skill') }}</button>
-        <button type="button" :class="{ active: tab === 'tools' }" @click="tab = 'tools'">{{ t('environmentTools.title') }}</button>
+        <button type="button" :class="{ active: tab === 'mcp' }" @click="tab = 'mcp'">{{ t('environments.resources.kinds.mcpServer') }}</button>
         <button type="button" :class="{ active: tab === 'usage' }" @click="tab = 'usage'">{{ t('environments.presets.usage') }} <span>{{ usage.total }}</span></button>
       </div>
       <div v-if="tab === 'fields'" class="field-section">
@@ -242,7 +244,7 @@ watch(presets, (next) => {
           v-else-if="fieldTab === 'codex'"
           v-model="draft.codex"
           adapter="codex"
-          :keys="visibleSettingFields(document.config.settingFields, 'codex', draft.codex).filter((field) => !field.custom && !field.key.startsWith('connection.')).map((field) => field.key)"
+          :keys="visibleSettingFields(document.config.settingFields, 'codex', draft.codex).filter((field) => !field.custom && !isToolConnectionField('codex', field.key)).map((field) => field.key)"
           :setting-fields="document.config.settingFields"
           :pool-items="poolItems"
           :metadata="codexMetadata"
@@ -254,12 +256,13 @@ watch(presets, (next) => {
         <p v-if="envValidation" class="conflict-banner" role="alert">{{ t(envValidation) }}</p>
       </div>
       <EnvironmentPresetSkills v-else-if="tab === 'skills'" v-model="draft.skillIds" :skills="skills" :skill-packages="skillPackages" />
+      <EnvironmentPresetMCPMatrix v-else-if="tab === 'mcp'" v-model="draft.tools" :servers="document.config.resources?.mcpServers || []" @manage="emit('manage-mcp')" />
       <div v-else-if="tab === 'usage'" class="usage-list">
         <div><span>{{ t('environments.globalDefaults') }}</span><strong>{{ usage.defaults ? t('environments.presets.referenced') : t('environments.presets.notReferenced') }}</strong></div>
         <div><span>{{ t('environments.directoryRules') }}</span><strong>{{ usage.rules.length }}</strong></div>
         <div><span>{{ t('environments.repositoriesLabel') }}</span><strong>{{ usage.repositories.length }}</strong></div>
       </div>
-      <EnvironmentToolPresetEditor :setting-fields="document.config.settingFields" v-show="tab === 'tools' || tab === 'fields' && connectionTools.includes(fieldTab)" :key="draft.id" v-model="draft.tools" :fixed-tool="tab === 'fields' && connectionTools.includes(fieldTab) ? fieldTab : ''" :show-mcp="tab === 'tools' || fieldTab !== 'codex'" launch-env-enabled :servers="document.config.resources?.mcpServers || []" :pool-items="document.config.pool?.items || document.config.resources?.settings || []" class="tool-preset" @validity="toolValid = $event" @connection-env="useConnectionEnv" />
+      <EnvironmentToolPresetEditor :setting-fields="document.config.settingFields" v-show="tab === 'fields' && connectionTools.includes(fieldTab)" :key="draft.id" v-model="draft.tools" :fixed-tool="tab === 'fields' && connectionTools.includes(fieldTab) ? fieldTab : ''" :show-mcp="false" launch-env-enabled :servers="document.config.resources?.mcpServers || []" :pool-items="document.config.pool?.items || document.config.resources?.settings || []" class="tool-preset" @validity="toolValid = $event" @connection-env="useConnectionEnv" />
     </div>
     <div v-else class="manager-empty">{{ t('environments.presets.empty') }}</div>
     <EnvironmentPoolItemDialog :setting-fields="document.config.settingFields" :open="inlineOpen" mode="create" :item="inlineItem" :saving="inlineSaving" @save="saveInlineItem" @close="inlineOpen = false" />

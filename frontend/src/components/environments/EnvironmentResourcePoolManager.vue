@@ -14,6 +14,7 @@ import { filterResources, groupSkillVersions, isEnvironmentStaleError, skillPack
 const { t, n, locale } = useI18n()
 const props = defineProps({
   document: { type: Object, required: true },
+  initialKind: { type: String, default: 'setting' },
   estimateTokens: { type: Function, default: null },
   loadScanRoots: { type: Function, required: true },
   saveScanRoots: { type: Function, required: true },
@@ -37,7 +38,7 @@ const props = defineProps({
   skillScanError: { type: String, default: '' },
 })
 const emit = defineEmits(['dismiss-candidate', 'saved'])
-const kind = ref('setting')
+const kind = ref(props.initialKind)
 const search = ref('')
 const selectedID = ref('')
 const scanOpen = ref(false)
@@ -68,6 +69,9 @@ const tokenStates = ref({})
 let tokenGeneration = 0
 const tokenScope = computed(() => JSON.stringify([props.document.revision, props.document.config.resources.skills.map(skill => [skill.id, skill.contentHash])]))
 const tokenFailed = computed(() => Object.values(tokenStates.value).some(state => state.error))
+watch(() => props.initialKind, (value) => {
+  if (['setting', 'skill', 'mcpServer'].includes(value)) kind.value = value
+})
 function tokenLabel(skill) {
   if (!skill) return '—'
   const state = tokenStates.value[skill.id]

@@ -25,6 +25,7 @@ export const AUDITED_UI_FILES = [
   'components/environments/EnvironmentPoolScanDialog.vue',
   'components/environments/EnvironmentPresetFieldEditor.vue',
   'components/environments/EnvironmentPresetManager.vue',
+  'components/environments/EnvironmentPresetMCPMatrix.vue',
   'components/environments/EnvironmentPresetSkills.vue',
   'components/environments/EnvironmentRepositoryManager.vue',
   'components/environments/EnvironmentResourcePoolManager.vue',
