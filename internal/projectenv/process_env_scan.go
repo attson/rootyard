@@ -60,23 +60,50 @@ func (s *Service) collectSelectedPoolSources(ctx context.Context, cfg Config, so
 }
 
 func (s *Service) collectProcessEnvPoolCandidates(ctx context.Context, cfg Config) ([]poolCandidate, []Issue) {
-	candidates := make([]poolCandidate, 0, len(processEnvPoolFields))
+	variables := make([]string, 0, len(processEnvPoolFields))
+	for _, mapping := range processEnvPoolFields {
+		variables = append(variables, mapping.variable)
+	}
+	candidates := make([]poolCandidate, 0, len(processEnvPoolFields)*3)
 	warnings := []Issue{}
+	processValues := map[string]string{}
+	for _, variable := range variables {
+		if value, ok := s.lookupEnv(variable); ok {
+			processValues[variable] = value
+		}
+	}
+	candidates, warnings = appendProcessEnvPoolCandidates(ctx, cfg, candidates, warnings, "Process ENV", "process", "", processValues)
+	if ctx.Err() != nil {
+		return candidates, warnings
+	}
+	shells, shellWarnings := s.collectShellEnv(ctx, variables)
+	warnings = append(warnings, shellWarnings...)
+	for _, shell := range shells {
+		candidates, warnings = appendProcessEnvPoolCandidates(ctx, cfg, candidates, warnings, shell.Name+" ENV", "shell", shell.Path, shell.Values)
+	}
+	return candidates, warnings
+}
+
+func appendProcessEnvPoolCandidates(ctx context.Context, cfg Config, candidates []poolCandidate, warnings []Issue, label, sourceType, sourcePath string, values map[string]string) ([]poolCandidate, []Issue) {
 	for _, mapping := range processEnvPoolFields {
 		if ctx.Err() != nil {
 			return candidates, warnings
 		}
-		field, ok := SettingFieldFor(cfg, mapping.adapter, mapping.field)
+		field, ok := scanSettingFieldFor(cfg, mapping.adapter, mapping.field)
 		if !ok || !field.Enabled {
 			continue
 		}
-		value, ok := s.lookupEnv(mapping.variable)
+		value, ok := values[mapping.variable]
 		if !ok || strings.TrimSpace(value) == "" {
 			continue
 		}
 		if err := validatePoolValue(mapping.adapter, mapping.field, value, cfg); err != nil {
-			warnings = append(warnings, poolScanIssue("", mapping.adapter, poolCandidateValidationMessage, mapping.variable, fmt.Errorf("invalid process environment value")))
+			warnings = append(warnings, poolScanIssue("", mapping.adapter, poolCandidateValidationMessage, mapping.variable, fmt.Errorf("invalid environment value")))
 			continue
+		}
+		sourceParts := []string{mapping.variable}
+		if sourceType != "process" {
+			sourceParts = []string{sourceType, sourcePath, mapping.variable}
 		}
 		candidates = append(candidates, poolCandidate{
 			Adapter: mapping.adapter,
@@ -84,10 +111,10 @@ func (s *Service) collectProcessEnvPoolCandidates(ctx context.Context, cfg Confi
 			Value:   value,
 			Source: ResourceSource{
 				Kind:  ResourceSourceProcessEnv,
-				ID:    stableResourceSourceID(ResourceSourceProcessEnv, mapping.variable),
-				Label: "Process ENV / " + mapping.variable,
+				ID:    stableResourceSourceID(ResourceSourceProcessEnv, sourceParts...),
+				Label: label + " / " + mapping.variable,
 			},
-			Name: "Process ENV / " + mapping.variable,
+			Name: label + " / " + mapping.variable,
 		})
 	}
 	return candidates, warnings

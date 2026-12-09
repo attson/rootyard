@@ -345,7 +345,7 @@ func ccSwitchMappedCandidates(cfg Config, source ResourceSource, providerName st
 	candidates := []poolCandidate{}
 	warnings := []Issue{}
 	for _, mapping := range mappings {
-		field, ok := SettingFieldFor(cfg, mapping.adapter, mapping.field)
+		field, ok := scanSettingFieldFor(cfg, mapping.adapter, mapping.field)
 		if !ok || !field.Enabled {
 			continue
 		}

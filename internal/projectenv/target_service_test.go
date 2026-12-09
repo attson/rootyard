@@ -20,6 +20,7 @@ func targetTestService(t *testing.T) (*Service, Document) {
 	t.Setenv("CODEX_HOME", filepath.Join(root, "home", ".codex"))
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	s := NewService(filepath.Join(root, "config.json"))
+	s.collectShellEnv = func(context.Context, []string) ([]shellEnvironment, []Issue) { return nil, nil }
 	s.store = NewStore(filepath.Join(root, "config.json"), TargetPaths{
 		UserSkills: filepath.Join(root, "home", ".agents", "skills"),
 		UserSkillSources: []string{

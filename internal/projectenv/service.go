@@ -103,6 +103,7 @@ type Service struct {
 	idGenerator         func(string) (string, error)
 	now                 func() time.Time
 	lookupEnv           func(string) (string, bool)
+	collectShellEnv     func(context.Context, []string) ([]shellEnvironment, []Issue)
 	ccSwitchDBPaths     func() []string
 	skillPackageCatalog func(context.Context) ([]recognizedSkillPackage, []Issue)
 
@@ -125,6 +126,7 @@ func NewService(configPath string, adapters ...Adapter) *Service {
 		idGenerator:     generateOpaqueID,
 		now:             time.Now,
 		lookupEnv:       os.LookupEnv,
+		collectShellEnv: defaultShellEnvironmentCollector,
 		ccSwitchDBPaths: defaultCCSwitchDBPaths,
 	}
 	service.skillPackageCatalog = func(ctx context.Context) ([]recognizedSkillPackage, []Issue) {
@@ -287,7 +289,7 @@ func (s *Service) Scan(ctx context.Context, request ScanRequest, emit func(ScanP
 		poolCandidates, warnings := s.collectPoolCandidates(ctx, result.Repositories, doc.Config)
 		nativeCandidates, nativeWarnings, nativePaths := s.collectNativeToolPoolCandidates(ctx, doc.Config, result.Repositories, request.RepositoryRoots)
 		sourceCandidates, sourceWarnings := s.collectSelectedPoolSources(ctx, doc.Config, request.Sources)
-		poolCandidates = filterManagedPoolCandidates(doc.Config, deduplicatePoolCandidates(append(append(poolCandidates, nativeCandidates...), sourceCandidates...)))
+		poolCandidates = filterManagedPoolCandidates(doc.Config, deduplicatePoolCandidates(normalizeConnectionPoolCandidates(append(append(poolCandidates, nativeCandidates...), sourceCandidates...))))
 		warnings = append(warnings, nativeWarnings...)
 		warnings = append(warnings, sourceWarnings...)
 		result.Warnings = append(result.Warnings, warnings...)

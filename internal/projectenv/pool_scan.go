@@ -95,6 +95,21 @@ func deduplicatePoolCandidates(candidates []poolCandidate) []poolCandidate {
 	return unique
 }
 
+func normalizeConnectionPoolCandidates(candidates []poolCandidate) []poolCandidate {
+	for index := range candidates {
+		candidate := &candidates[index]
+		target, ok := toolConnectionTargetField(candidate.Adapter, candidate.Field)
+		if !ok || target == candidate.Field {
+			continue
+		}
+		if strings.TrimSpace(candidate.Name) == "" {
+			candidate.Name = candidate.Source.Label + " / " + candidate.Field
+		}
+		candidate.Field = target
+	}
+	return candidates
+}
+
 // Codex's legacy defaults inspector predates bounded native tool reads. Keep
 // its field codec, while resolving and opening the source through the same
 // bounded, link-rejecting reader as the additional tool Settings sources.

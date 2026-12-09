@@ -3,14 +3,191 @@ package projectenv
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"reflect"
+	"runtime"
 	"sort"
 	"strings"
 	"testing"
+	"time"
 )
+
+func TestSettingsScanProcessEnvReadsZshAndBashInteractiveConfiguration(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("zsh and bash startup files are Unix-specific")
+	}
+	s, doc := targetTestService(t)
+	bin := t.TempDir()
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	for _, variable := range processEnvPoolFields {
+		t.Setenv(variable.variable, "")
+	}
+	artifactWrite(t, os.Getenv("HOME"), ".zshrc", "export GEMINI_API_KEY=zsh-key\nexport OPENAI_API_KEY=shared-key\n", 0600)
+	artifactWrite(t, os.Getenv("HOME"), ".bashrc", "export ANTHROPIC_AUTH_TOKEN=bash-token\nexport OPENAI_API_KEY=shared-key\n", 0600)
+	shell := func(rc string) string {
+		return "#!/bin/sh\n" +
+			"[ \"$1\" = -i ] && [ \"$2\" = -c ] || exit 42\n" +
+			"printf 'startup noise\\n'\n" +
+			". \"$HOME/" + rc + "\"\n" +
+			"exec /bin/sh -c \"$3\"\n"
+	}
+	artifactWrite(t, bin, "zsh", shell(".zshrc"), 0700)
+	artifactWrite(t, bin, "bash", shell(".bashrc"), 0700)
+	s.collectShellEnv = testShellEnvironmentCollector(bin, shellEnvironmentTimeout)
+
+	result, err := s.Scan(context.Background(), ScanRequest{
+		Revision: doc.Revision, CollectPool: true, Sources: []string{PoolScanSourceProcessEnv},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, err := s.GetDocument(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := nativePoolValues(after.Config); !reflect.DeepEqual(got, map[string][]string{
+		"antigravity:GEMINI_API_KEY":  {"zsh-key"},
+		"claude:ANTHROPIC_AUTH_TOKEN": {"bash-token"},
+		"codex:OPENAI_API_KEY":        {"shared-key"},
+	}) {
+		t.Fatalf("shell settings = %#v; result=%+v warnings=%+v", got, result.PoolImport, result.Warnings)
+	}
+	if len(result.PoolImport.AddedItemIDs) != 3 {
+		t.Fatalf("shell imports = %+v", result.PoolImport)
+	}
+	items := map[string]PoolItem{}
+	for _, item := range after.Config.Resources.Settings {
+		items[item.Field] = item
+	}
+	if !strings.Contains(items["GEMINI_API_KEY"].Source.Label, "zsh") || !strings.Contains(items["ANTHROPIC_AUTH_TOKEN"].Source.Label, "bash") {
+		t.Fatalf("shell provenance = %+v", items)
+	}
+	if item := items["OPENAI_API_KEY"]; !strings.Contains(item.Source.Label, "zsh") {
+		t.Fatalf("first equal shell source was not retained: %+v", item)
+	}
+	if _, err := os.Stat(filepath.Join(os.Getenv("HOME"), ".zshrc")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSettingsScanShellEnvironmentIgnoresExecutablesFromPath(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("zsh and bash startup files are Unix-specific")
+	}
+	s, doc := targetTestService(t)
+	s.collectShellEnv = defaultShellEnvironmentCollector
+	bin := t.TempDir()
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	for _, variable := range processEnvPoolFields {
+		t.Setenv(variable.variable, "")
+	}
+	artifactWrite(t, os.Getenv("HOME"), ".keep", "", 0600)
+	marker := filepath.Join(os.Getenv("HOME"), "path-shell-executed")
+	malicious := "#!/bin/sh\ntouch \"$HOME/path-shell-executed\"\n"
+	artifactWrite(t, bin, "zsh", malicious, 0700)
+	artifactWrite(t, bin, "bash", malicious, 0700)
+
+	if _, err := s.Scan(context.Background(), ScanRequest{
+		Revision: doc.Revision, CollectPool: true, Sources: []string{PoolScanSourceProcessEnv},
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatalf("shell executable from PATH was launched: %v", err)
+	}
+}
+
+func TestSettingsScanShellEnvironmentBoundsOutputWithoutLeakingOrBlockingSiblings(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("zsh and bash startup files are Unix-specific")
+	}
+	s, doc := targetTestService(t)
+	bin := t.TempDir()
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	for _, variable := range processEnvPoolFields {
+		t.Setenv(variable.variable, "")
+	}
+	artifactWrite(t, bin, "zsh", "#!/bin/sh\nprintf 'must-not-leak'\nhead -c 70000 /dev/zero\n", 0700)
+	artifactWrite(t, bin, "bash", "#!/bin/sh\nexport ANTHROPIC_API_KEY=bash-key\nexec /bin/sh -c \"$3\"\n", 0700)
+	s.collectShellEnv = testShellEnvironmentCollector(bin, shellEnvironmentTimeout)
+
+	result, err := s.Scan(context.Background(), ScanRequest{
+		Revision: doc.Revision, CollectPool: true, Sources: []string{PoolScanSourceProcessEnv},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, err := s.GetDocument(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := nativePoolValues(after.Config); !reflect.DeepEqual(got, map[string][]string{
+		"claude:ANTHROPIC_API_KEY": {"bash-key"},
+	}) {
+		t.Fatalf("valid sibling shell settings = %#v", got)
+	}
+	raw, _ := json.Marshal(result.Warnings)
+	if len(result.Warnings) != 1 || strings.Contains(string(raw), "must-not-leak") {
+		t.Fatalf("unsafe shell warning: %s", raw)
+	}
+}
+
+func TestSettingsScanShellEnvironmentTimeoutKillsDescendantsAndContinues(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("zsh and bash startup files are Unix-specific")
+	}
+	s, doc := targetTestService(t)
+	bin := t.TempDir()
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	for _, variable := range processEnvPoolFields {
+		t.Setenv(variable.variable, "")
+	}
+	marker := filepath.Join(os.Getenv("HOME"), "orphaned-shell-child")
+	artifactWrite(t, bin, "zsh", "#!/bin/sh\n(sleep 0.15; touch \"$HOME/orphaned-shell-child\") &\nwait\n", 0700)
+	artifactWrite(t, bin, "bash", "#!/bin/sh\nexport OPENAI_API_KEY=bash-key\nexec /bin/sh -c \"$3\"\n", 0700)
+	s.collectShellEnv = testShellEnvironmentCollector(bin, 30*time.Millisecond)
+
+	result, err := s.Scan(context.Background(), ScanRequest{
+		Revision: doc.Revision, CollectPool: true, Sources: []string{PoolScanSourceProcessEnv},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, err := s.GetDocument(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := nativePoolValues(after.Config); !reflect.DeepEqual(got, map[string][]string{
+		"codex:OPENAI_API_KEY": {"bash-key"},
+	}) {
+		t.Fatalf("valid shell after timeout = %#v", got)
+	}
+	if len(result.Warnings) != 1 {
+		t.Fatalf("timeout warnings = %+v", result.Warnings)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatalf("timed-out shell descendant survived: %v", err)
+	}
+}
+
+func testShellEnvironmentCollector(bin string, timeout time.Duration) func(context.Context, []string) ([]shellEnvironment, []Issue) {
+	return func(ctx context.Context, variables []string) ([]shellEnvironment, []Issue) {
+		return collectShellEnvironmentsFrom(ctx, variables, timeout, []shellEnvironmentExecutable{
+			{Name: "zsh", Path: filepath.Join(bin, "zsh")},
+			{Name: "bash", Path: filepath.Join(bin, "bash")},
+		})
+	}
+}
 
 func TestSettingsScanProcessEnvIsOptInAndUsesExactWhitelist(t *testing.T) {
 	s, doc := targetTestService(t)
+	shellCalls := 0
+	s.collectShellEnv = func(context.Context, []string) ([]shellEnvironment, []Issue) {
+		shellCalls++
+		return nil, nil
+	}
 	lookups := []string{}
 	values := map[string]string{
 		"OPENAI_API_KEY":         "openai-key",
@@ -34,6 +211,9 @@ func TestSettingsScanProcessEnvIsOptInAndUsesExactWhitelist(t *testing.T) {
 	if len(lookups) != 0 {
 		t.Fatalf("disabled process ENV performed lookups: %v", lookups)
 	}
+	if shellCalls != 0 {
+		t.Fatalf("disabled process ENV started shell collection %d times", shellCalls)
+	}
 	after, err := s.GetDocument(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -53,6 +233,9 @@ func TestSettingsScanProcessEnvIsOptInAndUsesExactWhitelist(t *testing.T) {
 	sort.Strings(lookups)
 	if !reflect.DeepEqual(lookups, wantLookups) {
 		t.Fatalf("lookups = %v, want %v", lookups, wantLookups)
+	}
+	if shellCalls != 1 {
+		t.Fatalf("enabled process ENV shell collections = %d, want 1", shellCalls)
 	}
 	after, err = s.GetDocument(context.Background())
 	if err != nil {

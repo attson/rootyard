@@ -49,3 +49,38 @@ func toolConnectionFieldRole(adapter AdapterName, field string) (connectionField
 	}
 	return "", false
 }
+
+func toolConnectionTargetField(adapter AdapterName, field string) (string, bool) {
+	role, ok := toolConnectionFieldRole(adapter, field)
+	if !ok {
+		return "", false
+	}
+	return toolConnectionRoleTargetField(adapter, role)
+}
+
+func toolConnectionRoleTargetField(adapter AdapterName, role connectionFieldRole) (string, bool) {
+	switch adapter {
+	case AdapterCodex:
+		if role == connectionRoleBaseURL {
+			return "OPENAI_BASE_URL", true
+		}
+		return "OPENAI_API_KEY", true
+	case AdapterClaude:
+		switch role {
+		case connectionRoleAPIKey:
+			return "ANTHROPIC_API_KEY", true
+		case connectionRoleToken:
+			return "ANTHROPIC_AUTH_TOKEN", true
+		case connectionRoleBaseURL:
+			return "ANTHROPIC_BASE_URL", true
+		}
+	case AdapterAntigravity:
+		if role == connectionRoleBaseURL {
+			return "GOOGLE_GEMINI_BASE_URL", true
+		}
+		if role == connectionRoleAPIKey {
+			return "GEMINI_API_KEY", true
+		}
+	}
+	return "", false
+}
