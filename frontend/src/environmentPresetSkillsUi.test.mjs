@@ -61,7 +61,7 @@ function mountSkills(selection = ['review-a', 'build'], skillPackages = []) {
 function mountManager(selection = ['review-a', 'build'], skillPackages = []) {
   const document = ui.normalizeEnvironmentDocument({ revision: 'rev-7', config: {
     settingFields: settingFields.builtinSettingFields.map(field => ({ ...field, enabled: true })),
-    resources: { skills, skillPackages },
+    resources: { skills, skillPackages, mcpServers: [{ id: 'context', name: 'Context', description: 'Project context', transport: 'stdio', command: 'context-server' }] },
     pool: { items: [{ id: 'email', adapter: 'git', field: 'user.email', value: 'dev@example.com' }] },
     presets: [{ id: 'work', name: 'Work', git: { 'user.email': { mode: 'set', poolItemId: 'email' } }, codex: { model: { mode: 'clear' } }, skillIds: selection }],
   } })
@@ -76,10 +76,10 @@ function mountManager(selection = ['review-a', 'build'], skillPackages = []) {
   return { host, saves, clones, i18n, document }
 }
 
-test('switching preset tabs keeps invalid tool text and Save remains blocked until repaired', async () => {
+test('switching preset tabs keeps invalid client text and Save remains blocked until repaired', async () => {
   const { host } = mountManager()
   try {
-    await click(host, 'AI tools / MCP')
+    await click(host, 'Claude Code')
     let editor = host.find((element) => element.type === 'textarea' && element.props['aria-invalid'] !== undefined)
     assert.ok(editor, 'Claude settings are editable without enabling the tool')
     editor.props['onUpdate:modelValue']('{"model":"unfinished",')
@@ -88,7 +88,8 @@ test('switching preset tabs keeps invalid tool text and Save remains blocked unt
     assert.equal(button(host, 'Save').props.disabled, true)
     await click(host, 'Skills')
     assert.equal(button(host, 'Save').props.disabled, true)
-    await click(host, 'AI tools / MCP')
+    await click(host, 'Fields')
+    await click(host, 'Claude Code')
     await click(host, 'Show values')
     editor = host.find((element) => element.type === 'textarea' && element.props['aria-invalid'] !== undefined)
     assert.equal(editor.props.value, '{"model":"unfinished",')
@@ -99,7 +100,7 @@ test('switching preset tabs keeps invalid tool text and Save remains blocked unt
   } finally { host.unmount() }
 })
 
-test('Claude and Antigravity field tabs share tool drafts with the MCP editor and save them with the preset', async () => {
+test('client field drafts and the MCP matrix save through one preset without materializing viewed clients', async () => {
   const { host, saves } = mountManager()
   try {
     await click(host, 'Claude Code')
@@ -111,15 +112,34 @@ test('Claude and Antigravity field tabs share tool drafts with the MCP editor an
     await flush()
     await click(host, 'Antigravity (agy)')
     assert.equal(host.state.fieldTab, 'antigravity')
-    assert.match(host.visibleText(), /MCP servers/)
-    await click(host, 'AI tools / MCP')
+    assert.doesNotMatch(host.visibleText(), /MCP servers/)
+    await click(host, 'MCP')
+    assert.match(host.visibleText(), /Context/)
+    const choice = host.find((element) => element.type === 'input' && element.props['aria-label'] === 'Codex uses Context')
+    choice.props.onChange({ target: { checked: true } })
+    await flush()
     await click(host, 'Fields')
     await click(host, 'Claude Code')
     assert.equal(host.find((e) => e.type === 'textarea' && e.props['aria-invalid'] !== undefined).props.value, '{"model":"sonnet","language":"zh-CN"}')
     await click(host, 'Save')
     assert.deepEqual(saves[0].tools.claude.settings, { model: 'sonnet', language: 'zh-CN' })
+    assert.deepEqual(saves[0].tools.codex, { settings: {}, mcpServerIds: ['context'] })
     assert.equal(saves[0].git['user.email'].poolItemId, 'email')
     assert.equal(saves[0].tools.antigravity, undefined, 'viewing a tool does not create configuration')
+  } finally { host.unmount() }
+})
+
+test('Preset manager separates MCP and removes duplicate Codex connection rows', async () => {
+  const { host } = mountManager()
+  try {
+    assert.ok(button(host, 'MCP'))
+    assert.equal(button(host, 'AI tools / MCP'), undefined)
+    await click(host, 'Codex')
+    assert.ok(host.find((element) => element.type === 'input' && element.props['aria-label'] === 'API Key'))
+    for (const field of ['OPENAI_API_KEY', 'auth.OPENAI_API_KEY', 'config.experimental_bearer_token', 'OPENAI_BASE_URL', 'config.base_url']) {
+      assert.equal(host.find((element) => element.props['aria-label'] === `${field} management mode`), undefined, `${field} is not duplicated in the legacy Codex editor`)
+    }
+    assert.doesNotMatch(host.visibleText(), /MCP servers/)
   } finally { host.unmount() }
 })
 

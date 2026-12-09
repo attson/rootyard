@@ -260,8 +260,15 @@ Applicable to `EnvironmentWorkspace.vue`, `components/environments/*`, and
    focus restoration; pending mutations disable dismissal. It has no permanent split editor or separate
    native-import action. On compact screens, secondary table columns hide and the drawer fills available width.
 5. Preset Git/Codex `set` editors select exact adapter/field pool references and can create a matching
-   item inline; Global Defaults and Directory Rules keep concrete value editors. Replacement and
-   add-to-preset saves show that repository files were not applied.
+   item inline; Global Defaults and Directory Rules keep concrete value editors. Presets use top-level
+   Fields / Skills / MCP / Usage tabs. Fields contains Git, Codex, Claude Code, Antigravity and ENV;
+   client field tabs keep settings and API connections but do not render MCP choices. The MCP tab uses
+   a fixed-width, horizontally contained matrix with Server rows and Codex / Claude Code / Antigravity
+   columns. Large lists scroll inside the matrix with a sticky header; compact screens do not create
+   page-level horizontal overflow. Search changes visible rows only. Viewing and searching do not emit
+   model updates; changing a cell preserves other clients and all non-MCP client configuration. Missing
+   selected IDs remain visible as per-client warnings. The empty state links directly to Resource Pool →
+   MCP. Replacement and add-to-preset saves show that repository files were not applied.
 6. Saving Resources, Defaults, Presets, rules or ManagedTarget bindings never implies apply. Directory
    Rules presents User rule, System rule and saved directory rules in one flat list
    with identical row and active-state treatment. All entries share the rule-name form, Preset selector,

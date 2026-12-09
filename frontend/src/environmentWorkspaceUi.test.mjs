@@ -93,7 +93,7 @@ test('opening a rule from repository status returns to the directory rule editor
   } finally { host.unmount() }
 })
 
-async function mountResourceWorkspace(overrides = {}, { realResourcePool = false } = {}) {
+async function mountResourceWorkspace(overrides = {}, { realResourcePool = false, children = {} } = {}) {
   const vue = await import('vue')
   const { createI18n, useI18n } = await import('vue-i18n')
   const icons = await import('lucide-vue-next')
@@ -123,6 +123,7 @@ async function mountResourceWorkspace(overrides = {}, { realResourcePool = false
     '../../../wailsjs/go/main/App': wails, '../../../wailsjs/runtime/runtime': { EventsOn: (key, fn) => events.set(key, fn), EventsOff: (key) => events.delete(key) },
     '../../settingFields.js': settingFields, '../../dialogFocus.js': dialogFocus, '../../tokenEstimateUi.js': tokenEstimateUi, '../../projectEnvironmentUi.js': ui, '../ui/AppIcon.vue': child }
   for (const name of ['EnvironmentOverview', 'EnvironmentPoolManager', 'EnvironmentResourcePoolManager', 'EnvironmentPresetManager', 'EnvironmentRuleManager', 'EnvironmentTargetManager', 'EnvironmentDiffPanel', 'EnvironmentToolApply']) deps[`./${name}.vue`] = child
+  Object.assign(deps, children)
   if (realResourcePool) {
     const cache = new Map()
     async function compileActual(url) {
@@ -142,6 +143,39 @@ async function mountResourceWorkspace(overrides = {}, { realResourcePool = false
   await vue.nextTick(); await vue.nextTick(); await vue.nextTick()
   return { host, events, document, vue, i18n }
 }
+
+test('preset MCP empty state opens the MCP segment in the resource pool', async () => {
+  const vue = await import('vue')
+  const preset = vue.defineComponent({
+    emits: ['manage-mcp'],
+    setup: (_props, { emit }) => () => vue.h('button', { 'aria-label': 'Manage MCP resources', onClick: () => emit('manage-mcp') }, 'Manage MCP resources'),
+  })
+  const pool = vue.defineComponent({
+    props: ['initialKind'],
+    setup: (props) => () => vue.h('div', { 'aria-label': `resource-pool-${props.initialKind}` }),
+  })
+  const { host } = await mountResourceWorkspace({}, { children: {
+    './EnvironmentPresetManager.vue': preset,
+    './EnvironmentResourcePoolManager.vue': pool,
+  } })
+  try {
+    host.state.activeView = 'presets'
+    await vue.nextTick()
+    const action = host.find((element) => element.type === 'button' && element.props['aria-label'] === 'Manage MCP resources')
+    assert.ok(action)
+    action.props.onClick()
+    await vue.nextTick()
+    assert.equal(host.state.activeView, 'pool')
+    assert.ok(host.find((element) => element.props['aria-label'] === 'resource-pool-mcpServer'))
+
+    host.state.activeView = 'presets'
+    await vue.nextTick()
+    const resourcePool = host.find((element) => element.type === 'button' && element.props['aria-label'] === 'Resource Pool')
+    resourcePool.props.onClick()
+    await vue.nextTick()
+    assert.ok(host.find((element) => element.props['aria-label'] === 'resource-pool-setting'))
+  } finally { host.unmount() }
+})
 
 // Production breaks: Skills have no independent protocol, completion state or revision-safe registration.
 test('workspace skill scans publish pending candidates and accept authoritative registration without applying', async () => {
