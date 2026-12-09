@@ -143,10 +143,11 @@ func TestSettingsScanShellEnvironmentTimeoutKillsDescendantsAndContinues(t *test
 	for _, variable := range processEnvPoolFields {
 		t.Setenv(variable.variable, "")
 	}
+	shellTimeout := time.Second
 	marker := filepath.Join(os.Getenv("HOME"), "orphaned-shell-child")
-	artifactWrite(t, bin, "zsh", "#!/bin/sh\n(sleep 0.15; touch \"$HOME/orphaned-shell-child\") &\nwait\n", 0700)
+	artifactWrite(t, bin, "zsh", "#!/bin/sh\n(sleep 2; touch \"$HOME/orphaned-shell-child\") &\nwait\n", 0700)
 	artifactWrite(t, bin, "bash", "#!/bin/sh\nexport OPENAI_API_KEY=bash-key\nexec /bin/sh -c \"$3\"\n", 0700)
-	s.collectShellEnv = testShellEnvironmentCollector(bin, 30*time.Millisecond)
+	s.collectShellEnv = testShellEnvironmentCollector(bin, shellTimeout)
 
 	result, err := s.Scan(context.Background(), ScanRequest{
 		Revision: doc.Revision, CollectPool: true, Sources: []string{PoolScanSourceProcessEnv},
@@ -166,7 +167,7 @@ func TestSettingsScanShellEnvironmentTimeoutKillsDescendantsAndContinues(t *test
 	if len(result.Warnings) != 1 {
 		t.Fatalf("timeout warnings = %+v", result.Warnings)
 	}
-	time.Sleep(200 * time.Millisecond)
+	time.Sleep(shellTimeout + 200*time.Millisecond)
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {
 		t.Fatalf("timed-out shell descendant survived: %v", err)
 	}
