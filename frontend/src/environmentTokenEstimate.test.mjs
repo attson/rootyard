@@ -47,12 +47,12 @@ function managerProps(extra = {}) {
 }
 
 const observedSkill = (path = '/native/review') => ({ name: 'review', description: 'Observed native review', scope: 'user', path })
-const inspectionFor = (id = 'one', skills = [observedSkill()]) => ({ targetId: id, settings: [{ target: { adapter: 'git', configPath: '/repo/.git/config' }, values: { 'user.name': [{ value: 'Person' }] } }], skills, issues: [] })
+const inspectionFor = (id = 'one', skills = [observedSkill()], entryTokens = 12) => ({ targetId: id, settings: [{ target: { adapter: 'git', configPath: '/repo/.git/config' }, values: { 'user.name': [{ value: 'Person' }] } }], skills, skillCount: skills.length, entryTokens, issues: [] })
 const availableResponse = (id = 'one', revision = 'r1', skills = [observedSkill()], more = {}) => ({ ...targetResponse(id, revision, { source: 'available', managed: false, ...more }), availableSkills: skills.map(item => ({ ...item, ...skillEstimate(skill(item.name)) })) })
 
 test('repository rows replace capability and status columns with Skill count and Token breakdown', async () => {
   const oneSkills = [observedSkill('/one/a'), { ...observedSkill('/one/b'), name: 'build' }]
-  const inspections = [inspectionFor('one', oneSkills), inspectionFor('two', [])]
+  const inspections = [inspectionFor('one', oneSkills, 5797), inspectionFor('two', [], 0)]
   const requests = []
   const host = mount('EnvironmentTargetManager', managerProps({ inspections, estimateTokens: async request => {
     requests.push(request)
@@ -63,7 +63,7 @@ test('repository rows replace capability and status columns with Skill count and
   } }))
   try {
     await flush()
-    assert.deepEqual(requests.map(request => request.targetId).sort(), ['one', 'two'])
+    assert.deepEqual(requests, [])
     assert.ok(button(host, 'Sort by Skill count'))
     assert.ok(button(host, 'Sort by Token estimate'))
     assert.match(host.visibleText(), /Skill count/)
@@ -71,6 +71,7 @@ test('repository rows replace capability and status columns with Skill count and
     const trigger = host.find(node => node.props.class === 'token-trigger')
     trigger.props.onFocus({ currentTarget: { getBoundingClientRect: () => ({ top: 200, right: 500, bottom: 224 }) } })
     await flush()
+    assert.deepEqual(requests.map(request => request.targetId), ['one'])
     assert.match(host.visibleText(), /Skill catalog entries.*≈ 5.8K.*SKILL\.md bodies.*≈ 124.2K.*Additional text files.*≈ 1.7M.*configuration.*≈ 0.*All-text scenario total.*≈ 1.9M/s)
     assert.equal(trigger.props['aria-label'].includes('≈ 5,797 tokens'), true)
     const tooltip = host.find(node => node.props.role === 'tooltip')
@@ -85,29 +86,18 @@ test('repository rows replace capability and status columns with Skill count and
   } finally { host.unmount() }
 })
 
-test('repository metric sorting waits for a three-concurrent Token queue and keeps unavailable values last', async () => {
+test('repository metric sorting uses inspection entry Tokens without starting full estimates', async () => {
   const counts = { a: 2, b: 5, c: 3, d: 1, e: 4 }
   const tokens = { a: 50, c: 40, d: 20, e: 30 }
   const document = documentFor([], 'r1')
   document.config.targets = Object.keys(counts).map(id => ({ id, kind: 'directory', name: id.toUpperCase(), path: `/${id}` }))
   const skillsByID = Object.fromEntries(Object.entries(counts).map(([id, count]) => [id, Array.from({ length: count }, (_, index) => ({ ...observedSkill(`/${id}/${index}`), name: `${id}-${index}` }))]))
-  const inspections = Object.keys(counts).map(id => inspectionFor(id, skillsByID[id]))
-  const pending = [], active = { count: 0, max: 0 }
-  const host = mount('EnvironmentTargetManager', managerProps({ document, inspections, estimateTokens: request => new Promise((resolve, reject) => {
-    active.count++; active.max = Math.max(active.max, active.count)
-    pending.push({ request, resolve: value => { active.count--; resolve(value) }, reject: cause => { active.count--; reject(cause) } })
-  }) }))
-  const finish = async (id, failed = false) => {
-    const item = pending.find(entry => entry.request.targetId === id)
-    assert.ok(item, `${id} was queued`)
-    if (failed) item.reject(new Error('token_estimate_unavailable'))
-    else item.resolve(availableResponse(id, 'r1', skillsByID[id], { entryTokens: tokens[id], bodyTokens: 0, additionalTokens: id === 'd' ? 1000 : 0, configTokens: 0, skillCount: counts[id] }))
-    await flush()
-  }
+  const inspections = Object.keys(counts).map(id => inspectionFor(id, skillsByID[id], Object.hasOwn(tokens, id) ? tokens[id] : null))
+  const requests = []
+  const host = mount('EnvironmentTargetManager', managerProps({ document, inspections, estimateTokens: async request => { requests.push(request); return availableResponse(request.targetId, 'r1', skillsByID[request.targetId]) } }))
   try {
     await flush()
-    assert.equal(pending.length, 3)
-    assert.equal(active.max, 3)
+    assert.deepEqual(requests, [])
     await click(host, 'Sort by Skill count')
     assert.deepEqual(targetOrder(host), ['b', 'e', 'c', 'a', 'd'])
     await click(host, 'Directory tree')
@@ -116,48 +106,32 @@ test('repository metric sorting waits for a three-concurrent Token queue and kee
     await click(host, 'Sort by Skill count')
     assert.deepEqual(targetOrder(host), ['d', 'a', 'c', 'e', 'b'])
     await click(host, 'Sort by Token estimate')
-    assert.deepEqual(targetOrder(host), ['d', 'a', 'c', 'e', 'b'], 'rows stay stable while Token sorting is prepared')
-    assert.equal(button(host, 'Sort by Token estimate').parent.props['aria-busy'], 'true')
-    await finish('a'); await finish('b', true); await finish('c')
-    assert.equal(pending.length, 5)
-    assert.equal(active.max, 3)
-    assert.deepEqual(targetOrder(host), ['d', 'a', 'c', 'e', 'b'])
-    await finish('d'); await finish('e')
     assert.deepEqual(targetOrder(host), ['a', 'c', 'e', 'd', 'b'])
     assert.equal(button(host, 'Sort by Token estimate').parent.props['aria-sort'], 'descending')
     assert.equal(button(host, 'Sort by Token estimate').parent.props['aria-busy'], undefined)
     await click(host, 'Sort by Token estimate')
     assert.deepEqual(targetOrder(host), ['d', 'e', 'c', 'a', 'b'])
+    assert.deepEqual(requests, [])
   } finally { host.unmount() }
 })
 
-test('repository Token estimates start only when observed rows enter the scroll viewport', async () => {
-  const inspections = [inspectionFor('one'), inspectionFor('two')]
-  const requests = [], observers = []
-  const previousObserver = globalThis.IntersectionObserver
-  class FakeIntersectionObserver {
-    constructor(callback, options) { this.callback = callback; this.options = options; this.elements = new Set(); this.disconnected = false; observers.push(this) }
-    observe(element) { this.elements.add(element) }
-    unobserve(element) { this.elements.delete(element) }
-    disconnect() { this.disconnected = true; this.elements.clear() }
-  }
-  const host = mount('EnvironmentTargetManager', managerProps({ inspections, estimateTokens: request => new Promise(resolve => requests.push({ request, resolve })) }), () => { globalThis.IntersectionObserver = FakeIntersectionObserver })
+test('repository Token details load only on focus and retain entry Tokens when details fail', async () => {
+  const requests = []
+  const host = mount('EnvironmentTargetManager', managerProps({ inspections: [inspectionFor('one', undefined, 57), inspectionFor('two', [], 0)], estimateTokens: request => new Promise((resolve, reject) => requests.push({ request, resolve, reject })) }))
   try {
     await flush()
-    assert.equal(observers.length, 1)
     assert.equal(requests.length, 0)
-    const one = host.find(node => node.props['data-target-id'] === 'one')
-    observers[0].callback([{ target: one, isIntersecting: true }]); await flush()
+    const trigger = host.find(node => node.props.class === 'token-trigger')
+    trigger.props.onFocus({ currentTarget: { getBoundingClientRect: () => ({ top: 200, right: 500, bottom: 224 }) } })
+    await flush()
     assert.deepEqual(requests.map(item => item.request.targetId), ['one'])
-    host.unmount()
-    assert.equal(observers[0].disconnected, true)
-    requests[0].resolve(availableResponse('one')); await flush()
+    requests[0].reject(new Error('token_estimate_unavailable')); await flush()
+    assert.match(host.visibleText(), /≈ 57/)
+    assert.match(host.visibleText(), /Token estimate unavailable/)
+    trigger.props.onBlur(); await flush()
+    trigger.props.onFocus({ currentTarget: { getBoundingClientRect: () => ({ top: 200, right: 500, bottom: 224 }) } }); await flush()
     assert.equal(requests.length, 1)
-  } finally {
-    if (!observers[0]?.disconnected) host.unmount()
-    if (previousObserver === undefined) delete globalThis.IntersectionObserver
-    else globalThis.IntersectionObserver = previousObserver
-  }
+  } finally { host.unmount() }
 })
 
 test('repository Token cache invalidates only the repository whose observed Skills changed', async () => {
@@ -172,40 +146,35 @@ test('repository Token cache invalidates only the repository whose observed Skil
   }))
   try {
     await flush()
-    assert.deepEqual(requests.map(item => item.targetId).sort(), ['one', 'two'])
+    assert.deepEqual(requests, [])
+    const trigger = host.find(node => node.props.class === 'token-trigger')
+    trigger.props.onFocus({ currentTarget: { getBoundingClientRect: () => ({ top: 200, right: 500, bottom: 224 }) } }); await flush()
+    assert.deepEqual(requests.map(item => item.targetId), ['one'])
     await click(host, 'Directory tree'); await click(host, 'List view')
-    assert.equal(requests.length, 2)
+    assert.equal(requests.length, 1)
     skillsByID.one = [{ ...skillsByID.one[0], description: 'Changed observation' }]
-    host.props.inspections = [inspectionFor('one', skillsByID.one), inspectionFor('two', skillsByID.two)]
+    host.props.inspections = [inspectionFor('one', skillsByID.one, 13), inspectionFor('two', skillsByID.two)]
     await flush()
-    assert.deepEqual(requests.map(item => item.targetId), ['one', 'two', 'one'])
+    const changedTrigger = host.find(node => node.props.class === 'token-trigger')
+    changedTrigger.props.onFocus({ currentTarget: { getBoundingClientRect: () => ({ top: 200, right: 500, bottom: 224 }) } }); await flush()
+    assert.deepEqual(requests.map(item => item.targetId), ['one', 'one'])
   } finally { host.unmount() }
 })
 
-test('pending Token sorting follows the latest filtered repository set without applying an older subset', async () => {
-  const inspections = [inspectionFor('one'), inspectionFor('two')]
-  const pending = [], previousObserver = globalThis.IntersectionObserver
-  class FakeIntersectionObserver { constructor() {} observe() {} unobserve() {} disconnect() {} }
-  const host = mount('EnvironmentTargetManager', managerProps({ inspections, estimateTokens: request => new Promise(resolve => pending.push({ request, resolve })) }), () => { globalThis.IntersectionObserver = FakeIntersectionObserver })
+test('Token sorting follows the latest filtered repository set without full estimates', async () => {
+  const inspections = [inspectionFor('one', undefined, 10), inspectionFor('two', undefined, 20)]
+  const requests = []
+  const host = mount('EnvironmentTargetManager', managerProps({ inspections, estimateTokens: async request => { requests.push(request); return availableResponse(request.targetId) } }))
   try {
     await flush()
     const search = host.find(node => node.type === 'input' && node.props['aria-label'] === 'Search directories')
     search.props['onUpdate:modelValue']('One'); await flush()
     await click(host, 'Sort by Token estimate')
-    assert.deepEqual(pending.map(item => item.request.targetId), ['one'])
+    assert.deepEqual(requests, [])
     search.props['onUpdate:modelValue'](''); await flush()
-    assert.deepEqual(pending.map(item => item.request.targetId), ['one', 'two'])
-    pending[0].resolve(availableResponse('one', 'r1', undefined, { entryTokens: 10, bodyTokens: 0, additionalTokens: 0, configTokens: 0 })); await flush()
-    assert.equal(button(host, 'Sort by Token estimate').parent.props['aria-busy'], 'true')
-    assert.deepEqual(targetOrder(host), ['one', 'two'])
-    pending[1].resolve(availableResponse('two', 'r1', undefined, { entryTokens: 20, bodyTokens: 0, additionalTokens: 0, configTokens: 0 })); await flush()
     assert.equal(button(host, 'Sort by Token estimate').parent.props['aria-busy'], undefined)
     assert.deepEqual(targetOrder(host), ['two', 'one'])
-  } finally {
-    host.unmount()
-    if (previousObserver === undefined) delete globalThis.IntersectionObserver
-    else globalThis.IntersectionObserver = previousObserver
-  }
+  } finally { host.unmount() }
 })
 
 test('repository Skills loads actual unbound native estimates lazily without a Token tab', async () => {

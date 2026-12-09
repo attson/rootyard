@@ -58,7 +58,7 @@ func TestNativeUserRealProvidersRoundTrip(t *testing.T) {
 	if result.Status != projectenv.TargetApplySuccess {
 		t.Fatalf("apply: %+v", result)
 	}
-	current, err := s.InspectTargets(ctx, projectenv.TargetPlanRequest{TargetIDs: []string{projectenv.UserTargetID}})
+	current, err := s.InspectTargets(ctx, projectenv.TargetInspectionRequest{TargetIDs: []string{projectenv.UserTargetID}})
 	if err != nil || len(current[0].Settings) != 2 {
 		t.Fatalf("inspection: %+v %v", current, err)
 	}

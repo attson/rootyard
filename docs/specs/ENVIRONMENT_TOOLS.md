@@ -142,16 +142,22 @@ Skills; native Git identity is excluded. Responses identify this source as `avai
 path/scope/description alongside each Skill estimate. UI checks target, revision and observed metadata
 before displaying results and ignores responses after refresh or selection changes.
 
-Repository Status rows show the observed available Skill count and the `available` Skill-entry Token
-estimate (Skill names and descriptions), rather than the all-text total. Hover or keyboard focus exposes
-entry, body, additional text, native AI/MCP configuration and all-text total using compact K/M values;
-localized exact counts remain available through titles and accessible labels. Visible rows enter an
-in-memory estimate queue with at most three requests in flight; selecting Token sort completes the current
-filtered set and applies the sort by Skill-entry Tokens only after every request succeeds or fails. Skill
-count and Token support ascending/descending sort,
-with unavailable values kept last. List mode sorts all matching rows; directory-tree mode sorts only
-sibling repository nodes and retains the path hierarchy. Cache identity includes document revision,
-target ID and the observed Skill snapshot, and no list estimate is persisted.
+Repository Status first requests one metrics-only batch for all listed repositories. The batch reuses
+common Skill roots, reads each `SKILL.md` within the metadata size limit to parse its name and description,
+and returns the observed available Skill count plus the corresponding Skill-entry Token estimate. It does
+not traverse additional Skill files or estimate `SKILL.md` bodies, additional text or native configuration.
+The list publishes these metrics before the background Git/Codex inspection finishes. Rows show the entry
+estimate rather than the all-text total, and Token sorting uses it immediately without starting full
+estimates. Skill count and Token support ascending/descending sort, with unavailable values kept last.
+List mode sorts all matching rows; directory-tree mode sorts only sibling repository nodes and retains the
+path hierarchy.
+
+Hover or keyboard focus requests the full `available` estimate through an in-memory queue with at most
+three requests in flight. The resulting tooltip exposes entry, body, additional text, native AI/MCP
+configuration and all-text total using compact K/M values; localized exact counts remain available through
+titles and accessible labels. A failed detail request leaves the batch entry estimate visible in the row.
+Full-estimate cache identity includes document revision, target ID and the observed Skill snapshot, and no
+list estimate is persisted.
 
 The retained managed projection resolves the selected Skill source and exact resource references. For
 the built-in user target, this may be its exact custom set, no managed Skills, or inherited Preset Skills;

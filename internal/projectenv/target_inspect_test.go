@@ -10,6 +10,42 @@ import (
 	"testing"
 )
 
+func TestInspectTargetsMetricsOnlySkipsSettingsAndReturnsListMetrics(t *testing.T) {
+	s, _, target, _ := targetPlanFixture(t, true)
+	skills := filepath.Join(target.Path, ".agents", "skills", "installed")
+	artifactWrite(t, skills, "SKILL.md", "---\nname: installed\ndescription: Installed skill\n---\nbody excluded from the entry Token estimate\n", 0644)
+
+	inspectCalls := 0
+	for _, adapter := range s.adapters {
+		adapter.(*targetPlanningAdapter).inspectFunc = func(context.Context, Target) (Snapshot, error) {
+			inspectCalls++
+			return Snapshot{Values: map[string][]OriginValue{}}, nil
+		}
+	}
+
+	metrics, err := s.InspectTargets(context.Background(), TargetInspectionRequest{TargetIDs: []string{target.ID}, MetricsOnly: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(metrics) != 1 || metrics[0].SkillCount != 1 || metrics[0].EntryTokens != 7 || len(metrics[0].Skills) != 1 || len(metrics[0].Settings) != 0 {
+		t.Fatalf("metrics inspection = %+v", metrics)
+	}
+	if inspectCalls != 0 {
+		t.Fatalf("metrics-only inspection called native adapters %d times", inspectCalls)
+	}
+
+	full, err := s.InspectTargets(context.Background(), TargetInspectionRequest{TargetIDs: []string{target.ID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(full) != 1 || full[0].SkillCount != 1 || full[0].EntryTokens != 7 || len(full[0].Settings) != 2 {
+		t.Fatalf("full inspection = %+v", full)
+	}
+	if inspectCalls != 2 {
+		t.Fatalf("full inspection called native adapters %d times", inspectCalls)
+	}
+}
+
 func TestInspectTargetsReportsNativeStateIndependentlyOfRules(t *testing.T) {
 	s, doc, target, _ := targetPlanFixture(t, true)
 	ctx := context.Background()
@@ -25,7 +61,7 @@ func TestInspectTargetsReportsNativeStateIndependentlyOfRules(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := filesystemSnapshot(t, target.Path)
-	request := TargetPlanRequest{TargetIDs: []string{target.ID}}
+	request := TargetInspectionRequest{TargetIDs: []string{target.ID}}
 	first, err := s.InspectTargets(ctx, request)
 	if err != nil {
 		t.Fatal(err)
@@ -48,7 +84,7 @@ func TestInspectTargetsReportsNativeStateIndependentlyOfRules(t *testing.T) {
 	if !reflect.DeepEqual(first, second) || !reflect.DeepEqual(before, filesystemSnapshot(t, target.Path)) {
 		t.Fatal("rules changed native inspection or inspection changed files")
 	}
-	if _, err := s.InspectTargets(ctx, TargetPlanRequest{TargetIDs: []string{"missing"}}); err == nil {
+	if _, err := s.InspectTargets(ctx, TargetInspectionRequest{TargetIDs: []string{"missing"}}); err == nil {
 		t.Fatal("unknown target accepted")
 	}
 }
@@ -67,7 +103,7 @@ func TestInspectTargetsIncludesAvailableSkillScopesWithoutLocalInstallation(t *t
 	artifactWrite(t, builtin, ".codex-system-skills.marker", "", 0644)
 	write(builtin, "builtin", "builtin")
 	before := filesystemSnapshot(t, filepath.Dir(s.store.paths.Config))
-	result, err := s.InspectTargets(context.Background(), TargetPlanRequest{TargetIDs: []string{target.ID}})
+	result, err := s.InspectTargets(context.Background(), TargetInspectionRequest{TargetIDs: []string{target.ID}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +171,7 @@ func TestInspectTargetsRecognizesOnlySkillMetadataAndProjectAncestors(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := s.InspectTargets(context.Background(), TargetPlanRequest{TargetIDs: []string{doc.Config.Targets[2].ID}})
+	result, err := s.InspectTargets(context.Background(), TargetInspectionRequest{TargetIDs: []string{doc.Config.Targets[2].ID}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +208,7 @@ func TestInspectTargetsUsesConfiguredProjectSkillDiscoveryPaths(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := s.InspectTargets(context.Background(), TargetPlanRequest{TargetIDs: []string{doc.Config.Targets[2].ID}})
+	result, err := s.InspectTargets(context.Background(), TargetInspectionRequest{TargetIDs: []string{doc.Config.Targets[2].ID}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +245,7 @@ func TestInspectTargetsIgnoresAbsentRootsAndReadsOnlyBoundedSkillMetadata(t *tes
 	}
 	oversized := filepath.Join(s.store.targetPaths.UserSkills, "oversized")
 	artifactWrite(t, oversized, "SKILL.md", strings.Repeat("x", (1<<20)+1), 0644)
-	result, err := s.InspectTargets(context.Background(), TargetPlanRequest{TargetIDs: []string{target.ID}})
+	result, err := s.InspectTargets(context.Background(), TargetInspectionRequest{TargetIDs: []string{target.ID}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -244,7 +280,7 @@ func TestInspectTargetsReportsVerifiedNativeSkillPackages(t *testing.T) {
 		t.Fatal("inspection executed external package catalog")
 		return nil, nil
 	}
-	result, err := s.InspectTargets(context.Background(), TargetPlanRequest{TargetIDs: []string{target.ID}})
+	result, err := s.InspectTargets(context.Background(), TargetInspectionRequest{TargetIDs: []string{target.ID}})
 	if err != nil {
 		t.Fatal(err)
 	}

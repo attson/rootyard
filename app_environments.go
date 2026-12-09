@@ -361,7 +361,7 @@ func (a *App) GetEnvironmentTargets() ([]projectenv.TargetView, error) {
 	return a.envService.ListTargets(a.environmentContext())
 }
 
-func (a *App) InspectEnvironmentTargets(request projectenv.TargetPlanRequest) ([]projectenv.TargetInspection, error) {
+func (a *App) InspectEnvironmentTargets(request projectenv.TargetInspectionRequest) ([]projectenv.TargetInspection, error) {
 	return a.envService.InspectTargets(a.environmentContext(), request)
 }
 
