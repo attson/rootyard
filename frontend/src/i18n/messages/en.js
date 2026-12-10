@@ -547,6 +547,7 @@ export default {
       "inheritedFromPreset": "Inherited from preset {name}",
       "inheritedFromDefaults": "Inherited from global defaults",
       "set": "Set",
+      "reference": "Use configuration",
       "clear": "Clear",
       "selectValue": "Select value",
       "selectFormat": "Select format",

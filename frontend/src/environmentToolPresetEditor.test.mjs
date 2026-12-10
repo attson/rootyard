@@ -44,6 +44,123 @@ test('pool references resolve current values and detach only manually edited fie
   } finally { host.unmount() }
 })
 
+test('connection rows expose one value control selected by an explicit management mode', async () => {
+  const component = compileComponent(await readFile(new URL('./components/environments/EnvironmentToolPresetEditor.vue', import.meta.url), 'utf8'), { '../ui/AppButton.vue': AppButton, vue, 'vue-i18n': { useI18n }, '../../toolPresetUi.js': helpers })
+  let host
+  host = mountVueComponent(component, { props: {
+    fixedTool: 'antigravity',
+    poolItems: [
+      { id: 'key-pool', adapter: 'antigravity', field: 'GEMINI_API_KEY', value: 'pool-key', name: 'Gemini account' },
+      { id: 'url-pool', adapter: 'antigravity', field: 'GOOGLE_GEMINI_BASE_URL', value: 'https://pool.example.com', name: 'Gemini endpoint' },
+    ],
+    modelValue: { antigravity: {
+      settings: { modelProvider: 'gemini', GEMINI_API_KEY: 'manual-key', GOOGLE_GEMINI_BASE_URL: 'https://cached.example.com' },
+      poolItemIds: { GOOGLE_GEMINI_BASE_URL: 'url-pool' },
+    } },
+    'onUpdate:modelValue': (value) => { host.props.modelValue = value },
+  }, i18n: createI18n({ legacy: false, locale: 'en', messages: { en } }) })
+  try {
+    const mode = (field) => host.find((element) => element.type === 'select' && element.props['aria-label'] === `${field} management mode`)
+    assert.deepEqual(mode('API Key').options.map((option) => option.props.value), ['inherit', 'set', 'reference'])
+    assert.equal(mode('API Key').props.value, 'set')
+    assert.ok(host.find((element) => element.type === 'input' && element.props['aria-label'] === 'API Key'))
+
+    assert.equal(mode('Base URL').props.value, 'reference')
+    assert.equal(host.find((element) => element.type === 'select' && element.props['aria-label'] === 'Configuration value').props.value, 'url-pool')
+  } finally { host.unmount() }
+})
+
+test('connection management switches between references, manual values and unmanaged state', async () => {
+  const component = compileComponent(await readFile(new URL('./components/environments/EnvironmentToolPresetEditor.vue', import.meta.url), 'utf8'), { '../ui/AppButton.vue': AppButton, vue, 'vue-i18n': { useI18n }, '../../toolPresetUi.js': helpers })
+  const validities = []
+  let host
+  host = mountVueComponent(component, { props: {
+    fixedTool: 'antigravity',
+    poolItems: [
+      { id: 'first-key', adapter: 'antigravity', field: 'GEMINI_API_KEY', value: 'first-secret' },
+      { id: 'second-key', adapter: 'antigravity', field: 'GEMINI_API_KEY', value: 'second-secret' },
+    ],
+    modelValue: { antigravity: { settings: { modelProvider: 'gemini', GEMINI_API_KEY: 'cached' }, poolItemIds: { GEMINI_API_KEY: 'first-key' } } },
+    'onUpdate:modelValue': (value) => { host.props.modelValue = value },
+    onValidity: (value) => validities.push(value),
+  }, i18n: createI18n({ legacy: false, locale: 'en', messages: { en } }) })
+  try {
+    const mode = () => host.find((element) => element.type === 'select' && element.props['aria-label'] === 'API Key management mode')
+    mode().props.onChange({ target: { value: 'set' } })
+    await vue.nextTick()
+    assert.equal(host.props.modelValue.antigravity.settings.GEMINI_API_KEY, 'first-secret')
+    assert.deepEqual(host.props.modelValue.antigravity.poolItemIds, {})
+    assert.equal(host.find((element) => element.type === 'input' && element.props['aria-label'] === 'API Key').props.disabled, false)
+
+    mode().props.onChange({ target: { value: 'inherit' } })
+    await vue.nextTick()
+    assert.equal(Object.hasOwn(host.props.modelValue.antigravity.settings, 'GEMINI_API_KEY'), false)
+    assert.equal(host.find((element) => element.type === 'input' && element.props['aria-label'] === 'API Key').props.disabled, true)
+
+    mode().props.onChange({ target: { value: 'set' } })
+    await vue.nextTick()
+    assert.equal(validities.at(-1), false)
+    const manual = host.find((element) => element.type === 'input' && element.props['aria-label'] === 'API Key')
+    manual.props['onUpdate:modelValue']('manual-secret')
+    manual.props.onInput()
+    await vue.nextTick()
+    assert.equal(validities.at(-1), true)
+    assert.equal(host.props.modelValue.antigravity.settings.GEMINI_API_KEY, 'manual-secret')
+
+    manual.props['onUpdate:modelValue']('')
+    manual.props.onInput()
+    await vue.nextTick()
+    assert.equal(mode().props.value, 'set')
+    assert.equal(validities.at(-1), false)
+    assert.equal(host.find((element) => element.type === 'input' && element.props['aria-label'] === 'API Key').props.disabled, false)
+
+    mode().props.onChange({ target: { value: 'inherit' } })
+    await vue.nextTick()
+    mode().props.onChange({ target: { value: 'reference' } })
+    await vue.nextTick()
+    assert.equal(validities.at(-1), false)
+    const pool = host.find((element) => element.type === 'select' && element.props['aria-label'] === 'Configuration value')
+    assert.equal(pool.props.value, '')
+    pool.props.onChange({ target: { value: 'second-key' } })
+    await vue.nextTick()
+    assert.equal(validities.at(-1), true)
+    assert.equal(host.props.modelValue.antigravity.settings.GEMINI_API_KEY, 'second-secret')
+    assert.deepEqual(host.props.modelValue.antigravity.poolItemIds, { GEMINI_API_KEY: 'second-key' })
+  } finally { host.unmount() }
+})
+
+test('choosing one auth source resets the conflicting connection management mode', async () => {
+  const component = compileComponent(await readFile(new URL('./components/environments/EnvironmentToolPresetEditor.vue', import.meta.url), 'utf8'), { '../ui/AppButton.vue': AppButton, vue, 'vue-i18n': { useI18n }, '../../toolPresetUi.js': helpers })
+  const validities = []
+  let host
+  host = mountVueComponent(component, { props: {
+    fixedTool: 'claude',
+    poolItems: [{ id: 'api-key', adapter: 'claude', field: 'ANTHROPIC_API_KEY', value: 'referenced-key' }],
+    modelValue: {},
+    'onUpdate:modelValue': (value) => { host.props.modelValue = value },
+    onValidity: (value) => validities.push(value),
+  }, i18n: createI18n({ legacy: false, locale: 'en', messages: { en } }) })
+  try {
+    const mode = (field) => host.find((element) => element.type === 'select' && element.props['aria-label'] === `${field} management mode`)
+    mode('Token').props.onChange({ target: { value: 'set' } })
+    await vue.nextTick()
+    const token = host.find((element) => element.type === 'input' && element.props['aria-label'] === 'Token')
+    token.props['onUpdate:modelValue']('manual-token')
+    token.props.onInput()
+    await vue.nextTick()
+
+    mode('API Key').props.onChange({ target: { value: 'reference' } })
+    await vue.nextTick()
+    host.find((element) => element.type === 'select' && element.props['aria-label'] === 'Configuration value').props.onChange({ target: { value: 'api-key' } })
+    await vue.nextTick()
+
+    assert.equal(mode('Token').props.value, 'inherit')
+    assert.equal(validities.at(-1), true)
+    assert.deepEqual(host.props.modelValue.claude.settings, { ANTHROPIC_API_KEY: 'referenced-key' })
+    assert.deepEqual(host.props.modelValue.claude.poolItemIds, { ANTHROPIC_API_KEY: 'api-key' })
+  } finally { host.unmount() }
+})
+
 test('client connection fields mask credentials and export an independent launch ENV snapshot', async () => {
   const component = compileComponent(await readFile(new URL('./components/environments/EnvironmentToolPresetEditor.vue', import.meta.url), 'utf8'), { '../ui/AppButton.vue': AppButton, vue, 'vue-i18n': { useI18n }, '../../toolPresetUi.js': helpers, '../../toolConnections.js': connections })
   const environments = []
