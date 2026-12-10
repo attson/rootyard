@@ -547,6 +547,7 @@ export default {
       "inheritedFromPreset": "继承自预设 {name}",
       "inheritedFromDefaults": "继承自全局默认值",
       "set": "设置",
+      "reference": "引用配置",
       "clear": "清除",
       "selectValue": "选择值",
       "selectFormat": "选择格式",

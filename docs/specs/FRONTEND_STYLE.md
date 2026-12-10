@@ -507,7 +507,11 @@ control styling. Claude/Antigravity expose Not managed / Set separately from val
 that JSON key from the saved client configuration and leaves the native value unchanged; it does not
 request native deletion or per-field Preset inheritance. Switching modes retains a draft value within
 the same source, and source changes discard that cache. Empty text remains an explicit Set draft.
-API connection fields use the same rows without a management selector and use shared button primitives.
+API connection fields use the same rows with a derived management selector: Not managed when the role
+has no value or reference, Set for a direct value, and Use configuration for an exact Settings pool
+reference. The value column renders exactly one matching input or pool selector. An empty Set draft or
+an unselected pool reference remains invalid without creating a new persisted mode; Clear stays
+unavailable until native removal is supported. Connection actions use shared button primitives.
 Native observations and per-field Preset inheritance remain unsupported for Claude/Antigravity;
 unmanaged fields explicitly say their native value has not been read. Inline tool edits continue to
 replace a whole client's saved configuration. Never add a Clear option until native removal is supported.

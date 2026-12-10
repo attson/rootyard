@@ -12,6 +12,7 @@ const settingValues = new Map()
 const selectedTool = ref('claude')
 const tool = computed({ get: () => props.fixedTool || selectedTool.value, set: (name) => { selectedTool.value = name } })
 const drafts = ref({})
+const connectionModes = ref({})
 const lastConfigurations = new Map()
 const draft = computed(() => drafts.value[tool.value])
 const invalidFields = ref({})
@@ -31,16 +32,38 @@ function settingText(field) { const invalid = invalidFields.value[`${tool.value}
 function poolOptions(field) { return props.poolItems.filter((item) => item.adapter === tool.value && item.field === field.key) }
 function selectPoolItem(field, id) { if (!configuration()) return; const item = poolOptions(field).find((item) => item.id === id); if (!item) return; const next = toolDraft({ ...configuration(), poolItemIds: { ...draft.value.poolItemIds, [field.key]: id } }, props.poolItems, props.settingFields, tool.value); drafts.value[tool.value] = next; delete invalidFields.value[`${tool.value}:${field.key}`]; update() }
 function connectionPoolOptions(role) { return props.poolItems.filter((item) => item.adapter === tool.value && connectionFieldRole(tool.value, item.field) === role) }
-function selectedConnectionPoolID(role) { const field = draft.value.connectionFieldNames?.[role]; return field ? draft.value.poolItemIds[field] || '' : '' }
+function connectionPoolID(name, role) { const current = drafts.value[name]; const field = current?.connectionFieldNames?.[role]; return field ? current.poolItemIds[field] || '' : '' }
+function selectedConnectionPoolID(role) { return connectionPoolID(tool.value, role) }
+function connectionMode(role) {
+  const explicit = connectionModes.value[`${tool.value}:${role}`]
+  if (explicit) return explicit
+  if (selectedConnectionPoolID(role)) return 'reference'
+  return draft.value.connection[role] ? 'set' : 'inherit'
+}
+function resetConflictingAuthMode(role) {
+  if (role === 'apiKey') delete connectionModes.value[`${tool.value}:token`]
+  if (role === 'token') delete connectionModes.value[`${tool.value}:apiKey`]
+}
+function setConnectionMode(role, mode) {
+  const key = `${tool.value}:${role}`
+  connectionModes.value[key] = mode
+  if (mode === 'reference') { reportValidity(); return }
+  for (const field of Object.keys(draft.value.poolItemIds)) if (connectionFieldRole(tool.value, field) === role) delete draft.value.poolItemIds[field]
+  if (mode === 'inherit') delete draft.value.connection[role]
+  draft.value.connectionFieldNames[role] = canonicalConnectionField(tool.value, role)
+  update()
+}
 function selectConnectionPoolItem(role, id) {
   const item = connectionPoolOptions(role).find((entry) => entry.id === id)
   if (!item) return
   for (const field of Object.keys(draft.value.poolItemIds)) if (connectionFieldRole(tool.value, field) === role || (role === 'apiKey' && connectionFieldRole(tool.value, field) === 'token') || (role === 'token' && connectionFieldRole(tool.value, field) === 'apiKey')) delete draft.value.poolItemIds[field]
   if (role === 'apiKey') delete draft.value.connection.token
   if (role === 'token') delete draft.value.connection.apiKey
+  resetConflictingAuthMode(role)
   draft.value.connection[role] = item.value
   draft.value.connectionFieldNames[role] = item.field
   draft.value.poolItemIds[item.field] = item.id
+  connectionModes.value[`${tool.value}:${role}`] = 'reference'
   update()
 }
 function connectionFieldName(role) { return draft.value.connectionFieldNames?.[role] || canonicalConnectionField(tool.value, role) }
@@ -55,7 +78,13 @@ const connectionError = computed(() => connectionResult.value.error)
 const missingIDs = computed(() => draft.value.mcpServerIds.filter((id) => !props.servers.some((server) => server.id === id)))
 
 function reportValidity() {
-  emit('validity', !Object.keys(invalidFields.value).length && environmentTools.every((name) => configuration(name)))
+  const pendingConnection = Object.entries(connectionModes.value).some(([key, mode]) => {
+    const separator = key.indexOf(':')
+    const name = key.slice(0, separator)
+    const role = key.slice(separator + 1)
+    return mode === 'reference' ? !connectionPoolID(name, role) : mode === 'set' && !drafts.value[name]?.connection?.[role]
+  })
+  emit('validity', !pendingConnection && !Object.keys(invalidFields.value).length && environmentTools.every((name) => configuration(name)))
 }
 watch(tool, () => { showCredentials.value = false; reportValidity() })
 function configurationKey(configuration) {
@@ -66,6 +95,7 @@ watch(() => [props.modelValue, props.poolItems], ([next]) => {
     const serialized = configurationKey(next[name])
     if (!drafts.value[name] || serialized !== lastConfigurations.get(name)) {
       if (name === tool.value) showCredentials.value = false
+      for (const key of Object.keys(connectionModes.value)) if (key.startsWith(`${name}:`)) delete connectionModes.value[key]
       drafts.value[name] = toolDraft(next[name], props.poolItems, props.settingFields, name)
       for (const key of Object.keys(invalidFields.value)) if (key.startsWith(`${name}:`)) delete invalidFields.value[key]
       for (const key of settingValues.keys()) if (key.startsWith(`${name}:`)) settingValues.delete(key)
@@ -122,9 +152,10 @@ function updateAdvancedSettings() {
 }
 function updateConnection(field) {
 	for (const key of Object.keys(draft.value.poolItemIds)) if (connectionFieldRole(tool.value, key) === field) delete draft.value.poolItemIds[key]
+	connectionModes.value[`${tool.value}:${field}`] = 'set'
 	draft.value.connectionFieldNames[field] = canonicalConnectionField(tool.value, field)
-	if (field === 'apiKey' && draft.value.connection.apiKey) { delete draft.value.connection.token; for (const key of Object.keys(draft.value.poolItemIds)) if (connectionFieldRole(tool.value, key) === 'token') delete draft.value.poolItemIds[key] }
-	if (field === 'token' && draft.value.connection.token) { delete draft.value.connection.apiKey; for (const key of Object.keys(draft.value.poolItemIds)) if (connectionFieldRole(tool.value, key) === 'apiKey') delete draft.value.poolItemIds[key] }
+	if (field === 'apiKey' && draft.value.connection.apiKey) { delete draft.value.connection.token; resetConflictingAuthMode(field); for (const key of Object.keys(draft.value.poolItemIds)) if (connectionFieldRole(tool.value, key) === 'token') delete draft.value.poolItemIds[key] }
+	if (field === 'token' && draft.value.connection.token) { delete draft.value.connection.apiKey; resetConflictingAuthMode(field); for (const key of Object.keys(draft.value.poolItemIds)) if (connectionFieldRole(tool.value, key) === 'apiKey') delete draft.value.poolItemIds[key] }
   if (tool.value === 'antigravity' && draft.value.connection.apiKey && settings.value) {
     if (settings.value.modelProvider !== 'gemini') delete draft.value.poolItemIds.modelProvider
     draft.value.settingsText = JSON.stringify({ ...settings.value, modelProvider: 'gemini' }, null, 2)
@@ -163,9 +194,13 @@ function exportConnection() {
     <section class="connection-fields" :aria-label="t('environmentTools.connection')">
       <div class="connection-heading"><h4>{{ t('environmentTools.connection') }}</h4><AppButton size="sm" @click="showCredentials = !showCredentials">{{ t(showCredentials ? 'environmentTools.hideCredentials' : 'environmentTools.showCredentials') }}</AppButton></div>
       <div class="connection-rows">
-        <div v-for="field in visibleConnectionFields" :key="field" class="environment-field-row without-mode">
+        <div v-for="field in visibleConnectionFields" :key="field" class="environment-field-row">
 		  <label :for="`tool-connection-${instanceID}-${tool}-${field}`" class="environment-field-key"><span>{{ t(`environmentTools.${field}`) }}</span><code>{{ connectionFieldName(field) }}</code></label>
-		  <div class="setting-value-control"><input :id="`tool-connection-${instanceID}-${tool}-${field}`" v-model="draft.connection[field]" class="environment-field-value" :type="showCredentials ? field === 'baseUrl' ? 'url' : 'text' : 'password'" :autocomplete="field === 'baseUrl' ? 'off' : 'new-password'" spellcheck="false" :aria-label="t(`environmentTools.${field}`)" @input="updateConnection(field)" /><select v-if="connectionPoolOptions(field).length" :value="selectedConnectionPoolID(field)" :aria-label="t('environments.pool.references.select', { field: t(`environmentTools.${field}`) })" @change="selectConnectionPoolItem(field, $event.target.value)"><option value="">{{ t('environments.pool.references.selectPlaceholder') }}</option><option v-for="item in connectionPoolOptions(field)" :key="item.id" :value="item.id">{{ item.field }} · {{ item.source?.label || item.name || '••••' }}</option></select></div>
+		  <select :aria-label="t('environments.fields.managementMode', { field: t(`environmentTools.${field}`) })" :value="connectionMode(field)" @change="setConnectionMode(field, $event.target.value)"><option value="inherit">{{ t('environments.fields.notManaged') }}</option><option value="set">{{ t('environments.fields.set') }}</option><option value="reference" :disabled="!connectionPoolOptions(field).length && !selectedConnectionPoolID(field)">{{ t('environments.fields.reference') }}</option></select>
+		  <div class="setting-value-control">
+            <select v-if="connectionMode(field) === 'reference'" :value="selectedConnectionPoolID(field)" :aria-invalid="!selectedConnectionPoolID(field)" :aria-label="t('environments.pool.references.select', { field: t(`environmentTools.${field}`) })" @change="selectConnectionPoolItem(field, $event.target.value)"><option value="">{{ t('environments.pool.references.selectPlaceholder') }}</option><option v-for="item in connectionPoolOptions(field)" :key="item.id" :value="item.id">{{ item.field }} · {{ item.source?.label || item.name || '••••' }}</option></select>
+            <input v-else :id="`tool-connection-${instanceID}-${tool}-${field}`" v-model="draft.connection[field]" class="environment-field-value" :disabled="connectionMode(field) === 'inherit'" :aria-invalid="connectionMode(field) === 'set' && !draft.connection[field]" :type="showCredentials ? field === 'baseUrl' ? 'url' : 'text' : 'password'" :autocomplete="field === 'baseUrl' ? 'off' : 'new-password'" spellcheck="false" :aria-label="t(`environmentTools.${field}`)" @input="updateConnection(field)" />
+          </div>
         </div>
       </div>
       <p class="muted">{{ t('environmentTools.connectionHint') }}</p>
