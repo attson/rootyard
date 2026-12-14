@@ -469,6 +469,8 @@ function scanWorkspace(start, native = {}) {
   const host = mountEnvironment('EnvironmentWorkspace.vue', {}, {
     GetEnvironmentDocument: async () => ({}),
     GetEnvironmentState: async () => ({}), GetEnvironmentTargets: async () => [],
+    GetEnvironmentRuleScopes: async () => [],
+    GetEnvironmentGlobalRedistributionHistory: async () => [],
     StartEnvironmentScan: start,
     CancelEnvironmentScan() {},
     ...native,

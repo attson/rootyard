@@ -1753,6 +1753,196 @@ export namespace projectenv {
 	}
 
 
+	export class GlobalRedistributionApplyRequest {
+	    authorizationId: string;
+	    fingerprint: string;
+
+	    static createFrom(source: any = {}) {
+	        return new GlobalRedistributionApplyRequest(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.authorizationId = source["authorizationId"];
+	        this.fingerprint = source["fingerprint"];
+	    }
+	}
+	export class GlobalRedistributionPlan {
+	    authorizationId?: string;
+	    revision: string;
+	    ruleCount: number;
+	    targetIds: string[];
+	    reclaimChanges: number;
+	    publishChanges: number;
+	    blockers: Issue[];
+	    fingerprint: string;
+
+	    static createFrom(source: any = {}) {
+	        return new GlobalRedistributionPlan(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.authorizationId = source["authorizationId"];
+	        this.revision = source["revision"];
+	        this.ruleCount = source["ruleCount"];
+	        this.targetIds = source["targetIds"];
+	        this.reclaimChanges = source["reclaimChanges"];
+	        this.publishChanges = source["publishChanges"];
+	        this.blockers = this.convertValues(source["blockers"], Issue);
+	        this.fingerprint = source["fingerprint"];
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class GlobalRedistributionPrepareRequest {
+	    revision: string;
+
+	    static createFrom(source: any = {}) {
+	        return new GlobalRedistributionPrepareRequest(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.revision = source["revision"];
+	    }
+	}
+	export class ToolFileResult {
+	    path: string;
+	    status: string;
+	    error?: string;
+
+	    static createFrom(source: any = {}) {
+	        return new ToolFileResult(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.status = source["status"];
+	        this.error = source["error"];
+	    }
+	}
+	export class ToolApplyResult {
+	    id: string;
+	    targetId: string;
+	    tool: string;
+	    files: ToolFileResult[];
+	    status: string;
+
+	    static createFrom(source: any = {}) {
+	        return new ToolApplyResult(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.targetId = source["targetId"];
+	        this.tool = source["tool"];
+	        this.files = this.convertValues(source["files"], ToolFileResult);
+	        this.status = source["status"];
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class RuleReclaimImported {
+	    settingIds: string[];
+	    skillIds: string[];
+	    mcpIds: string[];
+
+	    static createFrom(source: any = {}) {
+	        return new RuleReclaimImported(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.settingIds = source["settingIds"];
+	        this.skillIds = source["skillIds"];
+	        this.mcpIds = source["mcpIds"];
+	    }
+	}
+	export class GlobalRedistributionResult {
+	    id: string;
+	    status: string;
+	    phase: string;
+	    createdAt: string;
+	    targetIds: string[];
+	    imported: RuleReclaimImported;
+	    reclaimTargetResults: TargetApplyResult[];
+	    reclaimToolResults: ToolApplyResult[];
+	    publishTargetResults: TargetApplyResult[];
+	    publishToolResults: ToolApplyResult[];
+	    issues: Issue[];
+
+	    static createFrom(source: any = {}) {
+	        return new GlobalRedistributionResult(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.status = source["status"];
+	        this.phase = source["phase"];
+	        this.createdAt = source["createdAt"];
+	        this.targetIds = source["targetIds"];
+	        this.imported = this.convertValues(source["imported"], RuleReclaimImported);
+	        this.reclaimTargetResults = this.convertValues(source["reclaimTargetResults"], TargetApplyResult);
+	        this.reclaimToolResults = this.convertValues(source["reclaimToolResults"], ToolApplyResult);
+	        this.publishTargetResults = this.convertValues(source["publishTargetResults"], TargetApplyResult);
+	        this.publishToolResults = this.convertValues(source["publishToolResults"], ToolApplyResult);
+	        this.issues = this.convertValues(source["issues"], Issue);
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class IgnorePoolItemRequest {
 	    revision: string;
 	    id: string;
@@ -2220,6 +2410,7 @@ export namespace projectenv {
 	}
 	export class TargetPlan {
 	    id: string;
+	    purpose?: string;
 	    revision: string;
 	    fingerprint: string;
 	    target: ManagedTarget;
@@ -2227,6 +2418,7 @@ export namespace projectenv {
 	    settingPlans: ChangePlan[];
 	    observedSettingFingerprints: Record<string, string>;
 	    skills: SkillPlan;
+	    additionalSkills?: SkillPlan[];
 	    warnings: Issue[];
 	    blockers: Issue[];
 	    authorizationRequired: boolean;
@@ -2238,6 +2430,7 @@ export namespace projectenv {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
+	        this.purpose = source["purpose"];
 	        this.revision = source["revision"];
 	        this.fingerprint = source["fingerprint"];
 	        this.target = this.convertValues(source["target"], ManagedTarget);
@@ -2245,6 +2438,7 @@ export namespace projectenv {
 	        this.settingPlans = this.convertValues(source["settingPlans"], ChangePlan);
 	        this.observedSettingFingerprints = source["observedSettingFingerprints"];
 	        this.skills = this.convertValues(source["skills"], SkillPlan);
+	        this.additionalSkills = this.convertValues(source["additionalSkills"], SkillPlan);
 	        this.warnings = this.convertValues(source["warnings"], Issue);
 	        this.blockers = this.convertValues(source["blockers"], Issue);
 	        this.authorizationRequired = source["authorizationRequired"];
@@ -2300,6 +2494,328 @@ export namespace projectenv {
 		    return a;
 		}
 	}
+	export class RuleOperationItem {
+	    id?: string;
+	    name?: string;
+	    provider?: string;
+	    key?: string;
+	    operation: string;
+	    source?: string;
+	    destination?: string;
+	    reason?: string;
+
+	    static createFrom(source: any = {}) {
+	        return new RuleOperationItem(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.provider = source["provider"];
+	        this.key = source["key"];
+	        this.operation = source["operation"];
+	        this.source = source["source"];
+	        this.destination = source["destination"];
+	        this.reason = source["reason"];
+	    }
+	}
+	export class RuleOperationResourcePlan {
+	    resourceKind: string;
+	    supported: boolean;
+	    reason?: string;
+	    currentCount: number;
+	    changeCount: number;
+	    items: RuleOperationItem[];
+	    warnings: Issue[];
+	    blockers: Issue[];
+
+	    static createFrom(source: any = {}) {
+	        return new RuleOperationResourcePlan(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.resourceKind = source["resourceKind"];
+	        this.supported = source["supported"];
+	        this.reason = source["reason"];
+	        this.currentCount = source["currentCount"];
+	        this.changeCount = source["changeCount"];
+	        this.items = this.convertValues(source["items"], RuleOperationItem);
+	        this.warnings = this.convertValues(source["warnings"], Issue);
+	        this.blockers = this.convertValues(source["blockers"], Issue);
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class RuleOperationTargetPlan {
+	    targetId: string;
+	    path: string;
+	    authorizationRequired: boolean;
+	    resources: RuleOperationResourcePlan[];
+	    nativeFingerprints: Record<string, string>;
+	    warnings: Issue[];
+	    blockers: Issue[];
+
+	    static createFrom(source: any = {}) {
+	        return new RuleOperationTargetPlan(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.targetId = source["targetId"];
+	        this.path = source["path"];
+	        this.authorizationRequired = source["authorizationRequired"];
+	        this.resources = this.convertValues(source["resources"], RuleOperationResourcePlan);
+	        this.nativeFingerprints = source["nativeFingerprints"];
+	        this.warnings = this.convertValues(source["warnings"], Issue);
+	        this.blockers = this.convertValues(source["blockers"], Issue);
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class RuleScopeCapability {
+	    resourceKind: string;
+	    inspect: boolean;
+	    reclaim: boolean;
+	    publish: boolean;
+	    reason?: string;
+
+	    static createFrom(source: any = {}) {
+	        return new RuleScopeCapability(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.resourceKind = source["resourceKind"];
+	        this.inspect = source["inspect"];
+	        this.reclaim = source["reclaim"];
+	        this.publish = source["publish"];
+	        this.reason = source["reason"];
+	    }
+	}
+	export class TargetCapabilities {
+	    git: boolean;
+	    codex: boolean;
+	    skills: boolean;
+	    available: boolean;
+
+	    static createFrom(source: any = {}) {
+	        return new TargetCapabilities(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.git = source["git"];
+	        this.codex = source["codex"];
+	        this.skills = source["skills"];
+	        this.available = source["available"];
+	    }
+	}
+	export class RuleScopeTarget {
+	    id: string;
+	    kind: string;
+	    path: string;
+	    name?: string;
+	    available: boolean;
+	    effectiveSource: Source;
+	    locations: TargetLocation[];
+	    capabilities: TargetCapabilities;
+
+	    static createFrom(source: any = {}) {
+	        return new RuleScopeTarget(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.kind = source["kind"];
+	        this.path = source["path"];
+	        this.name = source["name"];
+	        this.available = source["available"];
+	        this.effectiveSource = this.convertValues(source["effectiveSource"], Source);
+	        this.locations = this.convertValues(source["locations"], TargetLocation);
+	        this.capabilities = this.convertValues(source["capabilities"], TargetCapabilities);
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class TargetLocation {
+	    path: string;
+	    provider?: string;
+	    role: string;
+
+	    static createFrom(source: any = {}) {
+	        return new TargetLocation(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.provider = source["provider"];
+	        this.role = source["role"];
+	    }
+	}
+	export class RuleScopeView {
+	    id: string;
+	    kind: string;
+	    name: string;
+	    path?: string;
+	    recursive?: boolean;
+	    protected: boolean;
+	    authorizationRequired: boolean;
+	    locations: TargetLocation[];
+	    targets: RuleScopeTarget[];
+	    capabilities: RuleScopeCapability[];
+
+	    static createFrom(source: any = {}) {
+	        return new RuleScopeView(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.kind = source["kind"];
+	        this.name = source["name"];
+	        this.path = source["path"];
+	        this.recursive = source["recursive"];
+	        this.protected = source["protected"];
+	        this.authorizationRequired = source["authorizationRequired"];
+	        this.locations = this.convertValues(source["locations"], TargetLocation);
+	        this.targets = this.convertValues(source["targets"], RuleScopeTarget);
+	        this.capabilities = this.convertValues(source["capabilities"], RuleScopeCapability);
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class RuleOperationPreviewPlan {
+	    revision: string;
+	    operation: string;
+	    scope: RuleScopeView;
+	    targets: RuleOperationTargetPlan[];
+	    warnings: Issue[];
+	    blockers: Issue[];
+	    fingerprint: string;
+	    executable: boolean;
+
+	    static createFrom(source: any = {}) {
+	        return new RuleOperationPreviewPlan(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.revision = source["revision"];
+	        this.operation = source["operation"];
+	        this.scope = this.convertValues(source["scope"], RuleScopeView);
+	        this.targets = this.convertValues(source["targets"], RuleOperationTargetPlan);
+	        this.warnings = this.convertValues(source["warnings"], Issue);
+	        this.blockers = this.convertValues(source["blockers"], Issue);
+	        this.fingerprint = source["fingerprint"];
+	        this.executable = source["executable"];
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class RuleOperationPreviewRequest {
+	    ruleId: string;
+	    operation: string;
+	    targetIds?: string[];
+	    revision: string;
+
+	    static createFrom(source: any = {}) {
+	        return new RuleOperationPreviewRequest(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.ruleId = source["ruleId"];
+	        this.operation = source["operation"];
+	        this.targetIds = source["targetIds"];
+	        this.revision = source["revision"];
+	    }
+	}
+
+
 	export class RulePlanRequest {
 	    ruleId: string;
 	    targetIds?: string[];
@@ -2313,6 +2829,163 @@ export namespace projectenv {
 	        this.ruleId = source["ruleId"];
 	        this.targetIds = source["targetIds"];
 	    }
+	}
+	export class RulePublishApplyRequest {
+	    authorizationId: string;
+	    fingerprint: string;
+
+	    static createFrom(source: any = {}) {
+	        return new RulePublishApplyRequest(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.authorizationId = source["authorizationId"];
+	        this.fingerprint = source["fingerprint"];
+	    }
+	}
+	export class RulePublishPlan {
+	    authorizationId?: string;
+	    ruleId: string;
+	    revision: string;
+	    targetIds: string[];
+	    preview: RuleOperationPreviewPlan;
+	    fingerprint: string;
+
+	    static createFrom(source: any = {}) {
+	        return new RulePublishPlan(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.authorizationId = source["authorizationId"];
+	        this.ruleId = source["ruleId"];
+	        this.revision = source["revision"];
+	        this.targetIds = source["targetIds"];
+	        this.preview = this.convertValues(source["preview"], RuleOperationPreviewPlan);
+	        this.fingerprint = source["fingerprint"];
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class RuleReclaimApplyRequest {
+	    authorizationId: string;
+	    fingerprint: string;
+
+	    static createFrom(source: any = {}) {
+	        return new RuleReclaimApplyRequest(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.authorizationId = source["authorizationId"];
+	        this.fingerprint = source["fingerprint"];
+	    }
+	}
+
+	export class RuleReclaimPlan {
+	    authorizationId?: string;
+	    ruleId: string;
+	    revision: string;
+	    targetIds: string[];
+	    preview: RuleOperationPreviewPlan;
+	    fingerprint: string;
+
+	    static createFrom(source: any = {}) {
+	        return new RuleReclaimPlan(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.authorizationId = source["authorizationId"];
+	        this.ruleId = source["ruleId"];
+	        this.revision = source["revision"];
+	        this.targetIds = source["targetIds"];
+	        this.preview = this.convertValues(source["preview"], RuleOperationPreviewPlan);
+	        this.fingerprint = source["fingerprint"];
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class RuleReclaimResult {
+	    id: string;
+	    ruleId: string;
+	    operation: string;
+	    status: string;
+	    createdAt: string;
+	    imported: RuleReclaimImported;
+	    targetResults: TargetApplyResult[];
+	    toolResults: ToolApplyResult[];
+	    issues: Issue[];
+	    preview: RuleOperationPreviewPlan;
+
+	    static createFrom(source: any = {}) {
+	        return new RuleReclaimResult(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.ruleId = source["ruleId"];
+	        this.operation = source["operation"];
+	        this.status = source["status"];
+	        this.createdAt = source["createdAt"];
+	        this.imported = this.convertValues(source["imported"], RuleReclaimImported);
+	        this.targetResults = this.convertValues(source["targetResults"], TargetApplyResult);
+	        this.toolResults = this.convertValues(source["toolResults"], ToolApplyResult);
+	        this.issues = this.convertValues(source["issues"], Issue);
+	        this.preview = this.convertValues(source["preview"], RuleOperationPreviewPlan);
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 	export class RuleScanState {
 	    ruleId: string;
@@ -2350,6 +3023,103 @@ export namespace projectenv {
 		    return a;
 		}
 	}
+
+	export class RuleScopeInspectRequest {
+	    ruleId: string;
+	    targetIds?: string[];
+	    revision?: string;
+
+	    static createFrom(source: any = {}) {
+	        return new RuleScopeInspectRequest(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.ruleId = source["ruleId"];
+	        this.targetIds = source["targetIds"];
+	        this.revision = source["revision"];
+	    }
+	}
+	export class TargetInspection {
+	    targetId: string;
+	    settings: Snapshot[];
+	    skills: InstalledSkill[];
+	    skillPackages: SkillPackage[];
+	    issues: Issue[];
+	    skillCount: number;
+	    entryTokens: number;
+
+	    static createFrom(source: any = {}) {
+	        return new TargetInspection(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.targetId = source["targetId"];
+	        this.settings = this.convertValues(source["settings"], Snapshot);
+	        this.skills = this.convertValues(source["skills"], InstalledSkill);
+	        this.skillPackages = this.convertValues(source["skillPackages"], SkillPackage);
+	        this.issues = this.convertValues(source["issues"], Issue);
+	        this.skillCount = source["skillCount"];
+	        this.entryTokens = source["entryTokens"];
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class RuleScopeInspectResult {
+	    revision: string;
+	    scope: RuleScopeView;
+	    targets: TargetInspection[];
+	    fingerprint: string;
+
+	    static createFrom(source: any = {}) {
+	        return new RuleScopeInspectResult(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.revision = source["revision"];
+	        this.scope = this.convertValues(source["scope"], RuleScopeView);
+	        this.targets = this.convertValues(source["targets"], TargetInspection);
+	        this.fingerprint = source["fingerprint"];
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+
+
 	export class SaveDefaultsRequest {
 	    tools?: Record<string, ToolConfiguration>;
 	    revision: string;
@@ -2658,6 +3428,8 @@ export namespace projectenv {
 
 	export class StateDocument {
 	    applicationBatches?: ApplicationBatch[];
+	    ruleOperations?: RuleReclaimResult[];
+	    globalRedistributions?: GlobalRedistributionResult[];
 	    version: number;
 	    ruleScans: RuleScanState[];
 	    repositories: RepositoryRecord[];
@@ -2670,6 +3442,8 @@ export namespace projectenv {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.applicationBatches = this.convertValues(source["applicationBatches"], ApplicationBatch);
+	        this.ruleOperations = this.convertValues(source["ruleOperations"], RuleReclaimResult);
+	        this.globalRedistributions = this.convertValues(source["globalRedistributions"], GlobalRedistributionResult);
 	        this.version = source["version"];
 	        this.ruleScans = this.convertValues(source["ruleScans"], RuleScanState);
 	        this.repositories = this.convertValues(source["repositories"], RepositoryRecord);
@@ -2696,66 +3470,8 @@ export namespace projectenv {
 	}
 
 
-	export class TargetCapabilities {
-	    git: boolean;
-	    codex: boolean;
-	    skills: boolean;
-	    available: boolean;
 
-	    static createFrom(source: any = {}) {
-	        return new TargetCapabilities(source);
-	    }
 
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.git = source["git"];
-	        this.codex = source["codex"];
-	        this.skills = source["skills"];
-	        this.available = source["available"];
-	    }
-	}
-	export class TargetInspection {
-	    targetId: string;
-	    settings: Snapshot[];
-	    skills: InstalledSkill[];
-	    skillPackages: SkillPackage[];
-	    issues: Issue[];
-	    skillCount: number;
-	    entryTokens: number;
-
-	    static createFrom(source: any = {}) {
-	        return new TargetInspection(source);
-	    }
-
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.targetId = source["targetId"];
-	        this.settings = this.convertValues(source["settings"], Snapshot);
-	        this.skills = this.convertValues(source["skills"], InstalledSkill);
-	        this.skillPackages = this.convertValues(source["skillPackages"], SkillPackage);
-	        this.issues = this.convertValues(source["issues"], Issue);
-	        this.skillCount = source["skillCount"];
-	        this.entryTokens = source["entryTokens"];
-	    }
-
-		convertValues(a: any, classs: any, asMap: boolean = false): any {
-		    if (!a) {
-		        return a;
-		    }
-		    if (a.slice && a.map) {
-		        return (a as any[]).map(elem => this.convertValues(elem, classs));
-		    } else if ("object" === typeof a) {
-		        if (asMap) {
-		            for (const key of Object.keys(a)) {
-		                a[key] = new classs(a[key]);
-		            }
-		            return a;
-		        }
-		        return new classs(a);
-		    }
-		    return a;
-		}
-	}
 	export class TargetInspectionRequest {
 	    targetIds: string[];
 	    metricsOnly?: boolean;
@@ -2770,22 +3486,7 @@ export namespace projectenv {
 	        this.metricsOnly = source["metricsOnly"];
 	    }
 	}
-	export class TargetLocation {
-	    path: string;
-	    provider?: string;
-	    role: string;
 
-	    static createFrom(source: any = {}) {
-	        return new TargetLocation(source);
-	    }
-
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.path = source["path"];
-	        this.provider = source["provider"];
-	        this.role = source["role"];
-	    }
-	}
 
 	export class TargetPlanRequest {
 	    targetIds: string[];
@@ -2946,60 +3647,7 @@ export namespace projectenv {
 		    return a;
 		}
 	}
-	export class ToolFileResult {
-	    path: string;
-	    status: string;
-	    error?: string;
 
-	    static createFrom(source: any = {}) {
-	        return new ToolFileResult(source);
-	    }
-
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.path = source["path"];
-	        this.status = source["status"];
-	        this.error = source["error"];
-	    }
-	}
-	export class ToolApplyResult {
-	    id: string;
-	    targetId: string;
-	    tool: string;
-	    files: ToolFileResult[];
-	    status: string;
-
-	    static createFrom(source: any = {}) {
-	        return new ToolApplyResult(source);
-	    }
-
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.id = source["id"];
-	        this.targetId = source["targetId"];
-	        this.tool = source["tool"];
-	        this.files = this.convertValues(source["files"], ToolFileResult);
-	        this.status = source["status"];
-	    }
-
-		convertValues(a: any, classs: any, asMap: boolean = false): any {
-		    if (!a) {
-		        return a;
-		    }
-		    if (a.slice && a.map) {
-		        return (a as any[]).map(elem => this.convertValues(elem, classs));
-		    } else if ("object" === typeof a) {
-		        if (asMap) {
-		            for (const key of Object.keys(a)) {
-		                a[key] = new classs(a[key]);
-		            }
-		            return a;
-		        }
-		        return new classs(a);
-		    }
-		    return a;
-		}
-	}
 
 	export class ToolFilePlan {
 	    createdParents?: string[];
@@ -3027,6 +3675,7 @@ export namespace projectenv {
 	}
 
 	export class ToolPlan {
+	    purpose?: string;
 	    environment?: Record<string, string>;
 	    mcpSource: ResolvedMCPSource;
 	    ruleId?: string;
@@ -3044,6 +3693,7 @@ export namespace projectenv {
 
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.purpose = source["purpose"];
 	        this.environment = source["environment"];
 	        this.mcpSource = this.convertValues(source["mcpSource"], ResolvedMCPSource);
 	        this.ruleId = source["ruleId"];

@@ -109,6 +109,8 @@ async function mountResourceWorkspace(overrides = {}, { realResourcePool = false
   const events = new Map()
   const wails = {
     GetEnvironmentDocument: async () => document, GetEnvironmentState: async () => ({}), GetEnvironmentTargets: async () => [],
+    GetEnvironmentRuleScopes: async () => [], GetEnvironmentGlobalRedistributionHistory: async () => [],
+    PrepareEnvironmentGlobalRedistribution: async () => ({}), ApplyEnvironmentGlobalRedistribution: async () => ({}), RecoverEnvironmentGlobalRedistribution: async () => ({}),
     CancelEnvironmentScan: () => true,
     GetEnvironmentPoolScanRoots: async () => [{ path: '/retry-root', available: true, selected: true }],
     SaveEnvironmentPoolScanRoots: async () => {},
@@ -122,7 +124,7 @@ async function mountResourceWorkspace(overrides = {}, { realResourcePool = false
   const deps = { vue, 'vue-i18n': { useI18n }, 'lucide-vue-next': icons,
     '../../../wailsjs/go/main/App': wails, '../../../wailsjs/runtime/runtime': { EventsOn: (key, fn) => events.set(key, fn), EventsOff: (key) => events.delete(key) },
     '../../settingFields.js': settingFields, '../../dialogFocus.js': dialogFocus, '../../tokenEstimateUi.js': tokenEstimateUi, '../../projectEnvironmentUi.js': ui, '../ui/AppIcon.vue': child }
-  for (const name of ['EnvironmentOverview', 'EnvironmentPoolManager', 'EnvironmentResourcePoolManager', 'EnvironmentPresetManager', 'EnvironmentRuleManager', 'EnvironmentTargetManager', 'EnvironmentDiffPanel', 'EnvironmentToolApply']) deps[`./${name}.vue`] = child
+  for (const name of ['EnvironmentOverview', 'EnvironmentPoolManager', 'EnvironmentResourcePoolManager', 'EnvironmentPresetManager', 'EnvironmentRuleManager', 'EnvironmentTargetManager', 'EnvironmentDiffPanel', 'EnvironmentToolApply', 'EnvironmentGlobalRedistribution']) deps[`./${name}.vue`] = child
   Object.assign(deps, children)
   if (realResourcePool) {
     const cache = new Map()
@@ -140,7 +142,8 @@ async function mountResourceWorkspace(overrides = {}, { realResourcePool = false
   const component = compileComponent(await readFile(new URL('./components/environments/EnvironmentWorkspace.vue', import.meta.url), 'utf8'), deps)
   const i18n = createI18n({ legacy: false, locale: 'en', messages: { en, 'zh-CN': zhCN } })
   const host = mountVueComponent(component, { props: {}, i18n })
-  await vue.nextTick(); await vue.nextTick(); await vue.nextTick()
+  await new Promise((resolve) => setImmediate(resolve))
+  await vue.nextTick(); await vue.nextTick()
   return { host, events, document, vue, i18n }
 }
 

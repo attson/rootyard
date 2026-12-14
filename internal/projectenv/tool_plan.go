@@ -86,6 +86,12 @@ func toolNativeTarget(path, tool string) Target {
 	return Target{Adapter: tool, ID: "tool:" + tool + ":" + path, WorktreePath: filepath.Dir(path), ConfigPath: path}
 }
 func (s *Service) PlanTool(ctx context.Context, req ToolPlanRequest) (ToolPlan, error) {
+	return s.planTool(ctx, req, true)
+}
+
+// planTool can produce a display-only projection without registering the plan
+// as an apply authorization. Unified rule previews use that read-only mode.
+func (s *Service) planTool(ctx context.Context, req ToolPlanRequest, authorize bool) (ToolPlan, error) {
 	s.toolMu.Lock()
 	defer s.toolMu.Unlock()
 	doc, err := s.store.Load(ctx)
@@ -193,14 +199,32 @@ func (s *Service) PlanTool(ctx context.Context, req ToolPlanRequest) (ToolPlan, 
 		}
 		plan.Files = append(plan.Files, ToolFilePlan{CreatedParents: createdParents, Path: path, BeforeFingerprint: snapshot.Fingerprint, BeforeExists: snapshot.Exists, BeforeMode: uint32(mode), BeforeContent: string(snapshot.NativeContent), AfterContent: string(after)})
 	}
-	if s.toolPlans == nil {
-		s.toolPlans = map[string]string{}
+	if authorize {
+		if s.toolPlans == nil {
+			s.toolPlans = map[string]string{}
+		}
+		s.toolPlans[plan.ID] = toolPlanDigest(plan)
 	}
-	s.toolPlans[plan.ID] = toolPlanDigest(plan)
 	return plan, nil
 }
 
 func savedToolConfigurationWithMCPSource(cfg Config, req ToolPlanRequest) (ToolConfiguration, string, ResolvedMCPSource, error) {
+	if req.RuleID != "" && req.RuleID == req.TargetID {
+		if req.PresetID != "" {
+			return ToolConfiguration{}, "", ResolvedMCPSource{}, fmt.Errorf("target tool preview cannot select a client-supplied preset")
+		}
+		for _, target := range cfg.Targets {
+			if target.ID != req.TargetID || target.Kind == TargetSystem {
+				continue
+			}
+			configuration, source, err := resolveTargetToolSource(cfg, target, req.Tool)
+			if err != nil {
+				return ToolConfiguration{}, target.PresetID, ResolvedMCPSource{}, err
+			}
+			return configuration, target.PresetID, source, nil
+		}
+		return ToolConfiguration{}, "", ResolvedMCPSource{}, fmt.Errorf("target tool source not found")
+	}
 	if req.RuleID == UserTargetID {
 		if req.PresetID != "" {
 			return ToolConfiguration{}, "", ResolvedMCPSource{}, fmt.Errorf("rule tool preview cannot select a client-supplied preset")

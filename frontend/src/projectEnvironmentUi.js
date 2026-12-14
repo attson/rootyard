@@ -982,6 +982,81 @@ export function normalizeTargetView(value = {}) {
   }
 }
 
+export function normalizeRuleScope(value = {}) {
+  const capabilities = (valueFor(value, 'capabilities', 'Capabilities', []) || []).map((capability) => ({
+    resourceKind: valueFor(capability, 'resourceKind', 'ResourceKind', ''),
+    inspect: Boolean(valueFor(capability, 'inspect', 'Inspect', false)),
+    reclaim: Boolean(valueFor(capability, 'reclaim', 'Reclaim', false)),
+    publish: Boolean(valueFor(capability, 'publish', 'Publish', false)),
+    reason: valueFor(capability, 'reason', 'Reason', ''),
+  }))
+  return {
+    id: valueFor(value, 'id', 'ID', ''),
+    kind: valueFor(value, 'kind', 'Kind', ''),
+    name: valueFor(value, 'name', 'Name', ''),
+    path: valueFor(value, 'path', 'Path', ''),
+    recursive: Boolean(valueFor(value, 'recursive', 'Recursive', false)),
+    protected: Boolean(valueFor(value, 'protected', 'Protected', false)),
+    authorizationRequired: Boolean(valueFor(value, 'authorizationRequired', 'AuthorizationRequired', false)),
+    locations: (valueFor(value, 'locations', 'Locations', []) || []).map((location) => ({
+      path: valueFor(location, 'path', 'Path', ''),
+      provider: valueFor(location, 'provider', 'Provider', ''),
+      role: valueFor(location, 'role', 'Role', ''),
+    })),
+    targets: (valueFor(value, 'targets', 'Targets', []) || []).map((target) => ({
+      id: valueFor(target, 'id', 'ID', ''),
+      kind: valueFor(target, 'kind', 'Kind', ''),
+      path: valueFor(target, 'path', 'Path', ''),
+      name: valueFor(target, 'name', 'Name', ''),
+      available: Boolean(valueFor(target, 'available', 'Available', false)),
+    })),
+    capabilities,
+  }
+}
+
+export function normalizeRuleOperationPreview(value = {}) {
+  const scope = normalizeRuleScope(valueFor(value, 'scope', 'Scope', {}))
+  const targets = (valueFor(value, 'targets', 'Targets', []) || []).map((target) => ({
+    targetId: valueFor(target, 'targetId', 'TargetID', ''),
+    path: valueFor(target, 'path', 'Path', ''),
+    authorizationRequired: Boolean(valueFor(target, 'authorizationRequired', 'AuthorizationRequired', false)),
+    resources: (valueFor(target, 'resources', 'Resources', []) || []).map((resource) => ({
+      resourceKind: valueFor(resource, 'resourceKind', 'ResourceKind', ''),
+      supported: Boolean(valueFor(resource, 'supported', 'Supported', false)),
+      reason: valueFor(resource, 'reason', 'Reason', ''),
+      currentCount: Number(valueFor(resource, 'currentCount', 'CurrentCount', 0)) || 0,
+      changeCount: Number(valueFor(resource, 'changeCount', 'ChangeCount', 0)) || 0,
+      items: [...(valueFor(resource, 'items', 'Items', []) || [])],
+      warnings: [...(valueFor(resource, 'warnings', 'Warnings', []) || [])],
+      blockers: [...(valueFor(resource, 'blockers', 'Blockers', []) || [])],
+    })),
+    warnings: [...(valueFor(target, 'warnings', 'Warnings', []) || [])],
+    blockers: [...(valueFor(target, 'blockers', 'Blockers', []) || [])],
+  }))
+  return {
+    revision: valueFor(value, 'revision', 'Revision', ''),
+    operation: valueFor(value, 'operation', 'Operation', ''),
+    scope,
+    targets,
+    warnings: [...(valueFor(value, 'warnings', 'Warnings', []) || [])],
+    blockers: [...(valueFor(value, 'blockers', 'Blockers', []) || [])],
+    fingerprint: valueFor(value, 'fingerprint', 'Fingerprint', ''),
+    executable: Boolean(valueFor(value, 'executable', 'Executable', false)),
+  }
+}
+
+export function ruleOperationPreviewSummary(value = {}) {
+  const plan = normalizeRuleOperationPreview(value)
+  const resources = plan.targets.flatMap((target) => target.resources)
+  return {
+    targets: plan.targets.length,
+    resources: resources.filter((resource) => resource.supported && (resource.currentCount > 0 || resource.changeCount > 0)).length,
+    changes: resources.reduce((sum, resource) => sum + resource.changeCount, 0),
+    blockers: plan.blockers.length + plan.targets.reduce((sum, target) => sum + target.blockers.length + target.resources.reduce((inner, resource) => inner + resource.blockers.length, 0), 0),
+    authorizationRequired: plan.targets.some((target) => target.authorizationRequired),
+  }
+}
+
 export function targetPlanSummary(plan) {
   const settings = valueFor(plan, 'settingPlans', 'SettingPlans', []) || []
   const skills = valueFor(plan, 'skills', 'Skills', {}) || {}

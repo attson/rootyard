@@ -170,12 +170,17 @@ func (x *targetExecutor) apply(ctx context.Context, plan TargetPlan) TargetApply
 	if len(r.Issues) > 0 {
 		return x.finish(r)
 	}
-	if !strings.HasPrefix(plan.ID, "plan_") || len(plan.ID) <= len("plan_") || !archiveLeaf(plan.ID) || plan.Fingerprint == "" || targetPlanFingerprint(plan) != plan.Fingerprint {
+	if (plan.Purpose != "" && plan.Purpose != TargetPlanReclaim) || !strings.HasPrefix(plan.ID, "plan_") || len(plan.ID) <= len("plan_") || !archiveLeaf(plan.ID) || plan.Fingerprint == "" || targetPlanFingerprint(plan) != plan.Fingerprint {
 		r.Status = TargetApplyStale
 		r.Issues = append(r.Issues, Issue{Code: ErrStalePlan, Message: "displayed target plan content changed", Blocking: true})
 		return x.finish(r)
 	}
-	fresh, err := x.s.PlanTargets(ctx, TargetPlanRequest{TargetIDs: []string{plan.Target.ID}})
+	var fresh []TargetPlan
+	if plan.Purpose == TargetPlanReclaim {
+		fresh, err = x.s.PlanReclaimTargets(ctx, TargetPlanRequest{TargetIDs: []string{plan.Target.ID}})
+	} else {
+		fresh, err = x.s.PlanTargets(ctx, TargetPlanRequest{TargetIDs: []string{plan.Target.ID}})
+	}
 	if err != nil {
 		r.Status = TargetApplyStale
 		r.Issues = append(r.Issues, transactionIssue("recheck displayed target plan", err))
@@ -229,7 +234,12 @@ func (x *targetExecutor) apply(ctx context.Context, plan TargetPlan) TargetApply
 	}
 	// An archive is a snapshot, not a lock against external tools. Recheck native
 	// inputs after capture and before the first publication.
-	again, err := x.s.PlanTargets(ctx, TargetPlanRequest{TargetIDs: []string{plan.Target.ID}})
+	var again []TargetPlan
+	if plan.Purpose == TargetPlanReclaim {
+		again, err = x.s.PlanReclaimTargets(ctx, TargetPlanRequest{TargetIDs: []string{plan.Target.ID}})
+	} else {
+		again, err = x.s.PlanTargets(ctx, TargetPlanRequest{TargetIDs: []string{plan.Target.ID}})
+	}
 	if err != nil || len(again) != 1 || again[0].Fingerprint != plan.Fingerprint {
 		r.Status = TargetApplyStale
 		r.Issues = append(r.Issues, Issue{Code: ErrStalePlan, Message: "target resources changed during archival", Blocking: true})
@@ -294,9 +304,47 @@ func (x *targetExecutor) apply(ctx context.Context, plan TargetPlan) TargetApply
 			}
 			return fail("publish Skills", err)
 		}
-		r.ProviderResults = append(r.ProviderResults, ApplyResult{PublicationStarted: started, Target: Target{Adapter: "skills", ID: plan.Target.ID, ConfigPath: plan.Skills.NativePath}, Status: ApplySuccess, Changes: []Change{}, Issues: []Issue{}})
+		fingerprint, err := privilegedFingerprint(ctx, plan.Skills.NativePath)
+		if err != nil {
+			return fail("fingerprint published Skills", err)
+		}
+		r.ProviderResults = append(r.ProviderResults, ApplyResult{PublicationStarted: started, NativeFingerprint: fingerprint, Target: Target{Adapter: "skills", ID: plan.Target.ID, ConfigPath: plan.Skills.NativePath}, Status: ApplySuccess, Changes: []Change{}, Issues: []Issue{}})
 		if err := x.stage(ctx, "skills"); err != nil {
 			return fail("publish Skills", err)
+		}
+	}
+	for index, skills := range plan.AdditionalSkills {
+		if !skillsHaveWrites(skills) {
+			continue
+		}
+		providerName := fmt.Sprintf("skills:%d", index+1)
+		if err := x.checkSkillPlan(ctx, plan, skills); err != nil {
+			return fail("recheck additional Skills before publication", err)
+		}
+		started, err := publishSkillPlan(ctx, skills, func() error {
+			if err := x.stage(ctx, providerName+"_staged"); err != nil {
+				return err
+			}
+			return x.checkSkillPlan(ctx, plan, skills)
+		})
+		if started {
+			touched = append(touched, providerName)
+		}
+		if err != nil {
+			if !started {
+				if cleanupErr := cleanupArchiveParents(x.s.store.paths, manifest, providerName); cleanupErr != nil {
+					r.Issues = append(r.Issues, transactionIssue("remove newly created additional Skill parents", cleanupErr))
+				}
+			}
+			return fail("publish additional Skills", err)
+		}
+		fingerprint, err := privilegedFingerprint(ctx, skills.NativePath)
+		if err != nil {
+			return fail("fingerprint published additional Skills", err)
+		}
+		r.ProviderResults = append(r.ProviderResults, ApplyResult{PublicationStarted: started, NativeFingerprint: fingerprint, Target: Target{Adapter: providerName, ID: plan.Target.ID, ConfigPath: skills.NativePath}, Status: ApplySuccess, Changes: []Change{}, Issues: []Issue{}})
+		if err := x.stage(ctx, providerName); err != nil {
+			return fail("publish additional Skills", err)
 		}
 	}
 	r.Status = TargetApplySuccess
@@ -307,6 +355,16 @@ func (x *targetExecutor) apply(ctx context.Context, plan TargetPlan) TargetApply
 }
 
 func (x *targetExecutor) checkSkills(ctx context.Context, plan TargetPlan) error {
+	if plan.Purpose == TargetPlanReclaim {
+		fresh, err := x.s.PlanReclaimTargets(ctx, TargetPlanRequest{TargetIDs: []string{plan.Target.ID}})
+		if err != nil {
+			return err
+		}
+		if len(fresh) != 1 || !reflect.DeepEqual(fresh[0].Skills, plan.Skills) || !reflect.DeepEqual(fresh[0].AdditionalSkills, plan.AdditionalSkills) {
+			return newError(ErrStalePlan, "Skills changed during target reclaim", "")
+		}
+		return nil
+	}
 	doc, err := x.s.store.Load(ctx)
 	if err != nil {
 		return err
@@ -326,6 +384,31 @@ func (x *targetExecutor) checkSkills(ctx context.Context, plan TargetPlan) error
 	right, _ := json.Marshal(plan.Skills)
 	if string(left) != string(right) {
 		return newError(ErrStalePlan, "Skills changed during target publication", "")
+	}
+	return nil
+}
+
+func (x *targetExecutor) checkSkillPlan(ctx context.Context, plan TargetPlan, expected SkillPlan) error {
+	if plan.Purpose != TargetPlanReclaim {
+		return x.checkSkills(ctx, plan)
+	}
+	doc, err := x.s.store.Load(ctx)
+	if err != nil {
+		return err
+	}
+	if doc.Revision != plan.Revision {
+		return newError(ErrStalePlan, "configuration changed during target reclaim", "")
+	}
+	target := plan.Target
+	if normalizePath(expected.NativePath) != normalizePath(plan.Skills.NativePath) {
+		target.Path = expected.NativePath
+	}
+	current, err := planSkills(ctx, x.s.store.paths, target, doc.Config.Resources.Skills, []string{}, true, x.s.store.systemAuthority)
+	if err != nil {
+		return err
+	}
+	if !reflect.DeepEqual(current, expected) {
+		return newError(ErrStalePlan, "Skill source changed during target reclaim", expected.NativePath)
 	}
 	return nil
 }
@@ -457,11 +540,33 @@ func validateTransactionPlan(plan TargetPlan) error {
 			return fmt.Errorf("Skill change escapes native root")
 		}
 	}
+	if len(plan.AdditionalSkills) > 0 {
+		if plan.Purpose != TargetPlanReclaim || plan.Target.Kind != TargetUser {
+			return fmt.Errorf("additional Skill sources are allowed only for user reclaim")
+		}
+		seenRoots := map[string]bool{normalizePath(plan.Skills.NativePath): true}
+		for _, skills := range plan.AdditionalSkills {
+			root := normalizePath(skills.NativePath)
+			if !filepath.IsAbs(skills.NativePath) || seenRoots[root] {
+				return fmt.Errorf("additional Skill root escapes user sources")
+			}
+			seenRoots[root] = true
+			for _, change := range skills.Changes {
+				if !archiveLeaf(change.Name) || normalizePath(change.Path) != normalizePath(filepath.Join(skills.NativePath, change.Name)) {
+					return fmt.Errorf("additional Skill change escapes native root")
+				}
+			}
+		}
+	}
 	return nil
 }
 
 func publishSkills(ctx context.Context, plan TargetPlan, verify func() error) (bool, error) {
-	parent, err := openTransactionDir(filepath.Dir(plan.Skills.NativePath), true)
+	return publishSkillPlan(ctx, plan.Skills, verify)
+}
+
+func publishSkillPlan(ctx context.Context, skills SkillPlan, verify func() error) (bool, error) {
+	parent, err := openTransactionDir(filepath.Dir(skills.NativePath), true)
 	if err != nil {
 		return false, err
 	}
@@ -479,7 +584,7 @@ func publishSkills(ctx context.Context, plan TargetPlan, verify func() error) (b
 		return false, err
 	}
 	defer dir.Close()
-	for _, change := range plan.Skills.Changes {
+	for _, change := range skills.Changes {
 		if err := ctx.Err(); err != nil {
 			return false, err
 		}
@@ -493,7 +598,7 @@ func publishSkills(ctx context.Context, plan TargetPlan, verify func() error) (b
 			return false, err
 		}
 	}
-	if info, err := transactionInfo(parent, filepath.Base(plan.Skills.NativePath)); err == nil {
+	if info, err := transactionInfo(parent, filepath.Base(skills.NativePath)); err == nil {
 		if err := transactionChmodDirectory(dir, info.Mode()); err != nil {
 			return false, err
 		}
@@ -510,7 +615,7 @@ func publishSkills(ctx context.Context, plan TargetPlan, verify func() error) (b
 		return false, err
 	}
 	started := false
-	err = swapTransactionEntry(parent, stage, filepath.Base(plan.Skills.NativePath), func() { started = true })
+	err = swapTransactionEntry(parent, stage, filepath.Base(skills.NativePath), func() { started = true })
 	return started, err
 }
 
@@ -518,7 +623,16 @@ func (s *Service) RollbackTarget(ctx context.Context, request RollbackTargetRequ
 	return (&targetExecutor{s: s}).rollback(ctx, request)
 }
 
+func (s *Service) rollbackTargetChild(ctx context.Context, child TargetApplyResult) TargetApplyResult {
+	request := RollbackTargetRequest{TargetID: child.TargetID, ApplyID: child.ApplyID}
+	return (&targetExecutor{s: s}).rollbackExpected(ctx, request, &child)
+}
+
 func (x *targetExecutor) rollback(ctx context.Context, request RollbackTargetRequest) TargetApplyResult {
+	return x.rollbackExpected(ctx, request, nil)
+}
+
+func (x *targetExecutor) rollbackExpected(ctx context.Context, request RollbackTargetRequest, expected *TargetApplyResult) TargetApplyResult {
 	r := x.result(request.TargetID, "")
 	r.RollbackOf = request.ApplyID
 	unlock, err := targetTransactionLock(ctx, request.TargetID)
@@ -593,6 +707,13 @@ func (x *targetExecutor) rollback(ctx context.Context, request RollbackTargetReq
 		return x.finish(r)
 	}
 	defer unlockNative()
+	if expected != nil {
+		if err := x.validateAutomaticRollbackState(ctx, manifest, targets, *expected); err != nil {
+			r.Status = TargetApplyBlocked
+			r.Issues = append(r.Issues, transactionIssue("validate automatic rollback state", err))
+			return x.finish(r)
+		}
+	}
 	if target.Kind == TargetSystem {
 		return x.systemResult(ctx, r, target, nil, &manifest)
 	}
@@ -629,17 +750,7 @@ func (x *targetExecutor) rollback(ctx context.Context, request RollbackTargetReq
 	if err := x.stage(ctx, "archive"); err != nil {
 		return fail("prepare rollback", err)
 	}
-	for _, provider := range []string{"git", "codex", "skills"} {
-		present := false
-		for _, entry := range manifest.Entries {
-			if entry.Provider == provider {
-				present = true
-				break
-			}
-		}
-		if !present {
-			continue
-		}
+	for _, provider := range manifestProviders(manifest) {
 		providerGuards, err := archiveEntryFingerprints(ctx, x.s.store.paths, manifest, provider)
 		if err != nil {
 			return fail("verify rollback source archive", err)
@@ -674,17 +785,62 @@ func (x *targetExecutor) rollback(ctx context.Context, request RollbackTargetReq
 	return r
 }
 
+// Parent transactions may retry recovery after a child has already compensated
+// some providers. Accept either the child's published bytes or the archived
+// original bytes, but never replace a third state written by an outside process.
+func (x *targetExecutor) validateAutomaticRollbackState(ctx context.Context, manifest ArchiveManifest, targets []Target, expected TargetApplyResult) error {
+	byProvider := map[string]Target{}
+	for _, target := range targets {
+		byProvider[target.Adapter] = target
+	}
+	for _, provider := range expected.ProviderResults {
+		if !provider.PublicationStarted || provider.NativeFingerprint == "" {
+			continue
+		}
+		native, ok := byProvider[provider.Target.Adapter]
+		if !ok {
+			return newError(ErrStalePlan, "automatic rollback provider changed", provider.Target.Adapter)
+		}
+		var current, original string
+		var err error
+		if strings.HasPrefix(native.Adapter, "skills") {
+			current, err = privilegedFingerprint(ctx, native.ConfigPath)
+			if err == nil {
+				var archived map[string]string
+				archived, err = archiveEntryFingerprints(ctx, x.s.store.paths, manifest, native.Adapter)
+				original = archived[native.ConfigPath]
+				if original == "" {
+					err = fmt.Errorf("archived provider fingerprint missing: %s", native.ConfigPath)
+				}
+			}
+		} else {
+			current, err = nativeFileStateFingerprint(ctx, native.ConfigPath)
+			if err == nil {
+				original, err = archivedNativeFileStateFingerprint(ctx, x.s.store.paths, manifest, native)
+			}
+		}
+		if err != nil {
+			return err
+		}
+		if current != provider.NativeFingerprint && current != original {
+			return newError(ErrStalePlan, "native configuration changed after child publication; automatic rollback refused", native.ConfigPath)
+		}
+	}
+	return nil
+}
+
 func (x *targetExecutor) validateManifest(ctx context.Context, target ManagedTarget, manifest ArchiveManifest) error {
 	if manifest.Target.ID != target.ID || manifest.Target.Kind != target.Kind || normalizePath(manifest.Target.Path) != normalizePath(target.Path) {
 		return fmt.Errorf("archive target identity changed")
 	}
 	allowed := map[string]map[string]bool{}
-	for _, provider := range []string{"git", "codex", "skills"} {
+	for _, provider := range manifestProviders(manifest) {
 		var root string
-		if provider == "skills" {
-			root = target.Path
-			if target.Kind == TargetDirectory {
-				root = filepath.Join(root, ".agents", "skills")
+		if strings.HasPrefix(provider, "skills") {
+			var err error
+			root, err = x.manifestSkillPath(manifest, provider)
+			if err != nil {
+				return err
 			}
 		} else {
 			has := false
@@ -731,9 +887,11 @@ func (x *targetExecutor) validateManifest(ctx context.Context, target ManagedTar
 			return fmt.Errorf("native restore path escapes planned %s target", entry.Provider)
 		}
 		root := target.Path
-		if entry.Provider == "skills" {
-			if target.Kind == TargetDirectory {
-				root = filepath.Join(root, ".agents", "skills")
+		if strings.HasPrefix(entry.Provider, "skills") {
+			var err error
+			root, err = x.manifestSkillPath(manifest, entry.Provider)
+			if err != nil {
+				return err
 			}
 		} else {
 			native, err := identifyManagedTarget(ctx, x.s.targetAdapter(target, entry.Provider), target)

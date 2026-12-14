@@ -24,6 +24,9 @@ type transactionAdapter struct {
 	failIdentityAfterApply bool
 	applied                bool
 	returnStale            bool
+	clearIntents           bool
+	failOnReplaceRoot      string
+	sharedCommonDir        string
 }
 
 func (a *transactionAdapter) Name() string { return a.name }
@@ -35,7 +38,11 @@ func (a *transactionAdapter) Identify(_ context.Context, root string) (Target, e
 	if a.name == "codex" {
 		dir, leaf = ".codex", "config.toml"
 	}
-	return Target{Adapter: a.name, ID: filepath.Join(root, dir), WorktreePath: root, CommonDir: filepath.Join(root, dir), ConfigPath: filepath.Join(root, dir, leaf)}, nil
+	commonDir := filepath.Join(root, dir)
+	if a.sharedCommonDir != "" {
+		commonDir = a.sharedCommonDir
+	}
+	return Target{Adapter: a.name, ID: commonDir, WorktreePath: root, CommonDir: commonDir, ConfigPath: filepath.Join(commonDir, leaf)}, nil
 }
 func (a *transactionAdapter) Inspect(_ context.Context, target Target) (Snapshot, error) {
 	b, err := os.ReadFile(target.ConfigPath)
@@ -43,10 +50,30 @@ func (a *transactionAdapter) Inspect(_ context.Context, target Target) (Snapshot
 		return Snapshot{}, err
 	}
 	sum := sha256.Sum256(append([]byte(fmt.Sprint(err == nil)), b...))
-	return Snapshot{Target: target, Fingerprint: hex.EncodeToString(sum[:]), Exists: err == nil, Values: map[string][]OriginValue{}}, nil
+	values := map[string][]OriginValue{}
+	if a.clearIntents && err == nil && len(b) > 0 && !strings.HasPrefix(string(b), "published ") {
+		values["setting"] = []OriginValue{{Value: string(b), Origin: target.ConfigPath, MainConfig: true}}
+	}
+	return Snapshot{Target: target, Fingerprint: hex.EncodeToString(sum[:]), Exists: err == nil, Values: values, NativeContent: b}, nil
 }
 func (a *transactionAdapter) Plan(r ResolvedEnvironment, s Snapshot) ChangePlan {
-	return ChangePlan{Adapter: a.name, Target: s.Target, Snapshot: s, Fingerprint: s.Fingerprint, RepoPath: r.RepoPath, Changes: []Change{{Key: "setting", Operation: OperationReplace}}}
+	if a.clearIntents && (len(r.Git) == 0 && len(r.Codex) == 0 || strings.HasPrefix(string(s.NativeContent), "published ")) {
+		return ChangePlan{Adapter: a.name, Target: s.Target, Snapshot: s, Fingerprint: s.Fingerprint, RepoPath: r.RepoPath, Changes: []Change{}}
+	}
+	operation := OperationReplace
+	if a.clearIntents {
+		for _, field := range r.Git {
+			if field.Intent.Mode == ModeClear {
+				operation = OperationClear
+			}
+		}
+		for _, field := range r.Codex {
+			if field.Intent.Mode == ModeClear {
+				operation = OperationClear
+			}
+		}
+	}
+	return ChangePlan{Adapter: a.name, Target: s.Target, Snapshot: s, Fingerprint: s.Fingerprint, RepoPath: r.RepoPath, Changes: []Change{{Key: "setting", Operation: operation}}}
 }
 func (a *transactionAdapter) Apply(_ context.Context, p ChangePlan) ApplyResult {
 	if a.returnStale {
@@ -55,10 +82,15 @@ func (a *transactionAdapter) Apply(_ context.Context, p ChangePlan) ApplyResult 
 	a.applied = true
 	err := os.MkdirAll(filepath.Dir(p.Target.ConfigPath), 0700)
 	if err == nil {
-		err = os.WriteFile(p.Target.ConfigPath, []byte("published "+a.name), 0600)
+		content := []byte("published " + a.name)
+		if a.clearIntents && len(p.Changes) > 0 && p.Changes[0].Operation == OperationClear {
+			content = []byte{}
+		}
+		err = os.WriteFile(p.Target.ConfigPath, content, 0600)
 	}
 	status := ApplySuccess
-	if err != nil || a.fail || a.failRoot == p.Target.WorktreePath {
+	failReplace := a.failOnReplaceRoot == p.Target.WorktreePath && (len(p.Changes) == 0 || p.Changes[0].Operation != OperationClear)
+	if err != nil || a.fail || a.failRoot == p.Target.WorktreePath || failReplace {
 		status = ApplyFailed
 	}
 	snapshot, _ := a.Inspect(context.Background(), p.Target)

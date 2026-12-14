@@ -3,6 +3,7 @@ package projectenv
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -112,26 +113,21 @@ func transactionPlanTargets(plan TargetPlan) []Target {
 	if skillsHaveWrites(plan.Skills) {
 		targets = append(targets, Target{Adapter: "skills", ID: plan.Target.ID, ConfigPath: plan.Skills.NativePath})
 	}
+	for index, skills := range plan.AdditionalSkills {
+		if skillsHaveWrites(skills) {
+			targets = append(targets, Target{Adapter: fmt.Sprintf("skills:%d", index+1), ID: plan.Target.ID, ConfigPath: skills.NativePath})
+		}
+	}
 	return targets
 }
 
 func (x *targetExecutor) manifestTargets(ctx context.Context, manifest ArchiveManifest) ([]Target, error) {
 	targets := []Target{}
-	for _, provider := range []string{"git", "codex", "skills"} {
-		present := false
-		for _, entry := range manifest.Entries {
-			if entry.Provider == provider {
-				present = true
-				break
-			}
-		}
-		if !present {
-			continue
-		}
-		if provider == "skills" {
-			path := manifest.Target.Path
-			if manifest.Target.Kind == TargetDirectory {
-				path = filepath.Join(path, ".agents", "skills")
+	for _, provider := range manifestProviders(manifest) {
+		if strings.HasPrefix(provider, "skills") {
+			path, err := x.manifestSkillPath(manifest, provider)
+			if err != nil {
+				return nil, err
 			}
 			targets = append(targets, Target{Adapter: provider, ID: manifest.Target.ID, ConfigPath: path})
 			continue
@@ -150,6 +146,45 @@ func (x *targetExecutor) manifestTargets(ctx context.Context, manifest ArchiveMa
 		targets = append(targets, native)
 	}
 	return targets, nil
+}
+
+func manifestProviders(manifest ArchiveManifest) []string {
+	present := map[string]bool{}
+	for _, entry := range manifest.Entries {
+		present[entry.Provider] = true
+	}
+	result := []string{}
+	for _, provider := range []string{"git", "codex", "skills"} {
+		if present[provider] {
+			result = append(result, provider)
+			delete(present, provider)
+		}
+	}
+	extra := make([]string, 0, len(present))
+	for provider := range present {
+		extra = append(extra, provider)
+	}
+	sort.Strings(extra)
+	return append(result, extra...)
+}
+
+func (x *targetExecutor) manifestSkillPath(manifest ArchiveManifest, provider string) (string, error) {
+	if provider == "skills" {
+		path := manifest.Target.Path
+		if manifest.Target.Kind == TargetDirectory {
+			path = filepath.Join(path, ".agents", "skills")
+		}
+		return path, nil
+	}
+	var index int
+	if _, err := fmt.Sscanf(provider, "skills:%d", &index); err != nil || index < 1 || manifest.Target.Kind != TargetUser {
+		return "", newError(ErrApplyFailed, "invalid additional Skill provider", provider)
+	}
+	sources := x.s.store.targetPaths.normalizedUserSkillSources()
+	if index >= len(sources) {
+		return "", newError(ErrApplyFailed, "additional Skill source unavailable", provider)
+	}
+	return sources[index], nil
 }
 
 func lockRestoreGitConfig(ctx context.Context, path string) (func(), error) {

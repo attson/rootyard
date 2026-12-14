@@ -9,8 +9,13 @@ type TargetPlanRequest struct {
 	TargetIDs []string `json:"targetIds"`
 }
 
+type TargetPlanPurpose string
+
+const TargetPlanReclaim TargetPlanPurpose = "reclaim"
+
 type TargetPlan struct {
 	ID                          string            `json:"id"`
+	Purpose                     TargetPlanPurpose `json:"purpose,omitempty"`
 	Revision                    string            `json:"revision"`
 	Fingerprint                 string            `json:"fingerprint"`
 	Target                      ManagedTarget     `json:"target"`
@@ -18,6 +23,7 @@ type TargetPlan struct {
 	SettingPlans                []ChangePlan      `json:"settingPlans"`
 	ObservedSettingFingerprints map[string]string `json:"observedSettingFingerprints"`
 	Skills                      SkillPlan         `json:"skills"`
+	AdditionalSkills            []SkillPlan       `json:"additionalSkills,omitempty"`
 	Warnings                    []Issue           `json:"warnings"`
 	Blockers                    []Issue           `json:"blockers"`
 	AuthorizationRequired       bool              `json:"authorizationRequired"`

@@ -174,6 +174,11 @@ func archiveEntriesForPlan(plan TargetPlan) []ArchiveEntry {
 	if skillsHaveWrites(plan.Skills) {
 		entries = append(entries, ArchiveEntry{Provider: "skills", NativePath: plan.Skills.NativePath})
 	}
+	for index, skills := range plan.AdditionalSkills {
+		if skillsHaveWrites(skills) {
+			entries = append(entries, ArchiveEntry{Provider: fmt.Sprintf("skills:%d", index+1), NativePath: skills.NativePath})
+		}
+	}
 	for _, entry := range append([]ArchiveEntry{}, entries...) {
 		for parent := filepath.Dir(entry.NativePath); parent != filepath.Dir(parent); parent = filepath.Dir(parent) {
 			_, err := os.Lstat(parent)

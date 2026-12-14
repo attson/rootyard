@@ -6,6 +6,7 @@ import AppIcon from '../ui/AppIcon.vue'
 import EnvironmentResourcePoolManager from './EnvironmentResourcePoolManager.vue'
 import EnvironmentPresetManager from './EnvironmentPresetManager.vue'
 import EnvironmentRuleManager from './EnvironmentRuleManager.vue'
+import EnvironmentGlobalRedistribution from './EnvironmentGlobalRedistribution.vue'
 import EnvironmentTargetManager from './EnvironmentTargetManager.vue'
 import EnvironmentDiffPanel from './EnvironmentDiffPanel.vue'
 import EnvironmentToolApply from './EnvironmentToolApply.vue'
@@ -16,8 +17,21 @@ import {
   DeleteEnvironmentTarget,
   GetEnvironmentTargetHistory,
   GetEnvironmentTargets,
+  GetEnvironmentRuleScopes,
   PickEnvironmentTargetDirectory,
   InspectEnvironmentTargets,
+  InspectEnvironmentRuleScope,
+  PreviewEnvironmentRuleOperation,
+  PrepareEnvironmentRuleReclaim,
+  ApplyEnvironmentRuleReclaim,
+  PrepareEnvironmentRulePublish,
+  ApplyEnvironmentRulePublish,
+  GetEnvironmentRuleOperationHistory,
+  RestoreEnvironmentRuleOperation,
+  PrepareEnvironmentGlobalRedistribution,
+  ApplyEnvironmentGlobalRedistribution,
+  GetEnvironmentGlobalRedistributionHistory,
+  RecoverEnvironmentGlobalRedistribution,
   PlanEnvironmentRule,
   RollbackEnvironmentTarget,
   UpdateEnvironmentTarget,
@@ -98,6 +112,7 @@ const latestInspectionRequests = new Map()
 const scanProgress = ref({})
 const plans = shallowRef([])
 const targets = ref([])
+const ruleScopes = ref([])
 const plannedTargetsAvailable = computed(() => {
   const availableIDs = new Set(targets.value.map(normalizeTargetView).filter((view) => view.capabilities.available).map((view) => view.target.id))
   return plans.value.every((plan) => availableIDs.has((plan.target || plan.Target).id || (plan.target || plan.Target).ID))
@@ -448,8 +463,8 @@ function pickPoolScanRoot() {
 async function refreshTargets() {
   const generation = ++targetReadGeneration
   try {
-    const next = await GetEnvironmentTargets()
-    if (generation === targetReadGeneration) { targets.value = next || []; return true }
+    const [next, scopes] = await Promise.all([GetEnvironmentTargets(), GetEnvironmentRuleScopes()])
+    if (generation === targetReadGeneration) { targets.value = next || []; ruleScopes.value = scopes || []; return true }
   } catch (cause) {
     if (generation === targetReadGeneration) throw cause
   }
@@ -713,6 +728,15 @@ onUnmounted(() => {
       <EnvironmentToolApply v-if="ruleView === 'tools'" :document="document" />
       <div v-else class="target-list-flow">
       <div v-if="targetErrorMessage" class="target-error" role="alert">{{ targetErrorMessage }}</div>
+      <EnvironmentGlobalRedistribution
+        :revision="document.revision"
+        :prepare="PrepareEnvironmentGlobalRedistribution"
+        :apply="ApplyEnvironmentGlobalRedistribution"
+        :load-history="GetEnvironmentGlobalRedistributionHistory"
+        :recover="RecoverEnvironmentGlobalRedistribution"
+        :busy="planning || applying || scanStarting || Boolean(scanID)"
+        @changed="refreshEnvironmentData()"
+      />
       <EnvironmentRuleManager
         :document="document"
         :state="state"
@@ -724,8 +748,13 @@ onUnmounted(() => {
         :model-suggestions="modelSuggestions"
         :targets="targets" :save-target="saveTarget" :preview-rule="previewRule" :rollback="rollbackTarget"
         :inspect-targets="(ids) => InspectEnvironmentTargets({ targetIds: ids })"
+        :rule-scopes="ruleScopes" :inspect-rule-scope="InspectEnvironmentRuleScope" :preview-rule-operation="PreviewEnvironmentRuleOperation"
+        :prepare-rule-reclaim="PrepareEnvironmentRuleReclaim" :apply-rule-reclaim="ApplyEnvironmentRuleReclaim"
+        :prepare-rule-publish="PrepareEnvironmentRulePublish" :apply-rule-publish="ApplyEnvironmentRulePublish"
+        :load-rule-operation-history="GetEnvironmentRuleOperationHistory" :restore-rule-reclaim="RestoreEnvironmentRuleOperation"
         :busy="planning || applying || scanStarting || Boolean(scanID)" :initial-rule-id="initialRuleId"
         @invalidate-preview="clearPreview"
+        @lifecycle-changed="refreshEnvironmentData()"
       />
       </div>
       <EnvironmentDiffPanel v-if="plans.length" modal :setting-fields="document.config.settingFields" :presets="document.config.presets" :plans="plans" :results="applyResults" :applying="applying" :targets-available="plannedTargetsAvailable" @apply="applyDisplayedPlans" @close="clearPreview" @repreview="repreviewStale" />

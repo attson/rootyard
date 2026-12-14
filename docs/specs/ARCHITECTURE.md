@@ -140,6 +140,14 @@ $($GO env GOPATH)/bin/wails generate module
 Frontend imports generated bindings from `frontend/wailsjs/go/main/App` and runtime event helpers from
 `frontend/wailsjs/runtime/runtime`.
 
+Unified rule operations add `GetEnvironmentRuleScopes`, `InspectEnvironmentRuleScope`,
+`PreviewEnvironmentRuleOperation`, prepare/apply methods for rule reclaim and publish, shared operation
+history/restore, and prepare/apply/history/recover methods for global redistribution. The core service
+deduplicates native targets, persists parent state before child writes, requires a durable
+`empty_verified` barrier before global publication, and composes the existing Target/Tool transaction
+engines. Child archives remain authoritative; parent recovery runs in reverse order and refuses native
+state that matches neither the child publication nor the archived original.
+
 Environment scans emit `projectenv:scan-progress` with `{scanId,progress}` and
 `projectenv:scan-complete` with `{scanId,result,error?}`. The Vue workspace does not walk directories,
 invoke Git, or read environment files itself.
@@ -228,7 +236,7 @@ Project-environment files are siblings of the resolved `config.json` path:
 | File | Authority | Contents |
 |------|-----------|----------|
 | `environments.json` | Authoritative | Strict version 3 Setting/Skill Resources, ignored identities, Defaults, Presets, rules, durable Targets |
-| `environment-state.json` | Derived | Version 2 scan records, per-adapter state and retained target apply/rollback history |
+| `environment-state.json` | Derived | Version 2 scan records, per-adapter state, target/tool history, unified rule-operation history and global redistribution batches |
 | `environment-resources/skills/<id>/` | Authoritative artifact | Immutable imported Skill files |
 | `environment-resources/archives/<applyId>/<targetId>/` | Recovery | Native snapshots and manifest; no automatic pruning |
 | `environment-resources/staging/` | Transaction input | Prepared system publication/recovery inputs |
