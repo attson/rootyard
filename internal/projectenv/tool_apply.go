@@ -151,16 +151,20 @@ func (s *Service) ApplyToolPlan(ctx context.Context, plan ToolPlan) (ToolApplyRe
 		if doc.Revision != plan.Revision {
 			return newError(ErrEnvironmentStale, "saved tool configuration changed after preview", "")
 		}
-		request := ToolPlanRequest{RuleID: plan.RuleID, TargetID: plan.TargetID, Tool: plan.Tool}
-		if plan.RuleID == "" {
-			request.PresetID = plan.PresetID
-		}
-		_, presetID, mcpSource, err := savedToolConfigurationWithMCPSource(doc.Config, request)
-		if err != nil {
-			return err
-		}
-		if presetID != plan.PresetID || !reflect.DeepEqual(mcpSource, plan.MCPSource) {
-			return newError(ErrStalePlan, "tool source changed after preview", "")
+		if plan.Purpose != RuleOperationReclaim {
+			request := ToolPlanRequest{RuleID: plan.RuleID, TargetID: plan.TargetID, Tool: plan.Tool}
+			if plan.RuleID == "" {
+				request.PresetID = plan.PresetID
+			}
+			_, presetID, mcpSource, err := savedToolConfigurationWithMCPSource(doc.Config, request)
+			if err != nil {
+				return err
+			}
+			if presetID != plan.PresetID || !reflect.DeepEqual(mcpSource, plan.MCPSource) {
+				return newError(ErrStalePlan, "tool source changed after preview", "")
+			}
+		} else if plan.RuleID != "" || plan.PresetID != "" || len(plan.Environment) != 0 || !reflect.DeepEqual(plan.MCPSource, ResolvedMCPSource{}) {
+			return newError(ErrStalePlan, "invalid MCP reclaim plan", "")
 		}
 		paths, err := s.toolPaths(doc.Config, plan.TargetID, plan.Tool)
 		if err != nil {

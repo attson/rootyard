@@ -365,6 +365,62 @@ func (a *App) InspectEnvironmentTargets(request projectenv.TargetInspectionReque
 	return a.envService.InspectTargets(a.environmentContext(), request)
 }
 
+func (a *App) GetEnvironmentRuleScopes() ([]projectenv.RuleScopeView, error) {
+	return a.envService.ListRuleScopes(a.environmentContext())
+}
+
+func (a *App) InspectEnvironmentRuleScope(request projectenv.RuleScopeInspectRequest) (projectenv.RuleScopeInspectResult, error) {
+	return a.envService.InspectRuleScope(a.environmentContext(), request)
+}
+
+func (a *App) PreviewEnvironmentRuleOperation(request projectenv.RuleOperationPreviewRequest) (projectenv.RuleOperationPreviewPlan, error) {
+	return a.envService.PreviewRuleOperation(a.environmentContext(), request)
+}
+
+func (a *App) PrepareEnvironmentRuleReclaim(request projectenv.RuleOperationPreviewRequest) (projectenv.RuleReclaimPlan, error) {
+	return a.envService.PrepareRuleReclaim(a.environmentContext(), request)
+}
+
+func (a *App) ApplyEnvironmentRuleReclaim(request projectenv.RuleReclaimApplyRequest) (projectenv.RuleReclaimResult, error) {
+	return a.envService.ApplyRuleReclaim(a.environmentContext(), request)
+}
+
+func (a *App) GetEnvironmentRuleOperationHistory(ruleID string) ([]projectenv.RuleReclaimResult, error) {
+	return a.envService.RuleOperationHistory(a.environmentContext(), ruleID)
+}
+
+func (a *App) RestoreEnvironmentRuleReclaim(id string) (projectenv.RuleReclaimResult, error) {
+	return a.envService.RestoreRuleReclaim(a.environmentContext(), id)
+}
+
+func (a *App) PrepareEnvironmentRulePublish(request projectenv.RuleOperationPreviewRequest) (projectenv.RulePublishPlan, error) {
+	return a.envService.PrepareRulePublish(a.environmentContext(), request)
+}
+
+func (a *App) ApplyEnvironmentRulePublish(request projectenv.RulePublishApplyRequest) (projectenv.RuleReclaimResult, error) {
+	return a.envService.ApplyRulePublish(a.environmentContext(), request)
+}
+
+func (a *App) RestoreEnvironmentRuleOperation(id string) (projectenv.RuleReclaimResult, error) {
+	return a.envService.RestoreRuleOperation(a.environmentContext(), id)
+}
+
+func (a *App) PrepareEnvironmentGlobalRedistribution(request projectenv.GlobalRedistributionPrepareRequest) (projectenv.GlobalRedistributionPlan, error) {
+	return a.envService.PrepareGlobalRedistribution(a.environmentContext(), request)
+}
+
+func (a *App) ApplyEnvironmentGlobalRedistribution(request projectenv.GlobalRedistributionApplyRequest) (projectenv.GlobalRedistributionResult, error) {
+	return a.envService.ApplyGlobalRedistribution(a.environmentContext(), request)
+}
+
+func (a *App) GetEnvironmentGlobalRedistributionHistory() ([]projectenv.GlobalRedistributionResult, error) {
+	return a.envService.GlobalRedistributionHistory(a.environmentContext())
+}
+
+func (a *App) RecoverEnvironmentGlobalRedistribution(id string) (projectenv.GlobalRedistributionResult, error) {
+	return a.envService.RecoverGlobalRedistribution(a.environmentContext(), id)
+}
+
 func (a *App) AddEnvironmentTarget(request projectenv.AddTargetRequest) (projectenv.Document, error) {
 	return a.envService.AddTarget(a.environmentContext(), request)
 }

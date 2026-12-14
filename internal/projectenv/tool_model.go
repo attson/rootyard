@@ -44,6 +44,7 @@ type ToolFilePlan struct {
 	AfterContent      string   `json:"afterContent"`
 }
 type ToolPlan struct {
+	Purpose     RuleOperation     `json:"purpose,omitempty"`
 	Environment map[string]string `json:"environment,omitempty"`
 	MCPSource   ResolvedMCPSource `json:"mcpSource"`
 	RuleID      string            `json:"ruleId,omitempty"`

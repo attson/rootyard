@@ -18,12 +18,24 @@ export function AddScanned(arg1) {
   return window['go']['main']['App']['AddScanned'](arg1);
 }
 
+export function ApplyEnvironmentGlobalRedistribution(arg1) {
+  return window['go']['main']['App']['ApplyEnvironmentGlobalRedistribution'](arg1);
+}
+
 export function ApplyEnvironmentPlans(arg1) {
   return window['go']['main']['App']['ApplyEnvironmentPlans'](arg1);
 }
 
 export function ApplyEnvironmentRulePlans(arg1) {
   return window['go']['main']['App']['ApplyEnvironmentRulePlans'](arg1);
+}
+
+export function ApplyEnvironmentRulePublish(arg1) {
+  return window['go']['main']['App']['ApplyEnvironmentRulePublish'](arg1);
+}
+
+export function ApplyEnvironmentRuleReclaim(arg1) {
+  return window['go']['main']['App']['ApplyEnvironmentRuleReclaim'](arg1);
 }
 
 export function ApplyEnvironmentTargetPlans(arg1) {
@@ -150,12 +162,24 @@ export function GetEnvironmentDocument() {
   return window['go']['main']['App']['GetEnvironmentDocument']();
 }
 
+export function GetEnvironmentGlobalRedistributionHistory() {
+  return window['go']['main']['App']['GetEnvironmentGlobalRedistributionHistory']();
+}
+
 export function GetEnvironmentPoolScanRoots() {
   return window['go']['main']['App']['GetEnvironmentPoolScanRoots']();
 }
 
 export function GetEnvironmentPoolScanSources() {
   return window['go']['main']['App']['GetEnvironmentPoolScanSources']();
+}
+
+export function GetEnvironmentRuleOperationHistory(arg1) {
+  return window['go']['main']['App']['GetEnvironmentRuleOperationHistory'](arg1);
+}
+
+export function GetEnvironmentRuleScopes() {
+  return window['go']['main']['App']['GetEnvironmentRuleScopes']();
 }
 
 export function GetEnvironmentSkillDiscoveryPaths() {
@@ -204,6 +228,10 @@ export function IgnoreEnvironmentPoolItem(arg1) {
 
 export function ImportEnvironmentToolMCPServers(arg1) {
   return window['go']['main']['App']['ImportEnvironmentToolMCPServers'](arg1);
+}
+
+export function InspectEnvironmentRuleScope(arg1) {
+  return window['go']['main']['App']['InspectEnvironmentRuleScope'](arg1);
 }
 
 export function InspectEnvironmentTargets(arg1) {
@@ -298,6 +326,22 @@ export function PlanEnvironmentTool(arg1) {
   return window['go']['main']['App']['PlanEnvironmentTool'](arg1);
 }
 
+export function PrepareEnvironmentGlobalRedistribution(arg1) {
+  return window['go']['main']['App']['PrepareEnvironmentGlobalRedistribution'](arg1);
+}
+
+export function PrepareEnvironmentRulePublish(arg1) {
+  return window['go']['main']['App']['PrepareEnvironmentRulePublish'](arg1);
+}
+
+export function PrepareEnvironmentRuleReclaim(arg1) {
+  return window['go']['main']['App']['PrepareEnvironmentRuleReclaim'](arg1);
+}
+
+export function PreviewEnvironmentRuleOperation(arg1) {
+  return window['go']['main']['App']['PreviewEnvironmentRuleOperation'](arg1);
+}
+
 export function ProjectAbsPath(arg1, arg2) {
   return window['go']['main']['App']['ProjectAbsPath'](arg1, arg2);
 }
@@ -328,6 +372,10 @@ export function ReadProjectFile(arg1, arg2) {
 
 export function ReadProjectFileBytes(arg1, arg2, arg3) {
   return window['go']['main']['App']['ReadProjectFileBytes'](arg1, arg2, arg3);
+}
+
+export function RecoverEnvironmentGlobalRedistribution(arg1) {
+  return window['go']['main']['App']['RecoverEnvironmentGlobalRedistribution'](arg1);
 }
 
 export function RemoveContainer(arg1, arg2) {
@@ -376,6 +424,14 @@ export function ResolveEnvironment(arg1) {
 
 export function RestartContainer(arg1) {
   return window['go']['main']['App']['RestartContainer'](arg1);
+}
+
+export function RestoreEnvironmentRuleOperation(arg1) {
+  return window['go']['main']['App']['RestoreEnvironmentRuleOperation'](arg1);
+}
+
+export function RestoreEnvironmentRuleReclaim(arg1) {
+  return window['go']['main']['App']['RestoreEnvironmentRuleReclaim'](arg1);
 }
 
 export function RestoreIgnoredEnvironmentPoolItem(arg1) {

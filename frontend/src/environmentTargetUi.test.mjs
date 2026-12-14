@@ -240,19 +240,6 @@ test('repository status reads actual configuration without planning unapplied ru
  } finally { host.unmount() }
 })
 
-test('rule application preview occupies an independent modal and retains explicit confirmation', async () => {
- const { host } = await workspace()
- try {
-  await previewNotesRule(host)
-  const dialog = host.find((e) => e.props.role === 'dialog' && e.props['aria-modal'] === 'true' && e.props.class.includes('diff-panel'))
-  assert.ok(dialog, 'preview is a modal dialog')
-  assert.equal(button(host, 'Apply changes').props.disabled, true)
-  assert.ok(input(host, 'I reviewed these exact native environment changes'))
-  await click(host, 'Close preview')
-  assert.equal(host.state.plans.length, 0)
- } finally { host.unmount() }
-})
-
 test('preview navigates changed directories and filters unchanged ones without changing the exact application plans', async () => {
   const empty = { ...targetPlan(), id: 'empty', target: { id: 'empty', kind: 'directory', path: '/work/unchanged' }, settingPlans: [], skills: { changes: [] } }
   const first = targetPlan(), second = targetPlan()
@@ -329,58 +316,6 @@ test('user-global preset is edited in directory rules and saving does not apply 
   } finally { host.unmount() }
 })
 
-test('directory rule previews and applies its exact plans without visiting repository status', async () => {
-  const exact = [targetPlan()]; exact[0].target = {id:'z',kind:'directory',path:'/z'}
-  const requests = [], applied = []
-  const { host } = await workspace({
-    PlanEnvironmentRule: async (request) => { requests.push(request); return exact },
-    ApplyEnvironmentRulePlans: async (request) => { applied.push(request); return [{targetId:'z',applyId:'one',status:'success'}] },
-  })
-  try {
-    await click(host, 'Directory Rules')
-    host.find((e) => e.type === 'button' && e.props['data-rule-id'] === 'deep').props.onClick(); await flush()
-    await click(host, 'Preview and apply')
-    assert.equal(requests[0].ruleId, 'deep')
-    assert.equal(host.state.activeView, 'rules')
-    assert.deepEqual(applied, [])
-    input(host, 'I reviewed these exact native environment changes').props['onUpdate:modelValue'](true); await flush()
-    await click(host, 'Apply changes')
-    assert.equal(applied[0].plans, exact)
-    assert.equal(applied[0].ruleId, 'deep')
-  } finally { host.unmount() }
-})
-
-test('changing a rule destination selection invalidates the displayed preview and cannot apply an old plan', async () => {
-  const exact = [targetPlan()]; exact[0].target = { id: 'z', kind: 'directory', path: '/z' }
-  const applied = []
-  const { host } = await workspace({ PlanEnvironmentRule: async () => exact, ApplyEnvironmentRulePlans: async (request) => { applied.push(request); return [] } })
-  try {
-    await click(host, 'Directory Rules')
-    host.find((e) => e.props['data-rule-id'] === 'deep').props.onClick(); await flush()
-    await click(host, 'Preview and apply')
-    assert.equal(host.state.plans, exact)
-    input(host, 'Select /z').props.onChange({ target: { checked: false } }); await flush()
-    assert.equal(host.state.plans.length, 0)
-    assert.equal(button(host, 'Preview and apply').props.disabled, true)
-    await host.state.applyDisplayedPlans(exact)
-    assert.deepEqual(applied, [])
-  } finally { host.unmount() }
-})
-
-test('an unsaved rule edit invalidates preview and requires saving before preparing another plan', async () => {
-  const exact = [targetPlan()]; exact[0].target = { id: 'z', kind: 'directory', path: '/z' }
-  const { host } = await workspace({ PlanEnvironmentRule: async () => exact })
-  try {
-    await click(host, 'Directory Rules')
-    host.find((e) => e.props['data-rule-id'] === 'deep').props.onClick(); await flush()
-    await click(host, 'Preview and apply')
-    host.find((e) => e.type === 'input' && e.props.placeholder === 'Enter a rule name').props['onUpdate:modelValue']('Unsaved name'); await flush()
-    assert.equal(host.state.plans.length, 0)
-    assert.equal(button(host, 'Preview and apply').props.disabled, true)
-    assert.match(host.visibleText(), /Save/)
-  } finally { host.unmount() }
-})
-
 test('application scope locations normalize from JavaScript and Go response casing', () => {
   assert.deepEqual(ui.normalizeTargetView({
     target: { id: 'user', kind: 'user', path: '/agents' },
@@ -426,6 +361,8 @@ async function workspace(overrides = {}) {
   current.config.settingFields = settingFields.builtinSettingFields.map(field => ({ ...field, enabled: true }))
   const wails = {
     GetEnvironmentDocument: async () => current, GetEnvironmentState: async () => ({}), GetEnvironmentTargets: async () => structuredClone(targets),
+    GetEnvironmentRuleScopes: async () => [], GetEnvironmentGlobalRedistributionHistory: async () => [],
+    PrepareEnvironmentGlobalRedistribution: async () => ({}), ApplyEnvironmentGlobalRedistribution: async () => ({}), RecoverEnvironmentGlobalRedistribution: async () => ({}),
     InspectEnvironmentTargets: async ({ targetIds }) => targets.filter((view) => targetIds.includes(view.target.id)).map((view) => ({ targetId: view.target.id, settings: [], skills: [], skillCount: 0, entryTokens: 0, issues: [] })),
     PickEnvironmentTargetDirectory: async () => '/new/ordinary-folder',
     AddEnvironmentTarget: async (request) => { calls.adds.push(request); return current = { ...current, revision: 'rev-2' } },
@@ -442,12 +379,6 @@ async function workspace(overrides = {}) {
   const i18n = createI18n({ legacy: false, locale: 'en', messages: { en, 'zh-CN': zhCN } })
   const host = mountVueComponent(compile('environments/EnvironmentWorkspace.vue', { '../../../wailsjs/go/main/App': wails, '../../../wailsjs/runtime/runtime': { EventsOn() {}, EventsOff() {} } }), { props: {}, i18n })
   await flush(); return { host, calls, i18n }
-}
-
-async function previewNotesRule(host) {
-  await click(host, 'Directory Rules')
-  host.find((e) => e.props['data-rule-id'] === 'notes-rule').props.onClick(); await flush()
-  await click(host, 'Preview and apply')
 }
 
 // Production break: repository-only navigation prevents registering non-Git folders or omits repository metrics.
@@ -518,43 +449,6 @@ test('folder registration requires confirmation and repository details show no u
   } finally { host.unmount() }
 })
 
-// Production break: rebuilding plans before apply loses fingerprints and absent confirmation permits native writes.
-test('apply sends displayed plan object identity and payload unchanged after confirmation; stale retains preview', async () => {
-  const exact = [targetPlan()], snapshot = structuredClone(exact)
-  const { host, calls } = await workspace({ PlanEnvironmentTargets: async (request) => { calls.plans.push(request); return exact } })
-  try {
-    await previewNotesRule(host)
-    assert.deepEqual(calls.plans, [{ targetIds: ['notes'] }])
-    assert.match(host.visibleText(), /Settings/); assert.match(host.visibleText(), /Skills/)
-    for (const operation of ['Add link', 'Replace link', 'Archive entry']) assert.match(host.visibleText(), new RegExp(operation))
-    assert.equal(button(host, 'Apply changes').props.disabled, true); assert.deepEqual(calls.applies, [])
-    const review = input(host, 'I reviewed these exact native environment changes'); review.props['onUpdate:modelValue'](true); await flush()
-    await click(host, 'Apply changes')
-    assert.equal(calls.applies[0], exact); assert.equal(calls.applies[0][0], exact[0]); assert.deepEqual(exact, snapshot)
-    assert.equal(calls.plans.length, 1); assert.match(host.visibleText(), /Stale/); assert.match(host.visibleText(), /Review/)
-    assert.equal(button(host, 'Apply changes').props.disabled, true)
-    await click(host, 'Re-preview stale directories'); assert.equal(calls.plans.length, 2)
-    assert.equal(button(host, 'Apply changes').props.disabled, true)
-  } finally { host.unmount() }
-})
-
-// Production break: blocked/unavailable targets can apply, or system authorization is suppressed/bypassed.
-test('blocked and unavailable targets cannot apply and system authorization remains a visible backend issue', async () => {
-  const plan = targetPlan(); plan.target = { id: 'system', kind: 'system', path: '/system/skills' }; plan.authorizationRequired = true
-  const { host, calls } = await workspace({ PlanEnvironmentRule: async () => [plan], ApplyEnvironmentRulePlans: async ({plans}) => { calls.applies.push(plans); return [{ targetId: 'system', status: 'blocked', issues: [{ code: 'authorization_required', message: 'System authorization required', blocking: true }] }] } })
-  try {
-    await click(host, 'Repository Status')
-    assert.equal(Boolean(button(host, 'View details for Gone').props.disabled), false)
-    await click(host, 'Directory Rules'); await click(host, 'System rule'); await click(host, 'Preview and apply'); assert.match(host.visibleText(), /System authorization required/)
-    input(host, 'I reviewed these exact native environment changes').props['onUpdate:modelValue'](true); await flush(); await click(host, 'Apply changes')
-    assert.equal(calls.applies.length, 1); assert.match(host.visibleText(), /authorization_required/)
-    await click(host, 'Close preview')
-    plan.blockers = [{ code: 'target_unavailable', message: 'Missing target', blocking: true }]
-    await click(host, 'Preview and apply'); input(host, 'I reviewed these exact native environment changes').props['onUpdate:modelValue'](true); await flush()
-    assert.equal(button(host, 'Apply changes').props.disabled, true)
-  } finally { host.unmount() }
-})
-
 // Production break: history rollback executes on row click without a fresh explicit confirmation.
 test('history rollback and target removal require explicit confirmation and history shows rollback result', async () => {
   const { host, calls } = await workspace()
@@ -592,23 +486,6 @@ test('history preserves failed rollback details and reports native compensation'
     await click(host, 'Repository Status'); await click(host, 'View details for Notes'); await click(host, 'Application history'); await click(host, 'Rollback apply-old'); await click(host, 'Confirm rollback')
     const history = host.find((e) => e.type === 'section' && e.props['aria-label'] === 'History')
     assert.match(text(history), /Failed/); assert.match(text(history), /Environment transaction failed/); assert.match(text(history), /Native write failed: permission denied/); assert.match(text(history), /Rolled back/)
-  } finally { host.unmount() }
-})
-
-// Production break: a failed re-preview clears the current diff/results or replaces the whole workspace with an error.
-test('failed stale re-preview retains exact plans, results and usable localized controls', async () => {
-  let attempts = 0
-  const { host, i18n } = await workspace({ PlanEnvironmentTargets: async () => { if (++attempts > 1) throw { code: 'environment_stale' }; return [targetPlan()] } })
-  try {
-    await previewNotesRule(host)
-    input(host, 'I reviewed these exact native environment changes').props['onUpdate:modelValue'](true); await flush(); await click(host, 'Apply changes')
-    const displayed = host.state.plans
-    await click(host, 'Re-preview stale directories')
-    assert.equal(host.state.plans, displayed); assert.match(host.visibleText(), /Configuration changed/)
-    assert.match(host.visibleText(), /Archive entry/); assert.match(host.visibleText(), /Stale/)
-    i18n.global.locale.value = 'zh-CN'; await flush()
-    assert.match(host.visibleText(), /配置已更改/); assert.ok(button(host, '重新预览已过期的目录'))
-    assert.equal(button(host, '应用更改').props.disabled, true)
   } finally { host.unmount() }
 })
 
@@ -679,37 +556,6 @@ test('superseded rescan cannot restore a binding after an authoritative unbind r
       { revision: 'rev-unbound', id: 'notes', name: 'Renamed', presetId: '' },
     ])
   } finally { resolveOldRead(oldViews); host.unmount() }
-})
-
-// Production break: a target that becomes unavailable after preview remains eligible through the button or direct apply handler.
-test('current availability disables Apply without replacing displayed plans and re-availability permits the same plans', async () => {
-  let currentViews = structuredClone(targets), planCalls = 0
-  const exact = [targetPlan(), { ...targetPlan(), id: 'plan-z', target: { id: 'z', kind: 'directory', path: '/z' } }]
-  const snapshot = structuredClone(exact)
-  const { host, calls } = await workspace({
-    GetEnvironmentTargets: async () => structuredClone(currentViews),
-    PlanEnvironmentTargets: async () => { planCalls++; return exact },
-  })
-  try {
-    await previewNotesRule(host)
-    input(host, 'I reviewed these exact native environment changes').props['onUpdate:modelValue'](true); await flush()
-    assert.equal(button(host, 'Apply changes').props.disabled, false)
-    currentViews.find((view) => view.target.id === 'z').capabilities.available = false
-    await host.state.inspectRepositories(); await flush()
-    assert.equal(host.state.targets.find((view) => view.target.id === 'z').capabilities.available, false)
-    assert.equal(button(host, 'Apply changes').props.disabled, true)
-    assert.ok(input(host, 'I reviewed these exact native environment changes'))
-    assert.equal(host.state.plans, exact); assert.deepEqual(exact, snapshot)
-    await host.state.applyDisplayedPlans(exact); await flush()
-    assert.equal(calls.applies.length, 0)
-    currentViews.find((view) => view.target.id === 'z').capabilities.available = true
-    await host.state.inspectRepositories(); await flush()
-    assert.equal(button(host, 'Apply changes').props.disabled, false)
-    await click(host, 'Apply changes')
-    assert.equal(calls.applies.length, 1); assert.equal(calls.applies[0], exact)
-    assert.equal(calls.applies[0][0], exact[0]); assert.equal(calls.applies[0][1], exact[1])
-    assert.deepEqual(exact, snapshot); assert.equal(planCalls, 1)
-  } finally { host.unmount() }
 })
 
 // Production break: request sequencing only at refresh time still lets a pre-mutation read publish while the write is pending.
@@ -1004,7 +850,11 @@ test('user rule edits independent per-client MCP sources without materializing i
     document, state: {}, targets: document.config.targets.map((target) => ({ target, locations: [] })),
     saveDefaults: async () => document, saveRule: async () => document, deleteRule: async () => {},
     pickDirectory: async () => '', scanRule: async () => {}, saveTarget: async (draft) => { calls.push(JSON.parse(JSON.stringify(draft))) },
-    previewRule: async () => [], rollback: async () => {},
+    previewRule: async () => [], rollback: async () => {}, inspectRuleScope: async () => ({ targets: [] }), previewRuleOperation: async () => ({}),
+    ruleScopes: [
+      { id: 'target_user', kind: 'user', targets: [{ id: 'target_user', path: '/home/skills' }], capabilities: [] },
+      { id: 'target_system', kind: 'system', targets: [{ id: 'target_system', path: '/system/skills' }], capabilities: [] },
+    ],
   }, i18n: createI18n({ legacy: false, locale: 'en', messages: { en } }) })
   try {
     await click(host, 'Claude Code')
@@ -1020,8 +870,8 @@ test('user rule edits independent per-client MCP sources without materializing i
     assert.deepEqual(calls[0].tools.claude, { settings: { model: 'opus' }, mcpServerIds: ['metrics'] })
 
     await click(host, 'Codex')
-    assert.ok(button(host, 'Preview changes'))
-    assert.equal(button(host, 'Preview and apply'), undefined, 'Codex shows one application surface')
+    assert.ok(button(host, 'Preview publish'))
+    assert.equal(button(host, 'Preview changes'), undefined, 'client-only publication was replaced by the shared lifecycle')
     await click(host, 'Not managed')
     await click(host, 'Save')
     assert.deepEqual(calls[1].mcpSources, {
@@ -1031,7 +881,7 @@ test('user rule edits independent per-client MCP sources without materializing i
     assert.deepEqual(calls[1].tools, calls[0].tools)
 
     await click(host, 'Skills')
-    assert.ok(button(host, 'Preview and apply'), 'the whole-rule application remains available outside client tabs')
+    assert.ok(button(host, 'Preview publish'), 'the shared rule lifecycle remains available outside client tabs')
     assert.equal(historyTools.includes('git') || historyTools.includes('skills'), false, 'hidden non-client tabs do not load tool history')
 
     await click(host, 'System rule')
@@ -1099,6 +949,8 @@ test('user MCP source save adopts backend-cleared legacy IDs and becomes preview
     document: initial, state: {}, targets: initial.config.targets.map(target => ({ target, locations: [] })),
     saveDefaults: async () => initial, saveRule: async () => initial, deleteRule: async () => {},
     pickDirectory: async () => '', scanRule: async () => {}, saveTarget,
+    inspectRuleScope: async () => ({ targets: [] }), previewRuleOperation: async () => ({}),
+    ruleScopes: [{ id: 'target_user', kind: 'user', targets: [{ id: 'target_user', path: '/home/skills' }], capabilities: [] }],
   }, i18n: createI18n({ legacy: false, locale: 'en', messages: { en } }) })
   try {
     await click(host, 'Claude Code')
@@ -1106,7 +958,7 @@ test('user MCP source save adopts backend-cleared legacy IDs and becomes preview
     await click(host, 'Save')
     assert.deepEqual(host.state.draft.tools.claude, { settings: { model: 'opus' }, mcpServerIds: [] })
     assert.equal(host.state.dirty, false)
-    assert.equal(Boolean(button(host, 'Preview changes').props.disabled), false)
+    assert.equal(Boolean(button(host, 'Preview publish').props.disabled), false)
   } finally { host.unmount() }
 })
 

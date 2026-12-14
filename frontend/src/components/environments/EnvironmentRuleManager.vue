@@ -6,12 +6,11 @@ import AppButton from '../ui/AppButton.vue'
 import AppIcon from '../ui/AppIcon.vue'
 import CodexEnvironmentFieldEditor from './CodexEnvironmentFieldEditor.vue'
 import EnvironmentFieldEditor from './EnvironmentFieldEditor.vue'
-import EnvironmentRuleApplication from './EnvironmentRuleApplication.vue'
 import EnvironmentCurrentConfiguration from './EnvironmentCurrentConfiguration.vue'
 import EnvironmentPresetSkills from './EnvironmentPresetSkills.vue'
 import EnvironmentMCPSourceEditor from './EnvironmentMCPSourceEditor.vue'
 import EnvironmentToolPresetEditor from './EnvironmentToolPresetEditor.vue'
-import EnvironmentToolApply from './EnvironmentToolApply.vue'
+import EnvironmentRuleLifecycle from './EnvironmentRuleLifecycle.vue'
 import { toolNames, toolEnvironmentText } from '../../toolPresetUi.js'
 import { ClipboardSetText } from '../../../wailsjs/runtime/runtime'
 import { environmentIssueMessage, isEnvironmentStaleError, mergeCodexFields, nativeRuleFieldObservations, normalizeTargetView, ruleInheritedFields, ruleNavigationEntries, validateDefaultsDraft, validateRuleDraft } from '../../projectEnvironmentUi.js'
@@ -33,10 +32,19 @@ const props = defineProps({
   previewRule: { type: Function, default: null },
   rollback: { type: Function, default: null },
   inspectTargets: { type: Function, default: null },
+  ruleScopes: { type: Array, default: () => [] },
+  inspectRuleScope: { type: Function, default: null },
+  previewRuleOperation: { type: Function, default: null },
+  prepareRuleReclaim: { type: Function, default: null },
+  applyRuleReclaim: { type: Function, default: null },
+  prepareRulePublish: { type: Function, default: null },
+  applyRulePublish: { type: Function, default: null },
+  loadRuleOperationHistory: { type: Function, default: null },
+  restoreRuleReclaim: { type: Function, default: null },
   busy: Boolean,
   initialRuleId: { type: String, default: '' },
 })
-const emit = defineEmits(['invalidate-preview'])
+const emit = defineEmits(['invalidate-preview', 'lifecycle-changed'])
 
 const selectedID = ref('target_user')
 const draft = ref(null)
@@ -57,6 +65,7 @@ async function copyConnectionEnv(environment) {
 }
 const rules = computed(() => props.document.config.rules || [])
 const navigationRows = computed(() => ruleNavigationEntries(props.document, props.targets))
+const selectedScope = computed(() => props.ruleScopes.find((scope) => (scope.id || scope.ID) === selectedID.value) || null)
 function selectEntry(entry) {
   confirmDelete.value = false
   if (entry.kind === 'defaults') selectDefaults()
@@ -337,6 +346,16 @@ watch([nativeInspectionKey, () => props.state], readNativeConfiguration, { immed
       <div v-if="conflict" class="conflict-banner">{{ t('environments.conflict') }}</div>
       <div v-else-if="message || saveSucceeded" class="rule-message">{{ saveSucceeded ? t('environments.saved') : message }}</div>
 
+      <EnvironmentRuleLifecycle
+        v-if="draft.id && selectedScope && inspectRuleScope && previewRuleOperation"
+        :scope="selectedScope" :revision="document.revision" :dirty="dirty" :busy="busy || saving"
+        :inspect="inspectRuleScope" :preview="previewRuleOperation"
+        :prepare-reclaim="prepareRuleReclaim" :apply-reclaim="applyRuleReclaim"
+        :prepare-publish="prepareRulePublish" :apply-publish="applyRulePublish"
+        :load-history="loadRuleOperationHistory" :restore-reclaim="restoreRuleReclaim"
+        @changed="$emit('lifecycle-changed', $event)"
+      />
+
       <div v-if="isBuiltin" class="builtin-locations">
         <p>{{ t(builtinKind === 'system' ? 'environments.rules.systemNativeHint' : 'environments.rules.userNativeHint') }}</p>
         <details v-if="builtin?.locations?.length"><summary>{{ t('environments.rules.nativeLocations') }}</summary><label v-for="location in builtin?.locations || []" :key="location.path"><span>{{ t(location.provider ? `environments.fields.${location.provider}` : location.role === 'discovery' ? 'environments.targets.discoveryLocation' : 'environments.targets.primaryLocation') }}</span><input class="path-input" readonly :value="location.path" :title="location.path" :aria-label="t(location.provider ? `environments.fields.${location.provider}` : location.role === 'discovery' ? 'environments.targets.discoveryLocation' : 'environments.targets.primaryLocation')"></label></details>
@@ -424,9 +443,7 @@ watch([nativeInspectionKey, () => props.state], readNativeConfiguration, { immed
         <EnvironmentToolPresetEditor :setting-fields="document.config.settingFields" :key="`${selectedID}:${draft.presetId || ''}:${document.revision}`" :model-value="effectiveTools" :fixed-tool="connectionField ? fieldTab : 'claude'" :show-mcp="toolField && !isUserBuiltin" launch-env-enabled connection-action-label="copyEnvironment" :servers="document.config.resources?.mcpServers || []" :pool-items="document.config.pool?.items || document.config.resources?.settings || []" @update:model-value="updateTools" @validity="toolValid = $event" @connection-env="copyConnectionEnv" />
         <EnvironmentMCPSourceEditor v-if="isUserBuiltin && connectionField" :key="`${selectedID}:${fieldTab}`" :mode="mcpSourceMode" :resource-ids="mcpSourceIDs" :inherited-ids="inheritedMCPIDs" :legacy-ids="legacyMCPIDs" :servers="document.config.resources?.mcpServers || []" :preset-name="selectedPreset?.name || ''" @mode="setMCPSourceMode" @update:resource-ids="updateCustomMCP" />
         <p v-if="connectionMessage" class="rule-message" role="status">{{ connectionMessage }}</p>
-        <EnvironmentToolApply v-if="connectionField && (toolField || isUserBuiltin) && draft.id" :key="`${selectedID}:${fieldTab}`" :document="document" :rule-id="selectedID" :fixed-tool="fieldTab" :disabled="dirty || !toolValid || busy || saving" />
       </div>
-      <EnvironmentRuleApplication v-if="!connectionField && previewRule && rollback && draft.id" :key="selectedID" :rule-id="selectedID" :document="document" :state="state" :targets="targets" :dirty="dirty" :busy="busy || saving" :preview="previewRule" :rollback="rollback" @selection-change="$emit('invalidate-preview')" />
     </div>
   </section>
 </template>

@@ -16,9 +16,15 @@ export function AddProject(arg1:string):Promise<store.Project>;
 
 export function AddScanned(arg1:Array<store.Project>):Promise<void>;
 
+export function ApplyEnvironmentGlobalRedistribution(arg1:projectenv.GlobalRedistributionApplyRequest):Promise<projectenv.GlobalRedistributionResult>;
+
 export function ApplyEnvironmentPlans(arg1:Array<projectenv.ChangePlan>):Promise<Array<projectenv.ApplyResult>>;
 
 export function ApplyEnvironmentRulePlans(arg1:projectenv.RuleApplyRequest):Promise<Array<projectenv.TargetApplyResult>>;
+
+export function ApplyEnvironmentRulePublish(arg1:projectenv.RulePublishApplyRequest):Promise<projectenv.RuleReclaimResult>;
+
+export function ApplyEnvironmentRuleReclaim(arg1:projectenv.RuleReclaimApplyRequest):Promise<projectenv.RuleReclaimResult>;
 
 export function ApplyEnvironmentTargetPlans(arg1:Array<projectenv.TargetPlan>):Promise<Array<projectenv.TargetApplyResult>>;
 
@@ -82,9 +88,15 @@ export function GetAppSettings():Promise<main.AppSettings>;
 
 export function GetEnvironmentDocument():Promise<projectenv.Document>;
 
+export function GetEnvironmentGlobalRedistributionHistory():Promise<Array<projectenv.GlobalRedistributionResult>>;
+
 export function GetEnvironmentPoolScanRoots():Promise<Array<main.EnvironmentPoolScanRoot>>;
 
 export function GetEnvironmentPoolScanSources():Promise<Array<string>>;
+
+export function GetEnvironmentRuleOperationHistory(arg1:string):Promise<Array<projectenv.RuleReclaimResult>>;
+
+export function GetEnvironmentRuleScopes():Promise<Array<projectenv.RuleScopeView>>;
 
 export function GetEnvironmentSkillDiscoveryPaths():Promise<projectenv.SkillDiscoveryPathsView>;
 
@@ -109,6 +121,8 @@ export function GetWorkspaces():Promise<Array<string>>;
 export function IgnoreEnvironmentPoolItem(arg1:projectenv.IgnorePoolItemRequest):Promise<projectenv.Document>;
 
 export function ImportEnvironmentToolMCPServers(arg1:projectenv.ImportToolMCPServersRequest):Promise<projectenv.Document>;
+
+export function InspectEnvironmentRuleScope(arg1:projectenv.RuleScopeInspectRequest):Promise<projectenv.RuleScopeInspectResult>;
 
 export function InspectEnvironmentTargets(arg1:projectenv.TargetInspectionRequest):Promise<Array<projectenv.TargetInspection>>;
 
@@ -156,6 +170,14 @@ export function PlanEnvironmentTargets(arg1:projectenv.TargetPlanRequest):Promis
 
 export function PlanEnvironmentTool(arg1:projectenv.ToolPlanRequest):Promise<projectenv.ToolPlan>;
 
+export function PrepareEnvironmentGlobalRedistribution(arg1:projectenv.GlobalRedistributionPrepareRequest):Promise<projectenv.GlobalRedistributionPlan>;
+
+export function PrepareEnvironmentRulePublish(arg1:projectenv.RuleOperationPreviewRequest):Promise<projectenv.RulePublishPlan>;
+
+export function PrepareEnvironmentRuleReclaim(arg1:projectenv.RuleOperationPreviewRequest):Promise<projectenv.RuleReclaimPlan>;
+
+export function PreviewEnvironmentRuleOperation(arg1:projectenv.RuleOperationPreviewRequest):Promise<projectenv.RuleOperationPreviewPlan>;
+
 export function ProjectAbsPath(arg1:string,arg2:string):Promise<string>;
 
 export function ProjectAssetURL(arg1:string,arg2:string):Promise<string>;
@@ -171,6 +193,8 @@ export function ReadEnvironmentSkillFile(arg1:main.EnvironmentSkillFileRequest):
 export function ReadProjectFile(arg1:string,arg2:string):Promise<filetree.FileContent>;
 
 export function ReadProjectFileBytes(arg1:string,arg2:string,arg3:number):Promise<filetree.FileBytes>;
+
+export function RecoverEnvironmentGlobalRedistribution(arg1:string):Promise<projectenv.GlobalRedistributionResult>;
 
 export function RemoveContainer(arg1:string,arg2:boolean):Promise<void>;
 
@@ -195,6 +219,10 @@ export function ResetProjects():Promise<void>;
 export function ResolveEnvironment(arg1:projectenv.ResolveRequest):Promise<projectenv.ResolvedEnvironment>;
 
 export function RestartContainer(arg1:string):Promise<void>;
+
+export function RestoreEnvironmentRuleOperation(arg1:string):Promise<projectenv.RuleReclaimResult>;
+
+export function RestoreEnvironmentRuleReclaim(arg1:string):Promise<projectenv.RuleReclaimResult>;
 
 export function RestoreIgnoredEnvironmentPoolItem(arg1:projectenv.RestoreIgnoredPoolItemRequest):Promise<projectenv.Document>;
 

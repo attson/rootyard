@@ -32,6 +32,8 @@ Codex intent. Docker, files, logs, groups, environments, and updates remain in o
 | Environment Preset | `projectenv.Preset` | Named, reusable Git and Codex field intents independent of filesystem paths | `internal/projectenv/model.go` |
 | Directory Rule | `projectenv.Rule` | Canonical directory path, match/discovery scope, optional preset, and inline overrides | `internal/projectenv/model.go` |
 | Application Scope | `projectenv.ManagedTarget` | Durable user-global, system-global, or directory location where one Preset can take effect | `internal/projectenv/model.go` |
+| Rule Scope | `projectenv.RuleScopeView` | Common operational view of a protected native rule, Global Defaults, or Directory Rule and its exact targets/capabilities | `internal/projectenv/rule_scope.go` |
+| Global Redistribution | `projectenv.GlobalRedistributionResult` | Durable batch that reclaims all selected native configuration, proves the empty barrier, then republishes current effective rules | `internal/projectenv/global_redistribution.go` |
 | Resolved Environment | `projectenv.ResolvedEnvironment` | Effective field intents and source provenance for one repository path | `internal/projectenv/model.go` |
 | Change Plan | `projectenv.ChangePlan` | Immutable, fingerprint-bound preview of native adapter operations for one canonical target | `internal/projectenv/adapter.go` |
 
@@ -291,7 +293,9 @@ An **Application Scope** is a durable user-global, system-global, or directory d
 compatibility type remains `ManagedTarget`, and `target_user` plus `target_system` always exist with fixed
 IDs. Built-in scopes cannot be removed or renamed. User-level Skill discovery reads both
 `~/.agents/skills` and `~/.codex/skills`: the former is the primary publication location, while the latter
-is a discovery-only source and is not modified by apply/rollback. System Skills use `/etc/codex/skills`
+is a discovery-only source during ordinary publication and rollback. The explicit rule-reclaim lifecycle
+is the exception: it imports and clears every configured user Skill source, including additional discovery
+paths, so a verified user-scope reclaim leaves no unmanaged native Skill copy behind. System Skills use `/etc/codex/skills`
 (Windows: ProgramData/Codex/skills). Directory scopes have opaque IDs and canonical paths, need not be Git
 repositories, and survive missing folders. Directories support local Codex plus Skills; Git is available
 only for a valid repository. Built-in user and system scopes are protected native rules: both bind a Preset
@@ -351,6 +355,23 @@ A **Directory Rule** owns one canonical path; it can match that path alone or de
 It can select a Preset and override Setting fields inline. `AutoDiscover` authorizes discovery only.
 Legacy setting resolution expands references, applies defaults, matching rules shallowest-to-deepest,
 and request-scoped session fields. Manual scope binding bypasses these inherited layers.
+
+A **Rule Scope** is the common lifecycle boundary for the protected user/system rules, populated Global
+Defaults and each Directory Rule. It resolves exact Target IDs and native locations and reports Settings,
+Skills and MCP inspect/reclaim/publish capabilities. Rule kind changes authorization and supported
+resources only; it does not select a different lifecycle implementation. Reclaim imports safe native
+configuration into Resources before physical clearing, including every configured user Skill source.
+Publish consumes a one-shot fingerprint-bound authorization. Both retain parent operation history plus
+authoritative Target/Tool child history and support reverse-order restore without overwriting outside edits.
+
+A **Global Redistribution** is a durable orchestration batch over all deduplicated Application Scopes. It
+reclaims each native location once, persists and verifies a global empty-state barrier, recomputes current
+effective configuration using Defaults → shallow rule → deep rule → explicit Target priority, then
+publishes. Whole-client tool resolution uses the last effective configured layer, with explicit Target
+configuration taking precedence. Any failure restores publication children before reclaim children; an
+unresolved external-edit guard leaves the batch `recovery_required` while imported Resource copies remain.
+`environment-state.json.ruleOperations` and `.globalRedistributions` are derived durable coordination
+records; Target/Tool archives and histories remain the recovery authority.
 
 A resource scan imports supported Settings/Skills/MCP and registers discovered repositories and safe
 native-configuration directories as durable ManagedTargets in the same revision-checked publication.

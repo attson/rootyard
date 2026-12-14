@@ -367,6 +367,33 @@ survives restart. Explicit rollback revalidates allowed paths, archives and curr
 later external changes block restoration. It restores original files, removes originally absent files,
 and removes only recorded empty parent directories. Symlinks and special paths are rejected.
 
+## Unified rule lifecycle and global redistribution
+
+Protected user/system rules, populated Global Defaults and custom Directory Rules share one `RuleScope`
+contract. The contract exposes resolved targets, native locations, authorization requirements and
+per-resource inspect/reclaim/publish capabilities; unsupported combinations are explicit capability
+reasons, not separate rule-only implementations. The Directory Rules UI therefore offers the same
+inspect, reclaim, publish, history and restore lifecycle for every rule kind. A dirty rule draft or changed
+target selection invalidates its preview and one-shot authorization.
+
+Reclaim first discovers Settings, Skills and MCP from the exact scope, imports safe values into the
+resource pool, archives native bytes, then physically clears the owned native locations. User reclaim
+covers Settings, all configured user Skill sources and all three clients' MCP files. Publication resolves
+the saved rule/Preset sources again and applies only the fingerprint-bound preview. Both operations write
+durable parent history before native publication, retain the Target/Tool child histories as recovery
+authority, and restore children in reverse order. Automatic recovery accepts a child's published state or
+an already compensated original state; a third-party native edit produces `recovery_required` and is not
+overwritten. Imported pool copies remain available even when native recovery is required.
+
+Global redistribution deduplicates every user, system and directory target/native location, imports and
+reclaims each location once, and replans after each write so linked Git worktrees sharing a common config
+cannot duplicate a mutation. It persists the phase sequence `importing → reclaiming → empty_verified →
+publishing → verified`. Publication cannot begin until a fresh reclaim plan proves every selected native
+location empty and the `empty_verified` phase is durable. It then recomputes effective Settings, Skills and
+whole-client tool sources from the current Defaults/rule/target priority and publishes the resulting exact
+plans. Failure restores publish children to the empty state first, then reclaim children to the pre-batch
+state; restart recovery uses the retained child histories and is idempotent.
+
 ## Verification
 
 Focused Go tests exercise revision/reference safety, official-format fixtures, preservation, forged

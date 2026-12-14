@@ -265,10 +265,18 @@ func mergeToolTOMLPolicy(data []byte, servers []MCPServer, policy MCPPolicy) ([]
 		if err != nil {
 			return nil, err
 		}
-		if len(out) > 0 && out[len(out)-1] != '\n' {
-			out = append(out, '\n')
+		// A named server table creates its parent implicitly. Emitting the
+		// marshaler's empty parent header makes a later exact replan redefine
+		// [mcp_servers], which TOML correctly rejects as a duplicate table.
+		encoded = bytes.Replace(encoded, []byte("[mcp_servers]\n"), nil, 1)
+		if len(out) > 0 {
+			if out[len(out)-1] != '\n' {
+				out = append(out, '\n')
+			}
+			if !bytes.HasSuffix(out, []byte("\n\n")) {
+				out = append(out, '\n')
+			}
 		}
-		out = append(out, '\n')
 		out = append(out, encoded...)
 	}
 	var verified map[string]any

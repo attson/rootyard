@@ -10,10 +10,12 @@ import (
 )
 
 type StateDocument struct {
-	ApplicationBatches []ApplicationBatch `json:"applicationBatches,omitempty"`
-	Version            int                `json:"version"`
-	RuleScans          []RuleScanState    `json:"ruleScans"`
-	Repositories       []RepositoryRecord `json:"repositories"`
+	ApplicationBatches    []ApplicationBatch           `json:"applicationBatches,omitempty"`
+	RuleOperations        []RuleReclaimResult          `json:"ruleOperations,omitempty"`
+	GlobalRedistributions []GlobalRedistributionResult `json:"globalRedistributions,omitempty"`
+	Version               int                          `json:"version"`
+	RuleScans             []RuleScanState              `json:"ruleScans"`
+	Repositories          []RepositoryRecord           `json:"repositories"`
 	// Wails v2's default map-of-slices converter constructs Array(history),
 	// which adds a nesting level. Keep the JSON shape and generate element-wise
 	// result conversion through Wails' supported field tags instead.
@@ -154,6 +156,12 @@ func emptyState() StateDocument {
 }
 
 func normalizeStateCollections(state *StateDocument) {
+	if state.GlobalRedistributions == nil {
+		state.GlobalRedistributions = []GlobalRedistributionResult{}
+	}
+	if state.RuleOperations == nil {
+		state.RuleOperations = []RuleReclaimResult{}
+	}
 	if state.TargetHistory == nil {
 		state.TargetHistory = map[string][]TargetApplyResult{}
 	}

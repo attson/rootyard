@@ -58,6 +58,29 @@ test('rule inherited fields expand pool references and apply defaults, selected 
   assert.equal(resourceUi.ruleInheritedFields(document, { presetId: '' }, false).git['user.name'], undefined)
 })
 
+test('normalizes one lifecycle contract for built-in and directory rule previews', () => {
+  const scope = resourceUi.normalizeRuleScope({
+    ID: 'company', Kind: 'directory', Name: 'Company', Targets: [{ ID: 'target-one', Kind: 'directory', Path: '/work/one', Available: true }],
+    Capabilities: [
+      { ResourceKind: 'settings', Inspect: true, Reclaim: true, Publish: true },
+      { ResourceKind: 'skills', Inspect: true, Reclaim: true, Publish: true },
+      { ResourceKind: 'mcp', Inspect: true, Reclaim: true, Publish: true },
+    ],
+  })
+  assert.deepEqual(scope.capabilities.map((item) => item.resourceKind), ['settings', 'skills', 'mcp'])
+  assert.equal(scope.targets[0].available, true)
+  const plan = resourceUi.normalizeRuleOperationPreview({
+    Operation: 'reclaim', Scope: scope, Executable: false, Fingerprint: 'preview',
+    Targets: [{ TargetID: 'target-one', AuthorizationRequired: true, Resources: [
+      { ResourceKind: 'settings', Supported: true, CurrentCount: 2, ChangeCount: 2, Items: [] },
+      { ResourceKind: 'skills', Supported: true, CurrentCount: 1, ChangeCount: 1, Items: [], Blockers: [{ Code: 'blocked' }] },
+      { ResourceKind: 'mcp', Supported: false, Reason: 'unsupported', Items: [] },
+    ] }],
+  })
+  assert.equal(plan.executable, false)
+  assert.deepEqual(resourceUi.ruleOperationPreviewSummary(plan), { targets: 1, resources: 2, changes: 3, blockers: 1, authorizationRequired: true })
+})
+
 test('header change counts remove applied scopes while retaining failed and stale scopes', () => {
   const plans = ['applied', 'failed', 'stale'].map((id) => ({ target: { id }, settingPlans: [{ changes: [{ operation: 'set' }, { operation: 'unchanged' }] }] }))
   assert.equal(resourceUi.environmentResourceSummary({}, plans).changes, 3)

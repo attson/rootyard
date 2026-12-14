@@ -109,6 +109,10 @@ type Service struct {
 
 	toolMu              sync.Mutex
 	toolPlans           map[string]string
+	reclaimMu           sync.Mutex
+	reclaimPlans        map[string]preparedRuleReclaim
+	publishPlans        map[string]preparedRulePublish
+	globalPlans         map[string]preparedGlobalRedistribution
 	pendingCandidatesMu sync.Mutex
 	pendingCandidates   map[string]PendingTargetCandidate
 }
