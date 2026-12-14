@@ -742,3 +742,44 @@ test('mock native rules preview Git and Codex overrides through the same rule wo
   assert.equal(plans[0].settingPlans[1].desired.model.value,'demo-model')
  }
 })
+
+test('mock rule lifecycle exposes shared capabilities and consumes exact authorizations once', async () => {
+  const document = await mock.GetEnvironmentDocument()
+  const scopes = await mock.GetEnvironmentRuleScopes()
+  const user = scopes.find((scope) => scope.id === 'target_user')
+  const system = scopes.find((scope) => scope.id === 'target_system')
+  assert.ok(user?.capabilities.every((capability) => capability.inspect && capability.reclaim && capability.publish))
+  assert.deepEqual(system.capabilities.find((capability) => capability.resourceKind === 'mcp'), {
+    resourceKind: 'mcp', inspect: false, reclaim: false, publish: false,
+    reason: 'System MCP locations are not supported',
+  })
+
+  const plan = await mock.PrepareEnvironmentRuleReclaim({
+    ruleId: user.id, operation: 'reclaim', targetIds: ['target_user'], revision: document.revision,
+  })
+  assert.equal(plan.preview.executable, true)
+  assert.ok(plan.authorizationId)
+  const result = await mock.ApplyEnvironmentRuleReclaim({ authorizationId: plan.authorizationId, fingerprint: plan.fingerprint })
+  assert.equal(result.status, 'success')
+  assert.equal(result.imported.settingIds.length, 2)
+  await assert.rejects(mock.ApplyEnvironmentRuleReclaim({ authorizationId: plan.authorizationId, fingerprint: plan.fingerprint }), /stale_plan/)
+
+  const history = await mock.GetEnvironmentRuleOperationHistory(user.id)
+  assert.equal(history[0].id, result.id)
+  history[0].status = 'changed'
+  assert.equal((await mock.GetEnvironmentRuleOperationHistory(user.id))[0].status, 'success')
+})
+
+test('mock global redistribution retains history and supports explicit recovery', async () => {
+  const document = await mock.GetEnvironmentDocument()
+  const plan = await mock.PrepareEnvironmentGlobalRedistribution({ revision: document.revision })
+  assert.ok(plan.ruleCount >= 3)
+  assert.ok(plan.authorizationId)
+  const result = await mock.ApplyEnvironmentGlobalRedistribution({ authorizationId: plan.authorizationId, fingerprint: plan.fingerprint })
+  assert.equal(result.status, 'success')
+  assert.equal(result.phase, 'verified')
+  await assert.rejects(mock.ApplyEnvironmentGlobalRedistribution({ authorizationId: plan.authorizationId, fingerprint: plan.fingerprint }), /stale_plan/)
+  const recovered = await mock.RecoverEnvironmentGlobalRedistribution(result.id)
+  assert.equal(recovered.phase, 'recovered')
+  assert.equal((await mock.GetEnvironmentGlobalRedistributionHistory())[0].id, recovered.id)
+})

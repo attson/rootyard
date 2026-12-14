@@ -365,6 +365,10 @@ let environmentRevision = 0
 let environmentId = 0
 const environmentScans = new Map()
 const environmentResourceScans = new Set()
+const environmentRuleOperationHistory = new Map()
+const environmentPreparedRuleOperations = new Map()
+const environmentGlobalRedistributionHistory = []
+const environmentPreparedGlobalRedistributions = new Map()
 let environmentPoolScanRoots = []
 let environmentPoolScanSources = []
 const environmentBuiltInSkillDiscoveryPaths = ['.agents/skills', '.claude/skills']
@@ -500,6 +504,140 @@ export async function EstimateEnvironmentTokens(request) {
   return estimateDemoTokens(clone(demoEnvironment), request, (skill, path) => ReadEnvironmentSkillFile({ skillId: skill.id, path }))
 }
 export async function GetEnvironmentState() { return { version: 2, ruleScans: [], repositories: [], applicationBatches: clone(environmentApplicationBatches), targetHistory: Object.fromEntries([...environmentTargetHistory].map(([id, history]) => [id, clone(history)])) } }
+function demoRuleCapabilities(kind) {
+  return ['settings', 'skills', 'mcp'].map((resourceKind) => (
+    kind === 'system' && resourceKind === 'mcp'
+      ? { resourceKind, inspect: false, reclaim: false, publish: false, reason: 'System MCP locations are not supported' }
+      : { resourceKind, inspect: true, reclaim: true, publish: true, reason: '' }
+  ))
+}
+function demoRuleScopeTarget(target) {
+  return { id: target.id, kind: target.kind, path: target.path, name: target.name || target.id, available: true }
+}
+function demoRuleScopes() {
+  const builtins = demoEnvironment.config.targets
+    .filter((target) => target.kind === 'user' || target.kind === 'system')
+    .map((target) => ({
+      id: target.id,
+      kind: target.kind,
+      name: target.kind === 'user' ? 'User configuration' : 'System configuration',
+      path: target.path,
+      recursive: false,
+      protected: true,
+      authorizationRequired: target.kind === 'system',
+      locations: [{ path: target.path, provider: 'skills', role: 'native' }],
+      targets: [demoRuleScopeTarget(target)],
+      capabilities: demoRuleCapabilities(target.kind),
+    }))
+  const defaults = demoEnvironment.config.defaults?.presetId ? [{
+    id: 'defaults', kind: 'default', name: 'Global Defaults', path: '', recursive: true,
+    protected: true, authorizationRequired: false, locations: [],
+    targets: ruleApplicationTargets('defaults').map(demoRuleScopeTarget), capabilities: demoRuleCapabilities('defaults'),
+  }] : []
+  const rules = demoEnvironment.config.rules.map((rule) => ({
+    id: rule.id, kind: 'directory', name: rule.name, path: rule.path, recursive: Boolean(rule.recursive),
+    protected: false, authorizationRequired: false, locations: [],
+    targets: ruleApplicationTargets(rule.id).map(demoRuleScopeTarget), capabilities: demoRuleCapabilities('directory'),
+  }))
+  return [...builtins, ...defaults, ...rules]
+}
+function demoRuleScope(ruleId) {
+  const scope = demoRuleScopes().find((item) => item.id === ruleId)
+  if (!scope) throw new Error('rule_not_found')
+  return scope
+}
+function demoRuleOperationPreview(request) {
+  if (request.revision !== demoEnvironment.revision) throw new Error('environment_stale')
+  const scope = demoRuleScope(request.ruleId)
+  const allowed = scope.targets.map((target) => target.id)
+  const targetIds = request.targetIds == null ? allowed : [...new Set(request.targetIds)]
+  if (targetIds.some((id) => !allowed.includes(id))) throw new Error('target_not_found')
+  const operation = request.operation || 'inspect'
+  const fingerprint = `demo-rule-${operation}-${request.ruleId}-${environmentRevision}-${targetIds.join('-')}`
+  return {
+    revision: demoEnvironment.revision,
+    operation,
+    scope,
+    targets: targetIds.map((targetId) => ({
+      targetId,
+      path: scope.targets.find((target) => target.id === targetId)?.path || '',
+      authorizationRequired: scope.authorizationRequired,
+      resources: scope.capabilities.map((capability) => {
+        const supported = Boolean(capability[operation])
+        const count = capability.resourceKind === 'settings' ? 2 : 1
+        return { resourceKind: capability.resourceKind, supported, reason: capability.reason, currentCount: supported ? count : 0, changeCount: supported ? count : 0, items: [], warnings: [], blockers: [] }
+      }),
+      warnings: [], blockers: [],
+    })),
+    warnings: [], blockers: [], fingerprint, executable: targetIds.length > 0,
+  }
+}
+function prepareDemoRuleOperation(request, operation) {
+  const preview = demoRuleOperationPreview({ ...request, operation })
+  const authorizationId = preview.executable ? `demo-${operation}-${++environmentId}` : undefined
+  const plan = { authorizationId, ruleId: request.ruleId, revision: preview.revision, targetIds: preview.targets.map((target) => target.targetId), preview, fingerprint: preview.fingerprint }
+  if (authorizationId) environmentPreparedRuleOperations.set(authorizationId, clone(plan))
+  return clone(plan)
+}
+function applyDemoRuleOperation(request, operation) {
+  const plan = environmentPreparedRuleOperations.get(request.authorizationId)
+  environmentPreparedRuleOperations.delete(request.authorizationId)
+  if (!plan || request.fingerprint !== plan.fingerprint) throw new Error('stale_plan')
+  const result = {
+    id: `rule-operation-demo-${++environmentId}`, ruleId: plan.ruleId, operation, status: 'success', createdAt: new Date().toISOString(),
+    imported: operation === 'reclaim' ? { settingIds: ['pool-email', 'pool-name'], skillIds: ['skill_demo_review'], mcpIds: ['mcp-demo-context'] } : { settingIds: [], skillIds: [], mcpIds: [] },
+    targetResults: [], toolResults: [], issues: [], preview: plan.preview,
+  }
+  const history = environmentRuleOperationHistory.get(plan.ruleId) || []
+  history.unshift(result)
+  environmentRuleOperationHistory.set(plan.ruleId, history)
+  return clone(result)
+}
+export async function GetEnvironmentRuleScopes() { return clone(demoRuleScopes()) }
+export async function InspectEnvironmentRuleScope(request) {
+  const scope = demoRuleScope(request.ruleId)
+  const targetIds = request.targetIds == null ? scope.targets.map((target) => target.id) : request.targetIds
+  const targets = targetIds.length ? await InspectEnvironmentTargets({ targetIds }) : []
+  return { revision: demoEnvironment.revision, scope: clone(scope), targets, fingerprint: `demo-inspect-${request.ruleId}-${environmentRevision}` }
+}
+export async function PreviewEnvironmentRuleOperation(request) { return clone(demoRuleOperationPreview(request)) }
+export async function PrepareEnvironmentRuleReclaim(request) { return prepareDemoRuleOperation(request, 'reclaim') }
+export async function ApplyEnvironmentRuleReclaim(request) { return applyDemoRuleOperation(request, 'reclaim') }
+export async function PrepareEnvironmentRulePublish(request) { return prepareDemoRuleOperation(request, 'publish') }
+export async function ApplyEnvironmentRulePublish(request) { return applyDemoRuleOperation(request, 'publish') }
+export async function GetEnvironmentRuleOperationHistory(ruleId) { return clone(environmentRuleOperationHistory.get(ruleId) || []) }
+export async function RestoreEnvironmentRuleOperation(id) {
+  const original = [...environmentRuleOperationHistory.values()].flat().find((entry) => entry.id === id)
+  if (!original) throw new Error('history_not_found')
+  const restored = { ...clone(original), id: `rule-restore-demo-${++environmentId}`, status: 'rolled_back', createdAt: new Date().toISOString() }
+  environmentRuleOperationHistory.get(original.ruleId).unshift(restored)
+  return clone(restored)
+}
+export async function PrepareEnvironmentGlobalRedistribution(request) {
+  if (request.revision !== demoEnvironment.revision) throw new Error('environment_stale')
+  const scopes = demoRuleScopes()
+  const targetIds = [...new Set(scopes.flatMap((scope) => scope.targets.map((target) => target.id)))]
+  const authorizationId = `demo-redistribute-${++environmentId}`
+  const plan = { authorizationId, revision: demoEnvironment.revision, ruleCount: scopes.length, targetIds, reclaimChanges: targetIds.length * 4, publishChanges: targetIds.length * 4, blockers: [], fingerprint: `demo-global-${environmentRevision}-${targetIds.join('-')}` }
+  environmentPreparedGlobalRedistributions.set(authorizationId, clone(plan))
+  return clone(plan)
+}
+export async function ApplyEnvironmentGlobalRedistribution(request) {
+  const plan = environmentPreparedGlobalRedistributions.get(request.authorizationId)
+  environmentPreparedGlobalRedistributions.delete(request.authorizationId)
+  if (!plan || request.fingerprint !== plan.fingerprint) throw new Error('stale_plan')
+  const result = { id: `redistribution-demo-${++environmentId}`, status: 'success', phase: 'verified', createdAt: new Date().toISOString(), targetIds: plan.targetIds, imported: { settingIds: ['pool-email', 'pool-name'], skillIds: ['skill_demo_review'], mcpIds: ['mcp-demo-context'] }, reclaimTargetResults: [], reclaimToolResults: [], publishTargetResults: [], publishToolResults: [], issues: [] }
+  environmentGlobalRedistributionHistory.unshift(result)
+  return clone(result)
+}
+export async function GetEnvironmentGlobalRedistributionHistory() { return clone(environmentGlobalRedistributionHistory) }
+export async function RecoverEnvironmentGlobalRedistribution(id) {
+  const original = environmentGlobalRedistributionHistory.find((entry) => entry.id === id)
+  if (!original) throw new Error('history_not_found')
+  const recovered = { ...clone(original), id: `redistribution-recovery-demo-${++environmentId}`, status: 'failed', phase: 'recovered', createdAt: new Date().toISOString() }
+  environmentGlobalRedistributionHistory.unshift(recovered)
+  return clone(recovered)
+}
 export async function SaveEnvironmentDefaults(request) {
   return editEnvironment(request, () => {
     const { revision, ...defaults } = clone(request)
